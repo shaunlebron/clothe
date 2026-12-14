@@ -19,8 +19,6 @@
       (throw (ex-info "Expected one ordered pair of projection markers" {})))
     (str (subs text 0 i) begin "\n" code (subs text j))))
 
-(def primitives '#{flex-latitude flex-sphere flex-panini-forward flex-panini-inverse})
-
 (defn outputs []
   (let [input (slurp source)]
     (mapv (fn [[name target only]]
@@ -28,8 +26,8 @@
                   code (compiler/generate target input (assoc options :only only))]
               (assert (seq code) name)
               [name original (replace-block original code)]))
-          [["src/_common/projection.h" :c primitives]
-           ["src/_common/projection.glsl" :glsl primitives]
+          [["src/_common/projection.h" :c]
+           ["src/_common/projection.glsl" :glsl]
            ["film/web/vertex.glsl" :glsl '#{flex-sphere}]])))
 
 (defn refresh [check?]

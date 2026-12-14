@@ -27,6 +27,26 @@
                  (catch clojure.lang.ExceptionInfo _ true))
             (str "Accepted invalid source " input))))
 
+(defn regeneration-test [dir]
+  ;; Exercise the command in a disposable tree, including paths with no final newline.
+  (let [script "tools/projection/generate.clj"
+        invoke #(p/shell {:dir dir :continue true :shutdown p/destroy :out :string :err :string}
+                         "bb" script %)
+        source "src/_common/projection.clj"
+        targets (map first (projection.generate/outputs))]
+    (doseq [name (concat [source script "tools/projection/compiler.clj"] targets)]
+      (fs/create-dirs (fs/parent (fs/path dir name)))
+      (fs/copy (path name) (fs/path dir name)))
+    (doseq [name targets]
+      (let [f (fs/file dir name)
+            original (slurp f)]
+        (spit f (str (projection.generate/replace-block original "stale\n") "\n// keep"))
+        (let [result (invoke "--check")]
+          (assert (and (not (zero? (:exit result))) (str/includes? (:err result) "Stale"))))
+        (assert (zero? (:exit (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script))))
+        (assert (= (str original "\n// keep") (slurp f)))))
+    (assert (zero? (:exit (invoke "--check"))))))
+
 (defn native [dir]
   (let [out #(str (fs/path dir %))
         code (transition)]
@@ -53,6 +73,7 @@
   nil (fs/with-temp-dir [dir {}]
         (assert (= (projection.generate/outputs) (projection.generate/outputs)))
         (negative-tests)
+        (regeneration-test (str dir))
         (native (str dir))
         (webgl (str dir)))
   (throw (ex-info "Usage: bb tools/projection/check.clj [c|glsl|native]" {})))
