@@ -1,4 +1,5 @@
-(require '[cheshire.core :as json] '[clojure.edn :as edn])
+(require '[cheshire.core :as json]
+         '[clojure.edn :as edn])
 (load-file (path "tools/runtime/squint.clj"))
 
 (defn grid [name original generated cases]
@@ -58,7 +59,8 @@ vec4 evaluate(vec2 plane, float endpoint) {
      (for-grid "inverse" "return vec4(flex_panini_inverse(plane),1.);")
      (ray-grid) (film-grid)]))
 
-(require '[org.httpkit.server :as http] '[babashka.process :as p])
+(require '[org.httpkit.server :as http]
+         '[babashka.process :as p])
 
 (defn programs []
   (assert (= 2 (count (re-seq #"flex_sphere\(lon,lat\)" film-vertex))))

@@ -1,9 +1,12 @@
-(require '[babashka.process :as p] '[babashka.fs :as fs] '[clojure.string :as str])
+(require '[babashka.process :as p]
+         '[babashka.fs :as fs]
+         '[clojure.string :as str])
 (def here (fs/parent (fs/canonicalize *file*)))
 (defn file [name] (fs/file here name))
 (load-file (str (file "../launcher/common.clj")))
 (load-file (str (file "generate.clj")))
-(require '[launcher.common :refer [path run]] '[projection.compiler :as compiler])
+(require '[launcher.common :refer [path run]]
+         '[projection.compiler :as compiler])
 
 (defn common [name] (slurp (path "src/_common" name)))
 (defn replace! [source before after]

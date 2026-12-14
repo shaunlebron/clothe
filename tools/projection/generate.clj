@@ -1,6 +1,7 @@
 (ns projection.generate
   "Refresh only the marked math in the checked-in C and shader sources."
-  (:require [babashka.fs :as fs] [clojure.string :as str]))
+  (:require [babashka.fs :as fs]
+            [clojure.string :as str]))
 
 (def here (fs/parent (fs/canonicalize *file*)))
 (def root (fs/parent (fs/parent here)))
