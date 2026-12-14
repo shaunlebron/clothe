@@ -1,10 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include "original.h"
-#include "generated.h"
-#define flex_projection_ray candidate_ray
-#include "ray.h"
-#undef flex_projection_ray
+#include "projection.h"
+#include "reference.h"
 
 #include "endpoint.h"
 #define flex_transition_update candidate_transition
@@ -45,8 +42,8 @@ static int rays(void) {
         for (int u = -64; u <= 64; ++u) for (int v = -32; v <= 32; ++v) {
             double x = scale*u/64, y = pi*v/64;
             double a[3], b[3];
-            flex_projection_ray(x, y, &p, a);
-            candidate_ray(x, y, &p, b);
+            reference_ray(x, y, &p, a);
+            flex_projection_ray(x, y, &p, b);
             for (int axis = 0; axis < 3; ++axis) {
                 double delta = fabs(a[axis]-b[axis]);
                 if (!isfinite(delta)) return 1;

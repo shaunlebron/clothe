@@ -10,23 +10,13 @@
                    "    result = evaluate(plane, endpoint);\n}\n")]
     {:name name :reference (wrap original) :candidate (wrap generated) :cases cases :limit 0.0}))
 
-(defn projection []
-  (let [original (common "projection.glsl")
-        stereo (re-find #"(?s)// Stereographic projection.*?(?=// Panini)" original)
-        body (re-find #"(?s)    vec3 ray = flex_sphere.*?return ray;" original)]
-    (assert stereo)
-    (-> original
-        (replace! (re-find #"(?s)vec3 flex_sphere.*?(?=// inverse projections)" original)
-                  (str stereo (generate :glsl) "\n"))
-        (replace! (re-find #"float lat = mix\(atan.*;" original) "float lat = flex_latitude(plane.y, endpoint);")
-        (replace! body "    bool warp = mobiusScale != 1.0 || (fovDegrees == 360.0 && endpoint < 1.0);
-    float tilt = clamp(abs(pitch) / (angularLimit * 0.5), 0.0, 1.0);
-    return flex_project(lon, lat, mobiusScale, tilt, endpoint, warp, stockSlope);"))))
+(def reference (slurp (file "reference.glsl")))
+(def projection (common "projection.glsl"))
 
 (defn for-grid [label body]
   (let [evaluate (str "\nvec4 evaluate(vec2 plane, float endpoint) { " body " }")]
-    (grid label (str (common "projection.glsl") evaluate)
-          (str (projection) evaluate) [[0 0 0 0]])))
+    (grid label (str reference evaluate)
+          (str projection evaluate) [[0 0 0 0]])))
 
 (defn ray-grid []
   (let [evaluate "
@@ -34,18 +24,17 @@ vec4 evaluate(vec2 plane, float endpoint) {
     vec2 uv = plane / radians(180.);
     return vec4(flex_screen_ray(uv, settings.y, settings.z, settings.w, endpoint, uv*vec2(1.2,0.7)),1.);
 }"]
-    (grid "ray" (str (common "projection.glsl") evaluate) (str (projection) evaluate)
+    (grid "ray" (str reference evaluate) (str projection evaluate)
           (for [[angle scale blends] [[110 2 [-1 -0.75 -0.5 -0.25 0]]
                                       [180 1 [0]] [180 0.5 [0]] [359.999 1.000006 [0]]
                                       [360 1 [0 0.001 0.25 0.5 0.75 0.999 1]]]
                 pitch [-1.570796 -0.8 0 0.4 1.570796] blend blends]
             [blend angle pitch scale]))))
 
-(defn sphere []
-  (compile-file :glsl "projection.clj" (assoc projection-options :only '#{flex-sphere})))
+(def film-vertex (slurp (path "film/web/vertex.glsl")))
 
 (defn film-grid []
-  (let [zoom (re-find #"(?s)vec3 sourceRay\(.*?\n\}" (slurp (path "film/web/vertex.glsl")))
+  (let [zoom (re-find #"(?s)vec3 sourceRay\(.*?\n\}" film-vertex)
         evaluate (fn [expr]
                    (str zoom "\nvec4 evaluate(vec2 plane, float endpoint) {
     float lon = plane.x;
@@ -54,16 +43,16 @@ vec4 evaluate(vec2 plane, float endpoint) {
 }"))]
     (assert zoom)
     (grid "film sphere and zoom" (evaluate "vec3(sin(lon)*cos(lat),sin(lat),cos(lon)*cos(lat))")
-          (str (sphere) (evaluate "flex_sphere(lon,lat)"))
+          (str projection (evaluate "flex_sphere(lon,lat)"))
           (for [scale [0.5 1 2] mode [0 1]] [scale mode 0 0]))))
 
 (defn shader-tests []
-  (let [original (common "projection.glsl")
+  (let [original reference
         lat (second (re-find #"float lat = (mix\(atan.*);" original))
         evaluate #(str "vec4 evaluate(vec2 plane, float endpoint) { return vec4(" % "); }")]
     (assert lat)
     [(grid "latitude" (evaluate lat)
-           (str (projection) (evaluate "flex_latitude(plane.y, endpoint)"))
+           (str projection (evaluate "flex_latitude(plane.y, endpoint)"))
            (for [i (range -8 9)] [(/ i 8.0) 0 0 0]))
      (for-grid "forward" "vec2 p = flex_panini_forward(plane.x, plane.y * 0.5); return vec4(p,p);")
      (for-grid "inverse" "return vec4(flex_panini_inverse(plane),1.);")
@@ -71,22 +60,13 @@ vec4 evaluate(vec2 plane, float endpoint) {
 
 (require '[org.httpkit.server :as http] '[babashka.process :as p])
 
-(defn film []
-  (let [sphere (sphere)
-        original (slurp (path "film/web/vertex.glsl"))
-        updated (-> original
-                    (replace! "void main()" (str sphere "\nvoid main()"))
-                    (replace! "vec3(sin(lon)*cos(lat),sin(lat),cos(lon)*cos(lat))" "flex_sphere(lon,lat)"))
-        frag (replace! (slurp (path "film/web/fragment.glsl")) "__GUIDE_SHADER__" (common "guide.glsl"))]
-    (assert (= 2 (count (re-seq #"flex_sphere\(lon,lat\)" updated))))
-    [{:vert original :frag frag} {:vert updated :frag frag}]))
-
 (defn programs []
-  (into (film)
-        (for [shader [(common "projection.glsl") (projection)]]
-          {:frag (-> (common "webgl/world.frag")
-                     (replace! "#include \"projection.glsl\"" shader)
-                     (replace! "#include \"guide.glsl\"" (common "guide.glsl")))})))
+  (assert (= 2 (count (re-seq #"flex_sphere\(lon,lat\)" film-vertex))))
+  [{:vert film-vertex
+    :frag (replace! (slurp (path "film/web/fragment.glsl")) "__GUIDE_SHADER__" (common "guide.glsl"))}
+   {:frag (-> (common "webgl/world.frag")
+              (replace! "#include \"projection.glsl\"" projection)
+              (replace! "#include \"guide.glsl\"" (common "guide.glsl")))}])
 
 (defn webgl [dir]
   (let [browser (:browser (edn/read-string (slurp (path "tools/config/defaults.edn"))))
