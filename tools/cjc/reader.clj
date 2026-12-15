@@ -1,0 +1,124 @@
+(ns cjc.reader
+  "Read CJC source as data. No evaluation or user-defined reader macros."
+  (:require [clojure.string :as str]))
+
+(defrecord FloatLiteral [text])
+(defn float-literal? [x] (instance? FloatLiteral x))
+
+(defn fail [loc message]
+  (throw (ex-info message loc)))
+
+;; Consume every character, including invalid input. The last alternative
+;; catches an unterminated quote or a stray dispatch character at its origin.
+(def token-pattern
+  #"[\s,]+|;[^\r\n]*|\"(?:[^\"\\]++|\\.)*+\"|#\(|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
+
+(defn scanner [source]
+  (let [tokens (re-matcher token-pattern source)
+        row (volatile! 1)
+        line-start (volatile! 0)]
+    (fn next-token []
+      (loop []
+        (when (.find tokens)
+          (let [text (.group tokens)
+                start (.start tokens)
+                loc {:row @row :col (inc (- start @line-start))}]
+            (when (or (str/includes? text "\n") (str/includes? text "\r"))
+              (let [breaks (re-matcher #"\r\n?|\n" text)]
+                (while (.find breaks)
+                  (vswap! row inc)
+                  (vreset! line-start (+ start (.end breaks))))))
+            (if (re-find #"^[\s,;]" text)
+              (recur)
+              [text (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start)))])))))))
+
+(defn string-value [text loc]
+  (when (= text "\"") (fail loc "Unclosed string"))
+  (str/replace (subs text 1 (dec (count text))) #"\\(u[0-9a-fA-F]{4}|.)"
+    (fn [[_ escape]]
+      (case escape
+        "n" "\n" "t" "\t" "r" "\r" "\"" "\"" "\\" "\\"
+        (if (= 5 (count escape))
+          (str (char (Integer/parseInt (subs escape 1) 16)))
+          (fail loc (str "Invalid string escape \\" escape)))))))
+
+(defn number-value [text loc]
+  (cond
+    (re-matches #"[+-]?(?:0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)" text)
+    (try (Long/decode text)
+         (catch NumberFormatException _ (fail loc "Integer out of range")))
+
+    (re-matches #"[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?[fF]" text)
+    ;; Preserve the spelling so the target compiler rounds once, including -0f.
+    (let [n (subs text 0 (dec (count text)))]
+      (with-meta (->FloatLiteral (str n (when-not (re-find #"[.eE]" n) ".0") "f")) loc))
+
+    (re-matches #"[+-]?\d+(?:\.\d*(?:[eE][+-]?\d+)?|[eE][+-]?\d+)" text)
+    (let [n (parse-double text)]
+      (when-not (Double/isFinite n) (fail loc "Double out of range"))
+      n)
+
+    :else (fail loc (str "Invalid number " text))))
+
+(defn atom-value [text loc]
+  (case text
+    "true" true
+    "false" false
+    "nil" nil
+    (cond
+      (str/starts-with? text "\"") (string-value text loc)
+      (re-find #"^[+-]?\d" text) (number-value text loc)
+      (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
+      (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
+          (= text "/"))
+      (do
+        (when (#{"pp/if" "pp/when" "pp/include"} text)
+          (fail loc "Write a preprocessor directive as #(...)"))
+        (with-meta (symbol text) loc))
+      :else (fail loc (str "Unexpected token " text)))))
+
+(def closing {"(" ")" "#(" ")" "[" "]" "{" "}"})
+(def directives '{include pp/include when pp/when if pp/if})
+
+(defn collection-value [open items loc]
+  (case open
+    "(" (with-meta (apply list items) loc)
+    "[" (with-meta items loc)
+    "{" (do
+          (when (odd? (count items)) (fail loc "Expected a value for each map key"))
+          (let [result (apply array-map items)]
+            (when-not (= (count items) (* 2 (count result))) (fail loc "Duplicate map key"))
+            (with-meta result loc)))
+    "#(" (let [op (directives (first items))]
+           (when-not op (fail loc "Expected #(include ...), #(when ...) or #(if ...)"))
+           (with-meta (cons op (next items)) loc))))
+
+(defn span [start end]
+  (assoc start :end-row (:end-row end) :end-col (:end-col end)))
+
+(defn read-forms [source]
+  (let [next-token (scanner source)]
+    (letfn [(form [[text loc]]
+              (cond
+                (closing text) (group text loc)
+                (= text "^")
+                (let [[annotation] (next-token)]
+                  (when-not (= annotation ":export") (fail loc "Expected ^:export"))
+                  (let [[name end] (next-token)
+                        x (when name (atom-value name end))]
+                    (when-not (simple-symbol? x) (fail loc "Expected a function name after ^:export"))
+                    (with-meta x (assoc (span loc end) :export true))))
+                :else (atom-value text loc)))
+            (group [open start]
+              (let [close (closing open)]
+                (loop [items []]
+                  (let [[text loc :as token] (next-token)]
+                    (cond
+                      (nil? token) (fail start (str "Unclosed " open ", expected " close))
+                      (= text close) (collection-value open items (span start loc))
+                      (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))
+                      :else (recur (conj items (form token))))))))]
+      (loop [forms []]
+        (if-let [token (next-token)]
+          (recur (conj forms (form token)))
+          forms)))))

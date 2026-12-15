@@ -221,7 +221,7 @@ static struct callbacks *fetch(void) { ++receivers; return items; }
 static int next_index(void) { ++indices; return 0; }
 static int argument(void) { ++arguments; return 16; }")
     (spit source "(ns calls.h {:outputs [:c-header]})
-#pp (include \"native.h\")
+#(include \"native.h\")
 (defn update-camera [i :- int, :-> void] (increment i))
 (defn shadow [count :- int, :-> int] count)
 (defn globals [:-> int]
@@ -365,10 +365,10 @@ using Rows = std::array<Row,2>;
                    (catch clojure.lang.ExceptionInfo _ true))))
     (let [flags "(defn choose [n :- unsigned, :-> unsigned]
                    (var result :- unsigned n)
-                   #pp (if (and ENABLE (not SKIP))
-                         (set! result (+ n 1))
-                         (set! result (- n (unsigned 1))))
-                   #pp (when (or EXTRA MORE) (set! result (* 2 n)))
+                   #(if (and ENABLE (not SKIP))
+                     (set! result (+ n 1))
+                     (set! result (- n (unsigned 1))))
+                   #(when (or EXTRA MORE) (set! result (* 2 n)))
                    (var copy :- (typedef Count))
                    (set! copy (cast Count result))
                    (cast unsigned copy))"]
@@ -377,7 +377,7 @@ using Rows = std::array<Row,2>;
       (doseq [[expect defs] [[4 []] [4 ["-DENABLE=0"]] [6 ["-DENABLE"]] [4 ["-DENABLE" "-DSKIP"]] [10 ["-DMORE"]]]]
         (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
         (run {} exe))
-      (assert (try (compiler/emit :c (compiler/read-forms "(defn f [:-> void] #pp (when MODE (return)))")
+      (assert (try (compiler/emit :c (compiler/read-forms "(defn f [:-> void] #(when MODE (return)))")
                                   {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
     (let [pointer "(defn identity-ptr [p :- (* (const char)), :-> (* (const char))] p)"]
@@ -400,15 +400,37 @@ using Rows = std::array<Row,2>;
                  "(defn f [:-> int] (local last-ms 0) (set! last_ms 1) last-ms)"
                  "(defn f [:-> int] (set! (fetch) 1) 0)"
                  "(defn f [x :- Pair, :-> void] (set! x saved))"
-                 "(defn f [:-> int] #pp (if MODE 1 2))"
-                 "(defn f [:-> void] #pp (when (fetch) (return)))"
-                 "(defn f [:-> void] #pp (when MODE))"
-                 "(defn f [:-> void] #pp (if MODE (return)))"
-                 "(defn f [:-> void] #pp (if MODE (return) (return 1)))"
+                 "(defn f [:-> int] #(if MODE 1 2))"
+                 "(defn f [:-> void] #(when (fetch) (return)))"
+                 "(defn f [:-> void] #(when MODE))"
+                 "(defn f [:-> void] #(if MODE (return)))"
+                 "(defn f [:-> void] #(if MODE (return) (return 1)))"
                  "(defn f [:-> (* (array int 3))] 0)"
                  "(defn f [:-> Pair] (init Other 0))"
                  "(defn f [:-> Pair] (init Pair))"]]
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
+
+(defn reader-tests []
+  (let [[form] (compiler/read-forms
+                 "; skip #(when OFF ...) 2f\r\n  #(when A\n    #(if B (draw) (hide)))")]
+    (assert (= '(pp/when A (pp/if B (draw) (hide))) form))
+    (assert (= {:row 2 :col 3 :end-row 3 :end-col 27} (meta form)) (meta form))
+    (assert (= 5 (:col (meta (last form))))))
+  (let [[name arg data] (compiler/read-forms "^:export run, cam->view.x {:values [0x1f +1 -2 1e3 true false 012 -0x20]}")]
+    (assert (and (= name 'run) (:export (meta name)) (= 1 (:col (meta name)))))
+    (assert (= 'cam->view.x arg))
+    (assert (= {:values [31 1 -2 1000.0 true false 10 -32]} data)))
+  (assert (= ["a\n\";#(when X)\\\t" 'std/move '/]
+             (compiler/read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
+  (assert (= ["-0.0f" "1.234567890123456789f" "1e-05f"]
+             (mapv :text (compiler/read-forms "-0f,1.234567890123456789F 1e-05f"))))
+  (doseq [[source col] [["(x" 1] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
+                        ["\"open" 1] ["\"\\z\"" 1] ["#()" 1] ["#(foo 2)" 1]
+                        ["#pp (when A (draw))" 1] ["#=(eval 1)" 1] ["^:export" 1]
+                        ["0x" 1] ["09" 1] ["-1e" 1] ["1.0ff" 1] ["1e999" 1] ["1/2" 1]]]
+    (assert (try (compiler/read-forms (str "; comment\r\n" source)) false
+                 (catch clojure.lang.ExceptionInfo e
+                   (= {:row 2 :col col} (select-keys (ex-data e) [:row :col])))) source)))
 
 (defn float-tests []
   (let [forms (compiler/read-forms
@@ -457,16 +479,16 @@ using Rows = std::array<Row,2>;
                  "(:globals [\"a.h\" :reads [x]]) (:globals [\"b.h\" :writes [y]])"]]
       (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (let [emit #(compiler/emit :c (compiler/read-forms
-                                 (str "#pp (include \"host.h\"" % ")\n"
+                                 (str "#(include \"host.h\"" % ")\n"
                                       "(defn f [:-> int] (unlisted (lookup)))"))
                              {:include-paths {"host.h" "../host.h"}})
         bare (emit "")]
     (assert (str/includes? bare "#include \"../host.h\""))
     (assert (= bare (emit " :refer [lookup unused]"))))
-  (doseq [form ["#pp (define FOO 1)" "#pp [include \"host.h\"]" "#pp (include \"host.h\" :refer [1])"]]
+  (doseq [form ["#(define FOO 1)" "#[include \"host.h\"]" "#(include \"host.h\" :refer [1])"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str "\n  " form " (defn f [:-> int] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo e
-                   (= {:row 2 :col 3} (select-keys (meta (:form (ex-data e))) [:row :col])))) form))
+                   (= {:row 2 :col 3} (select-keys (merge (meta (:form (ex-data e))) (ex-data e)) [:row :col])))) form))
   (doseq [bad ["(pp/when X (f))" "(include \"host.h\")"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str bad " (defn f [:-> int] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo _ true)) bad)))
@@ -492,12 +514,12 @@ using Rows = std::array<Row,2>;
                "(defn call-in [:-> int] 0)"
                "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1))"
                "(defn f [:-> int] (local ^int x 1) x)"
-               "#pp (include \"extra.h\" [other 2]) (defn f [:-> int] 0)"
-               "#pp (include \"extra.h\" :only [x]) (defn f [:-> int] 0)"
-               "#pp (include \"extra.h\" :refer x) (defn f [:-> int] 0)"
-               "#pp (include \"extra.h\" :refer [x :- int]) (defn f [:-> int] 0)"
-               "#pp (include \"extra.h\" :refer [host/x]) (defn f [:-> int] 0)"
-               "#pp (include \"extra.h\" :refer [x] :refer [y]) (defn f [:-> int] 0)"
+               "#(include \"extra.h\" [other 2]) (defn f [:-> int] 0)"
+               "#(include \"extra.h\" :only [x]) (defn f [:-> int] 0)"
+               "#(include \"extra.h\" :refer x) (defn f [:-> int] 0)"
+               "#(include \"extra.h\" :refer [x :- int]) (defn f [:-> int] 0)"
+               "#(include \"extra.h\" :refer [host/x]) (defn f [:-> int] 0)"
+               "#(include \"extra.h\" :refer [x] :refer [y]) (defn f [:-> int] 0)"
                "(defn write [p :- (* float) :-> void] (set! (deref p) 1f))
                 (defn f [p :- (* (const float)) :-> void] (write p))"
                "(defn f [p :- (* (const float)) :-> void] (set! (deref p) 1f))"
@@ -559,7 +581,7 @@ using Rows = std::array<Row,2>;
                "(defn f [p :- (* sample) :-> int] (local y p->field) y)"
                "(defn f [p :- (* sample) :-> int] p->)"
                "(defn f [p :- (* sample) :-> int] p..value)"
-               "#pp (include \"table.h\" [table :- int, 2]) (defn f [:-> int] 0)"
+               "#(include \"table.h\" [table :- int, 2]) (defn f [:-> int] 0)"
                "(defn f [:-> int] (get-in table [0 1.0]))"
                "(defn f [my-table :- (array (const int) 2), :-> void] (set! my_table 0 1))"
                "(defn f [out :- (array int), :-> void] (set! out 0 1))"
@@ -600,8 +622,8 @@ using Rows = std::array<Row,2>;
                "(defn f [state :- (& Foo Bar), :-> int] 0)"
                "(enum [A 1 2])"
                "(defstruct (typedef int) [x :- int])"
-               "#pp (include \"../other.h\") (defn f [:-> int] 1)"]]
-    (let [input (str "(ns test.h {:outputs [:c-header]}) #pp (include \"table.h\") " bad)]
+               "#(include \"../other.h\") (defn f [:-> int] 1)"]]
+    (let [input (str "(ns test.h {:outputs [:c-header]}) #(include \"table.h\") " bad)]
       (assert (try (compiler/compile-module (compiler/read-module input) "test.h.cjc" {:standalone true})
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
@@ -611,13 +633,13 @@ using Rows = std::array<Row,2>;
                 "(let [i :- int, 0] (set! i 1) i)" "(var i :- int 0) (var i :- int 2) i"
                 "(while 1 (break)) 0"
                 "(var i :- int 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]
-    (assert (try (compiler/emit :c [(read-string (str "(defn f [:-> int] " body ")"))] {})
+    (assert (try (compiler/emit :c (compiler/read-forms (str "(defn f [:-> int] " body ")")) {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
   ;; The other target has a direct intrinsic and can accept the same call.
   (doseq [[target expr] [[:c "(mix (sin x) 1.0 x)"]
                          [:glsl "(sinh (sin x))"]]]
-    (let [forms [(read-string (str "(defn f [x :- double, :-> double] " expr ")"))]
+    (let [forms (compiler/read-forms (str "(defn f [x :- double, :-> double] " expr ")"))
           other (if (= target :c) :glsl :c)]
       (assert (try (compiler/emit target forms {})
                    false
@@ -650,7 +672,7 @@ using Rows = std::array<Row,2>;
                                   [:glsl "(defn f [x :- double, :-> double] y)" {}]
                                   [:c "(defn f [x :- double, :-> double] (let [a-b :- double, x a_b :- double, x] x))" {}]
                                   [:c "(defn f [x :- double, :-> double] (set! x 0.0) x)" {}]]]
-    (assert (try (compiler/emit target [(read-string input)] options)
+    (assert (try (compiler/emit target (compiler/read-forms input) options)
                  false
                  (catch clojure.lang.ExceptionInfo _ true))
             (str "Accepted invalid source " input))))
@@ -661,7 +683,7 @@ using Rows = std::array<Row,2>;
         invoke #(p/shell {:dir dir :continue true :shutdown p/destroy :out :string :err :string}
                          "bb" script %)
         targets (cjc.generate/outputs cjc.generate/all-targets)]
-    (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
+    (doseq [name (distinct (concat [script "tools/cjc/reader.clj" "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/capture_debug.h.cjc"
                                    "src/_common/controls.h.cjc"
                                    "src/_common/bake_sample.h.cjc" "src/_common/bake_resolution.c.cjc"
@@ -840,6 +862,7 @@ using Rows = std::array<Row,2>;
   nil (fs/with-temp-dir [dir {}]
         (assert (= (cjc.generate/outputs cjc.generate/all-targets) (cjc.generate/outputs cjc.generate/all-targets)))
         (host-tests (str dir))
+        (reader-tests)
         (float-tests)
         (dependency-tests)
         (literal-binding-tests)

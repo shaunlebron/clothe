@@ -1,8 +1,10 @@
 (ns cjc.compiler
   "Compile typed CJC forms to native code and GLSL."
   (:require [babashka.fs :as fs]
-            [clojure.string :as str]
-            [edamame.core :as reader]))
+            [clojure.string :as str]))
+
+(load-file (str (fs/path (fs/parent (fs/canonicalize *file*)) "reader.clj")))
+(require '[cjc.reader :as reader])
 
 (defn check [ok message form]
   (when-not ok (throw (ex-info (str message " in " (pr-str form)) {:form form}))))
@@ -170,8 +172,6 @@
                    nil)]
       (when result (cons result types)))))
 
-(defrecord FloatLiteral [text])
-
 (declare analyze-call expression binding-type)
 
 (defn selection [ctx env [op receiver selector :as form]]
@@ -199,7 +199,7 @@
         {:type :native :value (str/replace (pr-str form) "?" "\\?")})
     (and (:native? ctx) (boolean? form)) {:type 'bool :value (if form 1 0)}
     (and (int? form) (= target :c)) {:type 'int :value form}
-    (instance? FloatLiteral form)
+    (reader/float-literal? form)
     (do (check (= target :c) "Float suffixes require a native target" form)
         {:type 'float :value (:text form)})
     (double? form) {:type 'double :value form}
@@ -269,7 +269,7 @@
 ;; declared type, even when its result is known to the expression checker.
 (defn literal-type [form]
   (cond
-    (instance? FloatLiteral form) 'float
+    (reader/float-literal? form) 'float
     (int? form) 'int
     (double? form) 'double
     (boolean? form) 'bool))
@@ -758,41 +758,7 @@
    :objcpp   [:c ".mm"]
    :glsl     [:glsl ".glsl"]})
 
-(defrecord Directive [form])
-(def directives '{include pp/include when pp/when if pp/if})
-
-(defn read-directive [form loc]
-  (let [op (when (seq? form) (directives (first form)))]
-    (check op "Expected #pp followed by an include, when or if form" (with-meta (list 'pp form) loc))
-    (with-meta (cons op (rest form)) loc)))
-
-;; Edamame accepts decimal M suffixes. Substitute one character only on
-;; numeric tokens so locations stay exact. Recover the spelling from the
-;; source to preserve negative zero and let C round directly to float.
-(defn read-forms [source]
-  (let [lines (str/split-lines source)
-        tokens #";[^\r\n]*|\"(?:\\.|[^\"\\])*\"|(?<![^\s,(\[])([+-]?[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?)[fF](?=$|[\s,;)\]])"
-        input (str/replace source tokens (fn [[token n]] (if n (str n "M") token)))]
-    (reader/parse-string-all input
-      {:meta true
-       :readers {'pp ->Directive}
-       :postprocess
-       (fn [{:keys [obj loc]}]
-         (when (and (symbol? obj) (#{'pp/when 'pp/if 'pp/include} obj))
-           (check false "Write a preprocessor directive as #pp (...)" (vary-meta obj merge loc)))
-         (when-let [m (not-empty (dissoc (meta obj) :row :col :end-row :end-col))]
-           (check (and (simple-symbol? obj) (= m {:export true}))
-                  "Only ^:export on a function name is supported" obj))
-         (cond
-           (instance? Directive obj) (read-directive (:form obj) loc)
-           (decimal? obj)
-           (let [{:keys [row col end-col]} loc
-                 token (subs (nth lines (dec row)) (dec col) (dec end-col))
-                 n (subs token 0 (dec (count token)))]
-             (check (#{\f \F} (last token)) "Expected float suffix f" (with-meta (list obj) loc))
-             (with-meta (->FloatLiteral (str n (when-not (re-find #"[.eE]" n) ".0") "f")) loc))
-           (or (seq? obj) (symbol? obj)) (vary-meta obj merge loc)
-           :else obj))})))
+(def read-forms reader/read-forms)
 
 (defn name-vector? [names]
   (and (vector? names) (every? simple-symbol? names)))
