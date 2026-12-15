@@ -1,5 +1,8 @@
 # CJC native and shader modules
 
+See [Design and philosophy](DESIGN.md) for the current language decisions,
+where native code belongs and how to evaluate proposed syntax.
+
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
 shared helpers and Manifold Garden aim code, and `check.clj` for the
 comparison suite. Run these commands from the repository root.

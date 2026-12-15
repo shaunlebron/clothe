@@ -1,0 +1,108 @@
+# CJC design
+
+CJC is a small Clojure dialect for writing C-family code and shared shader
+math. We want the expressions we write to read naturally to a Clojure
+programmer and the result to look ordinary to someone debugging the game.
+
+This is the running record of language decisions. Update it when a decision
+changes. Keep syntax and commands in the [guide](README.md), experiments
+and evidence in [goals](../../goals), and rendering behavior in the
+[project design](../../DESIGN.md).
+
+## Philosophy
+
+1. **Choose the form by what it does.** A loop that fills four output
+   slots is `dotimes`. Calling it `for` would suggest a sequence of results.
+   A group of names with a lexical body is `let`. Use `local` when the
+   name should simply live to the end of the current block.
+2. **Make departures from Clojure easy to see.** `(var size 64)` introduces
+   mutable storage in CJC. In Clojure, `var` refers to a Var. We accept
+   that difference because the declaration and every subsequent `set!`
+   are easy to spot in a loop. A bare binding stays immutable.
+3. **Extend a pattern before inventing another one.** Keywords are grammar.
+   `x :- float` reads the same in a parameter list, a binding and a table
+   declaration. Put the result in that same signature vector with `:->`.
+   Repeating index and bound pairs in `[i 2 j 2 k 2]` visibly adds loops.
+4. **Let native details stay visible where they matter.** The author chooses
+   `point.x` or `state->progress`. A reader can see which access goes through
+   a pointer. Similarly, `0.5f` says which precision the author intended.
+   Hiding either choice would make native behavior harder to review.
+5. **Keep the generated program unsurprising.** Preserve evaluation order,
+   branch placement, storage lifetime and the number of times an expression
+   runs. If a rewrite would repeat a call, bind its result once or reject the
+   form. Inspect the generated source as part of reviewing the dialect.
+6. **Design from actual use.** Start with a function we want to maintain.
+   Try the spelling on the whole function, including the awkward lines.
+   Consider what the next reader gains and what the compiler now has to
+   know. Shorter code is one benefit. Consistency across a related group of
+   functions matters too.
+
+The first three principles come from the questions in
+[Sqwift's philosophy](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/README.md#philosophy).
+The sibling dialects can answer them differently. Sqwift uses `^:var` in
+a binding group. In [resolution](../../src/_common/resolution.h.cjc)
+standalone `var` declarations make it clear that the two accumulators reset
+once per face group and survive all eight samples.
+
+## Where translation stops
+
+| Question | Decision |
+| --- | --- |
+| What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. CJC adds no runtime, allocator or collection model. |
+| What should CJC know? | Lexical scope, rebinding, source positions, declaration types and operations that change meaning by target. Retain enough type information to choose a correct translation. |
+| Who understands a host header? | Its native compiler. CJC accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
+| What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(local distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
+| Is an immutable binding C `const`? | It prevents rebinding in CJC. A pointer can still refer to writable storage. Native qualifiers belong to the C declaration. |
+| Can every form target every language? | A module requesting GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Selecting `.mm` does not imply support for Objective-C messages or C++ templates. |
+| How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
+
+For example, the same `mix` in [projection](../../src/_common/projection.clj)
+can become GLSL `mix`, scalar C arithmetic or a vector helper. This is where
+type information buys something. Calling an existing C function named
+`fminf` needs no such decision. Its known signature helps infer a local
+type, and other host calls can pass through.
+
+## What belongs in a module
+
+Keep related behavior together. Use CJC for shared calculations and for
+cohesive native logic that reads well in the dialect. Leave foreign
+declarations, compiler attributes, storage layouts, preprocessor choices
+and platform-specific glue in the host when that is the clearer interface.
+In [Manifold Garden](../../src/manifold/Aim.h.cjc), keeping the quaternion
+helpers, turn selection and landing spring together justified a migration
+that a single dot product could not.
+
+Keep upstream edits in the host language in patch documents. A small hook
+can include a generated header and call a function. A larger self-contained
+addition can live under `src/<game>/`. Keep CJC out of diff hunks and leave
+installer and debugger directives to the patcher. This preserves the exact
+edits reviewers see and keeps patch replay independent of the CJC reader.
+
+Use `foo.h.cjc` and a namespace ending in `.h` for a single header output.
+Use `foo.cjc` for multiple outputs. Existing embedded sources such as
+`projection.clj` retain their established paths. Check in generated code
+where the game already reads it. Keep handwritten sections outside the
+generation markers.
+
+## How a proposal becomes a decision
+
+- Show a real source example, the proposed CJC spelling and the desired
+  native output. Include one case where the spelling could mislead.
+- Check the smaller alternative first. A local declaration or native helper
+  may solve the problem without a new language feature.
+- Exercise the relevant targets and check a failure case. Match the original
+  behavior on the important boundaries, including floating-point precision.
+  Exact assembly comparisons are useful evidence for a migration when the
+  toolchain permits them.
+- Record the choice here, document supported syntax in the guide and link
+  the experiment. Keep unimplemented proposals in the goal.
+
+## Decision history
+
+| Decision | Evidence |
+| --- | --- |
+| Build in Babashka and share only the portable core | [Projection experiments](../../goals/replace-c-with-lightweight-clojure.md) |
+| Support explicit mutation and ordinary native control flow | [Resolution adoption](../../goals/adopt-cjc-resolution.md) |
+| Prefer signature vectors, explicit selectors and a small analyzer over Clang introspection | [Language audit](../../goals/audit-cjc-language-design.md) and [Sqwift follow-up](../../goals/simplify-cjc-with-sqwift.md) |
+| Accept float literals and native function calls, preserve host-owned structs | [Endpoint and zoom](../../goals/adopt-cjc-camera-state.md) |
+| Evaluate a whole native responsibility before deciding on isolated helpers | [Manifold Garden](../../goals/explore-cjc-manifold-aim.md) |
