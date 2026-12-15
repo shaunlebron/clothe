@@ -92,7 +92,10 @@
       (bit-and bit-or bit-xor bit-shift-left bit-shift-right)
       (when (and native? (= 2 (count types)) (every? #{'int 'unsigned} types))
         [(if (or (#{'bit-shift-left 'bit-shift-right} op) (= a b)) a 'unsigned) a b])
-      (quot rem) (when integer? '[int int int])
+      (quot rem) (cond
+                   (and native? (= 2 (count types)) (every? #{'int 'unsigned} types))
+                   [(if (= a b) a 'unsigned) a b]
+                   integer? '[int int int])
       (< > <= >= = not=) (cond
                       (and native? (#{'= 'not=} op) (= a b) (or (:pointer a) (:record a))) ['bool a b]
                       (and (#{'= 'not=} op) (= a b 'bool)) ['bool a b]

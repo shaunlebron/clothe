@@ -389,9 +389,11 @@ using Rows = std::array<Row,2>;
                    #(when (or EXTRA MORE) (set! result (* 2 n)))
                    (var copy :- (typedef Count))
                    (set! copy (cast Count result))
-                   (cast unsigned copy))"]
+                   (cast unsigned copy))
+                 (defn phase [n :- unsigned, :-> unsigned]
+                   (+ (quot n (unsigned 60)) (rem n 60)))"]
       (spit source (str "typedef unsigned Count;\n" (emit "" flags)
-                        "int main(void) { return choose(5) != EXPECT; }"))
+                        "int main(void) { return choose(5) != EXPECT || phase(90) != 31; }"))
       (doseq [[expect defs] [[4 []] [4 ["-DENABLE=0"]] [6 ["-DENABLE"]] [4 ["-DENABLE" "-DSKIP"]] [10 ["-DMORE"]]]]
         (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
         (run {} exe))

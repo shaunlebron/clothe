@@ -397,6 +397,11 @@ order the GPU work. To replace a texture, read the selected slot and write
 back only on allocation. This keeps ARC ownership on the original slots
 without adding a type form for references to strong Objective-C pointers.
 
+[ABZÛ’s draw](../../src/abzu/Composite.h.cjc) uses separate helpers for
+each Metal pass. Pass the same Options packet by reference so `sizeof`
+and `addr` describe the uniforms. Keep asynchronous readback in the host
+where a completion block captures its own copy for the submitted frame.
+
 ## OpenGL buffers and strings
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
@@ -454,7 +459,7 @@ use one copy per plug-in. Keep locks and event hookup in the host. Choose
 Native flag typedefs can participate in bit operations. The host compiler
 checks the underlying integer type. Native comparisons such as
 `(>= serial 12)` preserve C’s usual conversions between an unsigned
-frame number and an integer literal. Binary `+`, `-` and `*` with
+frame number and an integer literal. Binary `+`, `-`, `*`, `quot` and `rem` with
 an unsigned operand and another unsigned or int operand preserve the
 unsigned result, including wraparound of a frame serial. Use an explicit cast when the
 signedness of a variable matters.
