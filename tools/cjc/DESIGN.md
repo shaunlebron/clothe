@@ -227,8 +227,9 @@ groups `:reads` and `:writes` by defining filename. Like `:refer`, it documents
 dependencies without importing anything. The filename helps readers find
 the storage even when a separate header declares it. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
 reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h.cjc).
-[Manifold aim](../../src/manifold/Aim.h.cjc) reads `flexActive` from
-[Camera.h.in](../../src/manifold/Camera.h.in) and declares its own turn and spring state.
+[Manifold aim](../../src/manifold/Aim.h.cjc) owns `flexActive` alongside
+the turn and spring state. [Camera](../../src/manifold/Camera.h.cjc)
+documents its writes to that flag and to the channel and slot in Grade.
 The Win64 assembly comparison caught a change in inlining when the
 last template fragment became a standalone header. Use `:inline? false`
 for headers that need plain `static` functions, including this camera
@@ -380,6 +381,8 @@ distinct from a reference binding. Likewise `(* float)` declares a pointer,
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The host owns
 the predicate lambda and Objective-C block that installs the hook once.
+The pipeline builder takes an explicit Metal device and returns success.
+The host keeps the autorelease pool around device creation and hook setup.
 
 ## C++ qualified calls
 
