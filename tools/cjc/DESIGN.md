@@ -500,6 +500,14 @@ floats per direction. Copy the field's size, 12 bytes, when loading
 or storing a 16-byte SIMD vector. Keep the checked struct layout and
 the register-preserving entry in the host.
 
+[Witness capture](../../src/witness/capture.h.cjc) copies four packed
+quaternion components into SIMD locals for named component access. Keep
+the original arithmetic order when taking the product. Use a host
+`WitnessBool` alias at the reflection callback boundary because CJC’s
+portable `bool` emits C `int` and the engine passes a native C `bool`.
+The host extracts borrowed Metal objects. CJC owns the textures and
+shares one centered blit between color and compatible depth formats.
+
 ## Asynchronous Metal readback
 
 [Film readback](../../film/capture/readback.h.cjc) records the same copy
