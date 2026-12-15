@@ -60,7 +60,7 @@ once per face group and survive all eight samples.
 | What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. CJC adds no runtime, allocator or collection model. |
 | What should CJC know? | Lexical scope, rebinding, source positions, declaration types and operations that change meaning by target. Retain enough type information to choose a correct translation. |
 | Who understands a host header? | Its native compiler. CJC accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
-| Where do declaration types come from? | A direct literal carries its own type. Write `:- type` for every other initializer, including a copy of another local. This rule applies before expansion. `dotimes` defines its index as `int`. |
+| Where do declaration types come from? | A direct literal carries its own type. Write `:- type` for every other initializer, including a copy of another local. This rule applies before expansion. `dotimes` defaults to `int`. Use `[i :- size_t, n]` for allocation-sized loops. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(local distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | Is an immutable binding C `const`? | It prevents rebinding in CJC. A pointer can still refer to writable storage. Native qualifiers belong to the C declaration. |
 | Can every form target every language? | A module requesting GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Selecting `.mm` does not imply support for Objective-C messages or C++ templates. |
@@ -158,7 +158,7 @@ The optional [`:globals` clause](README.md#embedding-functions-in-a-native-host)
 groups `:reads` and `:writes` by defining filename. Like `:refer`, it documents
 dependencies without importing anything. The filename helps readers find
 the storage even when a separate header declares it. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
-reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h).
+reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h.cjc).
 [Manifold aim](../../src/manifold/Aim.h.cjc) reads `flexActive` from
 [Camera.h](../../src/manifold/Camera.h) and updates state declared in its own
 [template](../../src/manifold/Aim.h.in).
@@ -248,7 +248,7 @@ length argument. Keep the caller's and callee's declared lengths consistent.
 Use the same array form for additional dimensions. A pointer to a row
 wraps the row type in `(* ...)`. Quake II can choose between four and six
 rows because each row has two floats. The caller keeps the count.
-Use a named immutable integer for a variable `dotimes` bound so the loop
+Use a named immutable integer of the index type for a variable `dotimes` bound so the loop
 test stays simple and cannot repeat a call expression.
 
 Native recursion uses the declared function signature and the host call

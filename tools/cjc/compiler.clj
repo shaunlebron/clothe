@@ -171,7 +171,7 @@
           (let [index (expression ctx env step)]
             (check (or (:element t) (= :native t) (:pointer t) (:record t) (host-name? t))
                    "Expected an array or native receiver" form)
-            (check (#{'int 'unsigned :native} (:type index)) "Expected an integer index" form)
+            (check (#{'int 'unsigned 'size_t :native} (:type index)) "Expected an integer index" form)
             {:owner owner :index index
              :readonly (or (:readonly owner) (:readonly t))
              :type (or (:element t) (when (map? (:pointer t)) (:pointer t)) :native)})))
@@ -257,7 +257,7 @@
         alias (typedef-name base)]
     (check (or alias (simple-symbol? base)) "Expected pointer target or (const type)" item)
     (cond-> (cond alias {:pointer alias}
-                  (#{'void 'char 'int 'unsigned 'float 'double} base) {:pointer base}
+                  (#{'void 'char 'short 'int 'unsigned 'float 'double} base) {:pointer base}
                   :else {:record base})
       readonly (assoc :readonly true))))
 
@@ -370,14 +370,18 @@
                  "Assignment type mismatch" form)
           {:op :assign :lhs lhs :value rhs}))
       dotimes
-      (let [[i bound & pairs] (when (vector? arg) arg)]
-        (check (and (vector? arg) (even? (count arg)) (seq body)
+      (let [[i & items] (when (vector? arg) arg)
+            typed? (= :- (first items))
+            index-type (if typed? (second items) 'int)
+            [bound & pairs] (if typed? (drop 2 items) items)]
+        (check (and (vector? arg) (simple-symbol? i) (even? (count arg)) (seq body)
+                    (#{'int 'size_t} index-type)
                     (or (and (pos-int? bound) (<= bound 2147483647))
-                        (and (simple-symbol? bound) (= 'int (env bound)) (not (contains? mutable bound)))))
-               "Expected a positive literal or immutable int bound in dotimes" form)
+                        (and (simple-symbol? bound) (= index-type (env bound)) (not (contains? mutable bound)))))
+               "Expected a positive literal or immutable bound matching the dotimes index" form)
         (check-fresh env i)
-        {:op :dotimes :name i :bound (if (symbol? bound) (identifier bound) bound) :gnu89? (:gnu89? ctx)
-         :body (analyze-block (assoc ctx :in-loop true) (assoc env i 'int)
+        {:op :dotimes :name i :type index-type :bound (if (symbol? bound) (identifier bound) bound) :gnu89? (:gnu89? ctx)
+         :body (analyze-block (assoc ctx :in-loop true) (assoc env i index-type)
                               (if (seq pairs)
                                 [(with-meta (list* 'dotimes (vec pairs) body) (meta form))]
                                 body))})
@@ -612,11 +616,12 @@
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
                :dotimes (let [i (identifier name)
+                              decl (str (type-name target type) " ")
                               pad (if gnu89? (str indent "    ") indent)]
                           ;; GNU89 requires the index outside the initializer.
                           ;; A surrounding block preserves the loop's scope.
-                          (str (when gnu89? (str "{\n" pad "int " i ";\n" pad))
-                               "for (" (when-not gnu89? "int ") i " = 0; " i " < " bound "; ++" i ") {\n"
+                          (str (when gnu89? (str "{\n" pad decl i ";\n" pad))
+                               "for (" (when-not gnu89? decl) i " = 0; " i " < " bound "; ++" i ") {\n"
                                (emit-block target file (str pad "    ") body) pad "}"
                                (when gnu89? (str "\n" indent "}"))))
                (:while :when :scope)
@@ -734,12 +739,16 @@
       (check (= :c target) "Native declaration in shader" form)
       (case op
         extern
-        (do
-          (check (and (simple-symbol? arg) (= 1 (count more)) (vector? (first more)))
-                 "Expected (extern name [parameters :-> result])" form)
-          (let [[f params] (signature-vector arg (first more))]
-            (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
-            [globals (conj lines (str "extern " (prototype target f params) ";\n"))]))
+        (if (= :- (first more))
+          (do
+            (check (= 2 (count more)) "Expected (extern name :- type)" form)
+            [globals (conj lines (str "extern " (declaration target (first (typed-names form (rest form)))) ";\n"))])
+          (do
+            (check (and (simple-symbol? arg) (= 1 (count more)) (vector? (first more)))
+                   "Expected (extern name [parameters :-> result])" form)
+            (let [[f params] (signature-vector arg (first more))]
+              (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
+              [globals (conj lines (str "extern " (prototype target f params) ";\n"))])))
         (static var)
         (let [initialized? (not= 2 (count more))
               [x value] (if initialized?
@@ -790,7 +799,7 @@
                  "File storage requires a native source or a header with exported definitions" (first storage))
         [globals lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))]
-    (check (seq forms) "Expected a function" forms)
+    (check (or (seq forms) (and native? (some #(= 'extern (first %)) decls))) "Expected a function or extern" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals globals

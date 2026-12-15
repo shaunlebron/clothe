@@ -107,7 +107,8 @@ header included by one translation unit.
 (static flex-menu :- qboolean)
 ```
 
-- `extern` emits a function prototype. Use it when the caller supplies the
+- `extern` emits a function prototype or a variable declaration such as
+  `(extern flex-face :- int)`. A header may contain just declarations. Use it when the caller supplies the
   declaration. The native compiler checks calls against that prototype.
 - File-level `var` defines externally visible storage. File-level `static`
   keeps it private. Use these in native sources or a single-owner header
@@ -375,7 +376,8 @@ The native compiler checks the declarations.
   whether a partial access was intentional.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
 - `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive
-  literal or an immutable `int` name as the bound. To evaluate a call once,
+  literal or an immutable `int` name as the bound. For a `size_t` count,
+  write `(dotimes [i :- size_t, n] ...)` to keep the full index width. To evaluate a call once,
   bind it with `local` first. The loop compares against the name each time.
   `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
@@ -450,10 +452,10 @@ suite checks the viewport and extended search against the
 
 ## Choosing CJC
 
-Prefer CJC when a calculation must agree across C and GLSL or when it
-benefits from the same tested operations as resolution. Leave short
-game-specific helpers and native state handling in C when a
-translation adds declarations or casts without sharing code.
+Prefer CJC for native code we own, including stateful engine integrations.
+Quake's [presentation](../../src/q1/WinQuake/flex/present.h.cjc) keeps the
+buffer swaps and palette timing in CJC and calls the browser through
+[an Emscripten library](../../src/q1/WinQuake/flex/library.js).
 Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
 whole gravity turn in CJC. Its [template](../../src/manifold/Aim.h.in) keeps
 the foreign declarations, storage and build-specific address helpers in C.

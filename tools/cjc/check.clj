@@ -460,6 +460,9 @@ int main(void) {
                "(defn f [:-> int] (cast int 1 2))"
                "(extern f [a :- int, a :- int, :-> void]) (defn g [:-> int] 0)"
                "(extern f [x :- int]) (defn g [:-> int] 0)"
+               "(extern a :- int 2)"
+               "(defn f [n :- size_t, :-> void] (dotimes [i n] (break)))"
+               "(defn f [n :- int, :-> void] (dotimes [i :- size_t, n] (break)))"
                "(defn f [n :- int, :-> int] (static x :- int n) x)"
                "(defn f [:-> int] (static x :- int (next-value)) x)"
                "(defn f [:-> int] (static x 1) (set! x 1.5) x)"
@@ -672,10 +675,11 @@ int main(void) {
       (println "C++" (run {} (out "cpp")))
       (apply run {} "emcc" "-sSINGLE_FILE" "-sENVIRONMENT=node" (concat flags [(out "wasm.js")]))
       (println "Wasm" (run {} "node" (out "wasm.js"))))
-    (run {} "cc" "-std=c99" "-O2" "-I" (path "src/_common")
-         (path "tools/checks/quake/software.c") "-o" (out "software"))
-    (run {} (out "software"))
-    (println "Quake II buffer growth, reuse, failure and menu upload passed")
+    (doseq [test ["software" "present"]]
+      (run {} "cc" "-std=c99" "-O2" "-I" (path "src/_common")
+           (path (str "tools/checks/quake/" test ".c")) "-o" (out test))
+      (run {} (out test))
+      (println "Quake renderer check passed" test))
     (doseq [test ["lens" "arcboard"]]
       (run {} "c++" "-std=c++17" "-O2" "-I" (path "src/_common")
            (path (str "tools/checks/marathon/" test ".cpp")) "-o" (out test))
