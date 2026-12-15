@@ -620,18 +620,31 @@
 (defn name-vector? [names]
   (and (vector? names) (every? simple-symbol? names)))
 
+;; Like :refer, this describes dependencies without opening files or binding names.
+(defn check-globals [clause]
+  (check (and (seq? clause) (= :globals (first clause)) (next clause))
+         "Expected (:globals [filename :reads [...] :writes [...]] ...)" clause)
+  (doseq [entry (rest clause)]
+    (check (and (vector? entry) (string? (first entry)) (not (str/blank? (first entry)))
+                (#{3 5} (count entry)))
+           "Expected a filename string and :reads or :writes lists" entry)
+    (let [pairs (partition 2 (rest entry))]
+      (check (apply distinct? (map first pairs)) "Duplicate access key" entry)
+      (doseq [[access names] pairs]
+        (check (and (#{:reads :writes} access) (name-vector? names))
+               "Expected :reads or :writes followed by a vector of unqualified names" entry)))))
+
 (defn read-module [source]
   (let [[decl & forms] (read-forms source)
         opts (when (seq? decl) (nth decl 2 nil))
         outputs (:outputs opts)]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
-                (= 3 (count decl)) (map? opts) (every? #{:outputs :fn-prefix :reads :writes} (keys opts)))
-           "Expected (ns name {:outputs [...]})" decl)
+                (#{3 4} (count decl)) (map? opts) (every? #{:outputs :fn-prefix} (keys opts)))
+           "Expected (ns name {:outputs [...]} ...) with an optional :globals clause" decl)
     (check (and (vector? outputs) (seq outputs) (every? formats outputs)
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
-    (doseq [key [:reads :writes] :when (contains? opts key)]
-      (check (name-vector? (key opts)) (str "Expected " key " to list unqualified names") decl))
+    (when (= 4 (count decl)) (check-globals (last decl)))
     (when (contains? opts :fn-prefix)
       (check (and (every? #{:c :cpp :objc :objcpp} outputs) (simple-symbol? (:fn-prefix opts)))
              "Expected one function prefix identifier on native source outputs" decl))

@@ -130,10 +130,10 @@ Keep types and signatures in the header so there is only one declaration to
 maintain. CJC neither scans headers nor restricts calls to the listed names.
 If stale lists become a problem, consider a separate lint for unused entries.
 
-Use optional `:reads` and `:writes` in a namespace to document the global
-state a module uses from its surrounding translation unit. The lists follow
-the same rules as `:refer`. They describe access independently of who owns
-the declarations. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
+The optional [`:globals` clause](README.md#embedding-functions-in-a-native-host)
+groups `:reads` and `:writes` by defining filename. Like `:refer`, it documents
+dependencies without importing anything. The filename helps readers find
+the storage even when a separate header declares it. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
 reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h).
 [Manifold aim](../../src/manifold/Aim.h.cjc) reads `flexActive` from
 [Camera.h](../../src/manifold/Camera.h) and updates state declared in its own

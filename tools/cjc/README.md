@@ -160,22 +160,29 @@ the CJC source. Modules targeting GLSL require bound variables on both targets.
 
 ### Embedding functions in a native host
 
-Use optional `:reads` and `:writes` vectors in the namespace to document
-globals supplied by the surrounding C code. For example, the Quake helper uses
+Use an optional `:globals` clause after the namespace options. Group names by
+the file that defines the storage. For example, Quake's `state.h` declares
+the Flex inputs with `extern` and `capture.h` defines them.
 
 ```clojure
 (ns flex.particle.h
-  {:outputs [:c-header]
-   :reads [flex-player-forward flex-board-weight flex-stock-scale r-origin vid]
-   :writes [sprite-width sprite-height r-spritedesc r-entorigin modelorg]})
+  {:outputs [:c-header]}
+  (:globals
+    ["capture.h" :reads [flex-player-forward flex-board-weight flex-stock-scale]]
+    ["r_main.c" :reads [r-origin]]
+    ["vid_sdl.c" :reads [vid]]
+    ["r_sprite.c" :writes [sprite-width sprite-height r-spritedesc]]
+    ["r_bsp.c" :writes [r-entorigin modelorg]]))
 ```
 
-List the root name in CJC spelling. For example, `r-spritedesc.pspriteframe`
-writes a field of `r-spritedesc`, which CJC emits as `r_spritedesc`. List a
-global in both vectors when the module reads and updates it. Include writes
-through output pointers and macros. As with `:refer`, CJC checks only that
-each list is a vector of unqualified symbols. Neither list creates bindings,
-restricts access or changes generated code.
+Start each entry with a filename string followed by `:reads`, `:writes` or
+both. Use unqualified CJC names. For example, an assignment to
+`r-spritedesc.pspriteframe` counts as a write to `r-spritedesc`. Include
+writes through output pointers and macros. List a name in both vectors
+when the module reads and updates it.
+
+CJC checks the syntax only. It never opens the named files or uses these
+lists to resolve names, restrict access or generate code.
 
 For native-only headers, the embedding script can use `:exports` to list
 functions needing external linkage. The surrounding C supplies the foreign

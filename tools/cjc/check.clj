@@ -327,12 +327,18 @@ int main(void) {
 (defn dependency-tests []
   (let [emit #(compiler/compile-module
                 (compiler/read-module
-                  (str "(ns test.h {:outputs [:c-header] " % "})\n"
+                  (str "(ns test.h {:outputs [:c-header]} " % ")\n"
                        "(defn f [:-> void] (set! out (+ counter unlisted)))"))
                 "test.h.cjc" {:standalone true})]
-    (assert (= (emit "") (emit ":reads [counter]") (emit ":writes [out]")
-               (emit ":reads [counter unused] :writes [counter out]")))
-    (doseq [bad [":reads x" ":writes [host/x]" ":reads [x :- int]" ":writes nil"]]
+    (assert (= (emit "") (emit "(:globals [\"a.h\" :reads [counter]])")
+               (emit "(:globals [\"b.c\" :writes [out]])")
+               (emit "(:globals [\"a.h\" :reads [counter unused] :writes [counter]]
+                                [\"b.c\" :writes [out]])")))
+    (doseq [bad ["(:globals)" "(:globals [host :reads [x]])" "(:globals [\"\" :reads [x]])"
+                 "(:globals [\"a.h\"])" "(:globals [\"a.h\" :reads x])"
+                 "(:globals [\"a.h\" :writes [host/x]])" "(:globals [\"a.h\" :reads [x :- int]])"
+                 "(:globals [\"a.h\" :reads [x] :reads [y]])" "(:globals [\"a.h\" :uses [x]])"
+                 "(:globals [\"a.h\" :reads [x]]) (:globals [\"b.h\" :writes [y]])"]]
       (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (let [emit #(compiler/emit :c (compiler/read-forms
                                  (str "(include \"host.h\"" % ")\n"
