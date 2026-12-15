@@ -410,6 +410,11 @@ for results as for parameters. For example, the [Manifold Garden HUD](../../src/
 uses `:-> (* (const char))` for a borrowed class name. Leave callback
 typedefs in the host and call the typed bindings by name.
 
+Keep texture creation, capture and release together. In Manifold Garden’s
+[grading callbacks](../../src/manifold/Grade.h.cjc), the lookup bytes survive
+across frames in a function-local static array. The Unity texture that
+receives them belongs to one frame and is destroyed after the final view.
+
 Write the qualifier on the element, as in `(array (const float) 3)`.
 Passing a writable array to a reader preserves its storage and identity.
 A parameter borrows storage. A local array reserves space for its block
