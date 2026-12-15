@@ -165,6 +165,41 @@ static int zoom_trials(void) {
     return 0;
 }
 
+#include "spring.h"
+
+static int spring_steps(void) {
+    struct flex_spring s = {0, 0, 0};
+    float current = 120, velocity = 0;
+    const float dt[] = {0, 8, 16, 33, 100, 250};
+    for (int key = 0; key < 64; ++key) {
+        int direction = key%7 < 4 ? 1 : -1;
+        float from = s.active ? s.goal : current;
+        float goal = key%17 == 0 ? 120 : fminf(360, fmaxf(120, from + direction*15));
+        flex_step_fov(&s, current, 120, direction, key%17 == 0);
+        if (s.goal != goal || !s.active || s.velocity != velocity) return 1;
+        for (int i = 0; i < 64 && s.active; ++i) {
+            float ms = dt[(i+key)%6];
+            float d = current-goal, t = fminf(ms,100)*.016f, decay = expf(-t);
+            float next = (d+(velocity+d)*t)*decay;
+            velocity = (velocity-(velocity+d)*t)*decay;
+            int done = fabsf(next)<.001f && fabsf(velocity)<.001f;
+            if (done) velocity = 0;
+            current = flex_advance_spring(&s, current, ms);
+            if (current != (done ? goal : goal+next) || s.active != !done ||
+                s.velocity != velocity) return 1;
+            if (key%3 && i == 1) break; // Retarget while moving.
+        }
+    }
+    if (flex_manual_zoom(-2,270) != -.5f || flex_manual_zoom(.25f,270) != .25f) return 1;
+    struct flex_spring zoom = {0, 0, 0};
+    for (int i = 1; i <= 32; ++i) {
+        flex_step_zoom(&zoom, -.5f, -1);
+        if (!zoom.active || zoom.goal != fminf(1, -.5f+i*.125f)) return 1;
+    }
+    puts("Unity and Unreal spring steps identical");
+    return 0;
+}
+
 #include "endpoint.h"
 #define flex_transition_update reference_transition
 #define flex_endpoint_update reference_endpoint
@@ -552,6 +587,7 @@ static int check_portal_matrix(void) {
 #endif
 
 static int coverage(void) {
+    if (spring_steps()) return 1;
 #ifdef __clang__
     if (check_portal_matrix()) return 1;
 #endif

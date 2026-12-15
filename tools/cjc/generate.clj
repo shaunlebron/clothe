@@ -13,6 +13,7 @@
 (def projection "src/_common/projection.cjc")
 (def camera-headers ["src/_common/endpoint.h" "src/_common/zoom.h"
                      "src/_common/billboard.h" "src/_common/guide.h" "src/_common/quake.h"
+                     "src/_common/spring.h"
                      "src/_common/stock_fit.h" "src/_common/visibility.h"])
 
 (def port-sources
