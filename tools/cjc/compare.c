@@ -356,6 +356,27 @@ static int boards(void) {
 #include "coverage.h"
 #include "reference_stock_fit.h"
 
+typedef unsigned char byte;
+#include "../../src/q2/flex/_cjc/palette.h"
+
+static int check_palette(void) {
+    byte palette[1024], pixels[271 * 7];
+    unsigned rgba[256 * 5];
+    for (int i = 0; i < 1024; ++i) palette[i] = (byte)(i * 31 + i / 4);
+    for (int i = 0; i < 271 * 7; ++i) pixels[i] = (byte)i;
+    for (int keyed = 0; keyed <= 1; ++keyed) {
+        flex_convert(rgba, pixels, 271, palette, 7, 1, 256, 5, keyed);
+        for (int i = 0; i < 256 * 5; ++i) {
+            byte index = pixels[(5 - i / 256) * 271 + 7 + i % 256];
+            const byte *c = palette + 4 * index;
+            unsigned expected = keyed && index == 255 ? 0 :
+                0xff000000u | ((unsigned)c[0] << 16) | ((unsigned)c[1] << 8) | c[2];
+            if (rgba[i] != expected) return 1;
+        }
+    }
+    return 0;
+}
+
 static int stock_fits(void) {
     const float zooms[] = {-2,-1,-0.5f,0,0.5f,1};
     const float homes[] = {0,60,90,110,180};
@@ -458,7 +479,7 @@ static int particles(void) {
 }
 
 static int coverage(void) {
-    if (table_test(0) != 3 || table_test(1) != 18) return 1;
+    if (check_palette() || table_test(0) != 3 || table_test(1) != 18) return 1;
     if (particles() || remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
     for (int mask=0; mask<64; ++mask) {
         if (detail_mask(mask,0) != mask || detail_mask(mask,1) != (mask|64)) return 1;

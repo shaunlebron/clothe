@@ -370,7 +370,7 @@ The native compiler checks the declarations.
   Use `const` on the element to prevent writes.
 - `(var normal :- (array float 3))` declares uninitialized local storage.
   Fill every element before reading it. CJC does no initialization analysis.
-  Elements can be `int`, `float`, `double` or a host record such as
+  Elements can be `int`, `unsigned`, `float`, `double` or a host record such as
   `(array (struct flex-range) 3)`. Include its native definition first.
   See the [billboard comparison](../../src/_common/billboard.h.cjc) for a complete example.
 

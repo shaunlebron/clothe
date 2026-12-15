@@ -50,7 +50,7 @@
         readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
         base (or (struct-type item) item)]
-    (check (or (#{'int 'float 'double} base) (simple-symbol? (:struct base))) "Invalid array element" element)
+    (check (or (#{'int 'unsigned 'float 'double} base) (simple-symbol? (:struct base))) "Invalid array element" element)
     (reduce (fn [item n] {:element item :length n :readonly (boolean readonly)})
             base (reverse lengths))))
 
@@ -143,6 +143,7 @@
                    (< > <= >= = not=) (when (= 2 n) 'bool)
                    float (when (= 1 n) 'float)
                    int (when (= 1 n) 'int)
+                   unsigned (when (= 1 n) 'unsigned)
                    if (when (and (= 3 n) (#{'bool 'int :native} (first types)))
                         (let [[_ yes no] types]
                           (cond
