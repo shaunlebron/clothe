@@ -11,8 +11,10 @@ and evidence in [goals](../../goals), and rendering behavior in the
 
 ## Philosophy
 
-Beautiful Clojure source is a project goal. Prefer CJC for new native logic
-when a reader can follow a whole operation in one place. A conversion can
+Beautiful Clojure source is a project goal. Prefer CJC as a general-purpose
+syntax layer for native code we own. This includes graphics API calls,
+buffer management, callbacks and imperative engine integration. Keep a
+whole operation readable in one place. A conversion can
 earn its place through consistent vocabulary, clear data layout and readable
 control flow even when it saves no lines and shares no math. Keep a direct
 connection to native operations so a reader can predict the emitted code.
@@ -76,10 +78,13 @@ requires a type even though both operands are floats.
 
 ## What belongs in a module
 
-Keep related behavior together. Use CJC for shared calculations and for
-cohesive native logic that reads well in the dialect. Leave foreign
-declarations, compiler attributes, storage layouts, preprocessor choices
-and platform-specific glue in the host when that is the clearer interface.
+Keep related behavior together. Try the whole native file first, including
+its side effects. Keep resource acquisition, failure paths and cleanup in
+execution order. If a native construct needs a handwritten boundary, name
+the construct and keep the boundary small. For example, an inline JavaScript
+body can stay in a native wrapper while CJC decides when to upload a frame.
+Avoid a wrapper per API call. Revisit missing language features when they
+would make a real file easier to maintain.
 In [Manifold Garden](../../src/manifold/Aim.h.cjc), keeping the quaternion
 helpers, turn selection and landing spring together justified a migration
 that a single dot product could not.
