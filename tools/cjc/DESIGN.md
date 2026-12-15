@@ -127,10 +127,10 @@ protect a CJC guarantee, or repeat something the host already checks?
   the outer call would require CJC to know the signatures of the inner
   calls. Clang checks arity against `math.h`. Shared projection keeps the
   signature because GLSL needs the two-argument `atan`.
-- **Older spellings.** No production module uses metadata signatures,
-  `^ints` arrays or `(.x v)` and `(.y v)`. Prefer `:-`, `(array int n)`
-  and `v.x` or `v.y`. Convert the remaining test fixtures before retiring
-  compatibility syntax so failures still exercise the intended checks.
+- **One syntax for each declaration.** Use `:-` and `:->` for signatures,
+  `(array int n)` for typed arrays and `v.x` or `v.y` for vector components.
+  The reader keeps source locations for diagnostics. Type annotations in
+  metadata and the old selector calls are no longer part of the language.
 - **Host registrations.** Keep the writable globals list while direct
   `set!` checks rebinding. Registered typedefs currently decide whether
   `(* View)` emits `View *` or `struct View *`. An explicit pointer to a

@@ -72,8 +72,7 @@ C++ classes or Objective-C messages.
 ## Signatures and native fields
 
 Use `[name :- type, ... :-> result]` for signatures. Keywords are reserved
-for grammar. Earlier `^type`
-signatures still work. Use one style per function. In native modules,
+for grammar. In native modules,
 `state :- (* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
 For an existing typedef passed by value, use `a :- (typedef Rotation)`,
 which emits `Rotation a`. Embedded modules can register the typedef once
@@ -263,8 +262,7 @@ Replace older `aget` and `aset` forms with these operations.
   literal bound. `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
 - A `:-> void` function consists of statements. `sizes :- (array int 4)`
-  declares an output parameter `int sizes[4]`. The reader accepts the older
-  `^{:tag ints :length 4}` spelling too. Write an integer with
+  declares an output parameter `int sizes[4]`. Write an integer with
   `(set! sizes group value)`. The caller supplies storage. CJC does not add
   runtime bounds checks.
 - Use `a :- (array (const float) 3)` for a read-only input.

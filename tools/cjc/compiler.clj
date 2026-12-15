@@ -17,7 +17,6 @@
 ;; Signatures put the result first. Native functions can also call themselves.
 (def builtins
   '{vec2 [vec2 double double] vec3 [vec3 double double double]
-    .x [double vec2] .y [double vec2]
     sin [double double] cos [double double] tan [double double]
     atan [double double] sinh [double double]
     normalize [vec3 vec3]})
@@ -214,9 +213,9 @@
       pairs
       (let [[x sep t] xs
             typed? (= sep :-)
-            type (if typed? (or (struct-type t) t) (or (tag x) (literal-type sep)))
+            type (if typed? (or (struct-type t) t) (literal-type sep))
             values (if typed? (drop 3 xs) (next xs))]
-        (check (and (simple-symbol? x) (not (and typed? (tag x)))
+        (check (and (simple-symbol? x) (not (tag x))
                     (or (simple-symbol? type) (simple-symbol? (:struct type))) (seq values))
                "Expected name :- type value or name literal" (if (symbol? x) x form))
         (recur (next values) (conj pairs [(vary-meta x assoc :tag type) (first values)]))))))
@@ -372,30 +371,25 @@
     (cond-> (if (pointer-base? native-types base) {:pointer base} {:record base})
       readonly (assoc :readonly true))))
 
-;; Normalize signature vectors into the same annotated symbols as legacy forms.
 (defn signature-vector [f params native-types]
-  (if-not (some keyword? params)
-    [f (mapv #(if (= 'ints (tag %))
-                (vary-meta % assoc :tag (array-type (list 'array 'int (:length (meta %)))))
-                %) params)]
-    (let [[arrow result] (take-last 2 params)
-          args (drop-last 2 params)]
-      (check (and (= :-> arrow) (or (simple-symbol? result) (struct-type result)) (not (tag f))
-                  (zero? (mod (count args) 3))) "Expected [name :- type ... :-> result]" f)
-      [(vary-meta f assoc :tag (or (struct-type result) result))
-       (mapv (fn [[x sep t]]
-               (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
-               (cond
-                 (simple-symbol? t) (vary-meta x assoc :tag t)
-                 (struct-type t) (vary-meta x assoc :tag (struct-type t))
-                 (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (simple-symbol? (second t)))
-                 (vary-meta x assoc :tag {:typedef (second t)})
-                 (and (seq? t) (= '* (first t)) (= 2 (count t)))
-                 (vary-meta x assoc :tag (pointer-type native-types (second t)))
-                 (and (seq? t) (= 'array (first t)))
-                 (vary-meta x assoc :tag (array-type t))
-                 :else (check false "Invalid parameter type" t)))
-             (partition 3 args))])))
+  (let [[arrow result] (take-last 2 params)
+        args (drop-last 2 params)]
+    (check (and (= :-> arrow) (or (simple-symbol? result) (struct-type result)) (not (tag f))
+                (zero? (mod (count args) 3))) "Expected [name :- type ... :-> result]" f)
+    [(vary-meta f assoc :tag (or (struct-type result) result))
+     (mapv (fn [[x sep t]]
+             (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
+             (cond
+               (simple-symbol? t) (vary-meta x assoc :tag t)
+               (struct-type t) (vary-meta x assoc :tag (struct-type t))
+               (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (simple-symbol? (second t)))
+               (vary-meta x assoc :tag {:typedef (second t)})
+               (and (seq? t) (= '* (first t)) (= 2 (count t)))
+               (vary-meta x assoc :tag (pointer-type native-types (second t)))
+               (and (seq? t) (= 'array (first t)))
+               (vary-meta x assoc :tag (array-type t))
+               :else (check false "Invalid parameter type" t)))
+           (partition 3 args))]))
 
 (defn analyze [{:keys [target scalar-only?] :as ctx} [op f params & body :as form]]
   (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
@@ -474,7 +468,6 @@
                         (and c? (= type 'vec2)) (call "flex_scale2")
                         (nil? b) (str "(-" a ")")
                         :else (str "(" (str/join (str " " op " ") xs) ")"))
-        (.x .y) (str a op)
         mix (if c?
               (case type
                 double (str "(" a " + " t " * (" b " - " a "))")
@@ -654,7 +647,7 @@
               {:keys [name params] :as fn-node} (analyze ctx form)]
           (check-fresh globals name)
           (check (not (some #(= (identifier name) (identifier %))
-                            (remove #{'.x '.y} (keys (:functions ctx))))) "Duplicate function" name)
+                            (keys (:functions ctx)))) "Duplicate function" name)
           (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
                  (cond-> output
                    (or (nil? only) (only name))
