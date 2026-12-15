@@ -246,7 +246,7 @@ once. Bind any side effect that should run once to a local first.
 [Sqwift](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md)
 uses `call` and `call-in` to invoke the last selection in a path. CJC uses
 the same distinction for native calls. For example, the
-[Unreal camera](../../src/_common/unreal/Camera.h) calls `options.complete(mask)`.
+[Unreal camera](../../src/_common/unreal/Camera.h.in) calls `options.complete(mask)`.
 Write `(options.complete mask)` for that case and `(call handlers i x)` for
 an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
@@ -265,6 +265,11 @@ map and exposes a pointer to its existing entry with `viewFor(id)`.
 [Frame preparation](../../src/_common/unity/prepare.h.cjc) updates it
 directly. Put the generated exports inside the host’s `extern "C"` block
 to preserve the plug-in ABI without adding C++ linkage syntax to CJC.
+
+The [desktop plan](../../src/_common/desktop.h.cjc) is embedded in both
+camera templates. Put the common six-face decision here. Unity chooses
+the largest visible size for all faces. Unreal tags each visible size
+with the face direction. Neither policy needs a flag in the shared code.
 
 A native header can own private `static` state even when all its functions
 are private. Each translation unit gets its own copy. The [AppKit controls](../../src/_common/controls.h.cjc)

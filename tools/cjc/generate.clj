@@ -84,8 +84,12 @@
         (for [header ["src/_common/projection_math.h" "src/_common/projection.h"]]
           ["src/_common/projection.h" (str header ".cjc") (camera-code header {})]))
       (when (targets :common)
-        [["src/_common/unity/FlexNative.h" "src/_common/unity/prepare.h.cjc"
-          (header-code "src/_common/unity/prepare.h" {})]])
+        (for [[host source] [["unity/FlexNative.h" "desktop.h"]
+                             ["unity/FlexNative.h" "unity/prepare.h"]
+                             ["unreal/Camera.h" "desktop.h"]
+                             ["unreal/Camera.h" "unreal/requests.h"]]
+              :let [header (str "src/_common/" source)]]
+          [(str "src/_common/" host) (str header ".cjc") (header-code header {})]))
       (when (targets :manifold)
         [["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
           (header-code "src/manifold/Aim.h" {})]]))))
