@@ -130,6 +130,13 @@ use anonymous typedefs while the inverse mapping takes a pointer to a
 tagged `struct flex_hud_projection`. Their [assembly template](../../src/_common/projection.h.in)
 only supplies the header guard, math include and order of the three modules.
 
+[Marathon’s sprite mesh](../../src/marathon/flex/mesh.h.cjc) stores two
+`std::vector<GLfloat>` fields using one `VertexData` alias. A free function
+borrows the view and position and fills the caller’s `Arcboard`. The engine
+keeps the vectors alive through the draw and glow passes. Leave the C++17
+inline state in the namespace header so both translation units see the
+same lens settings.
+
 ## What belongs in a module
 
 Keep related behavior together. Try the whole native file first, including
