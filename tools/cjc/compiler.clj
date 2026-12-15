@@ -198,10 +198,14 @@
     (when statement?
       (check (or (get (:functions ctx) op) (external-call? ctx op))
              "Expected a function call" form))
-    ;; The native integer conditional reads the selected operand twice.
-    (when (and (= result 'int) (#{'min 'max} op))
-      (check (every? #(or (:name %) (:value %)) nodes)
-             "Bind integer min/max arguments to locals first" form))
+    ;; Only the arguments repeated by the target expansion need a binding.
+    (let [repeated (cond
+                     (and (= result 'int) (#{'min 'max} op)) nodes
+                     (and (= :c (:target ctx)) (= op 'mix) (= result 'double)) (take 1 nodes)
+                     (and (= :glsl (:target ctx)) (= op 'sinh)) nodes)]
+      (doseq [node repeated]
+        (check (or (:name node) (:value node))
+               (str "Bind the repeated argument of " op " to a local first") form)))
     (cond-> {:type result :op op :args nodes}
       (= op 'deref) (assoc :readonly (:readonly (first types))))))
 

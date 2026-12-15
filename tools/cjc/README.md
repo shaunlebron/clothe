@@ -274,7 +274,9 @@ compares the entire baker output with the checked-in table.
   search using both forms. Its host supplies the struct definition.
   Use `(break)` and `(continue)` inside a `while`. Comparisons between native
   numeric types use C conversions. Integer `min` and `max` accept variables
-  and literals. Bind more complex arguments in a `let` first.
+  and literals. This also applies to the first argument of scalar C `mix`
+  and the argument of GLSL `sinh`. These expansions repeat the argument.
+  Bind more complex expressions in a `let` first.
 - A native function can end in a `loop` with one typed accumulator,
   as in `(loop [i 1] (if (< i n) (recur (* i 2)) i))`. A tail
   `recur` assigns a value of the same type and continues the C loop.

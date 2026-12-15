@@ -463,6 +463,16 @@ int main(void) {
     (assert (try (compiler/emit :c [(read-string (str "(defn f [:-> int] " body ")"))] {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
+  ;; The other target has a direct intrinsic and can accept the same call.
+  (doseq [[target expr] [[:c "(mix (sin x) 1.0 x)"]
+                         [:glsl "(sinh (sin x))"]]]
+    (let [forms [(read-string (str "(defn f [x :- double, :-> double] " expr ")"))]
+          other (if (= target :c) :glsl :c)]
+      (assert (try (compiler/emit target forms {})
+                   false
+                   (catch clojure.lang.ExceptionInfo e
+                     (str/includes? (ex-message e) "repeated argument"))))
+      (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {})))))))
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (v.x))" {}]
                                   [:glsl "(defn f [:-> double] (call-in handlers [0]))" {}]
