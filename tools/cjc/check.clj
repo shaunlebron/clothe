@@ -371,6 +371,14 @@ using Rows = std::array<Row,2>;
                  "(ns f {:outputs [:c-header :glsl]}) (defn ^:export f [:-> double] 1.0)"]]
       (assert (try (compiler/read-module bad) false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
+    ;; A pointer to const data can be rebound without allowing stores through it.
+    (spit source (str (emit "" "(static saved :- (* (const float)))
+                                (static item :- (* (const Thing)))
+                                (defn remember [p :- (* (const Thing)), :-> void] (set! item p))
+                                (defn bind [p :- (* (const float)), :-> void] (set! saved p))")
+                      "int main(void) { float a = 1, b = 2; remember(0); bind(&a); bind(&b); return item || *saved != 2; }"))
+    (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
+    (run {} exe)
     ;; Shared storage can have a single owner even when the owner exports no functions.
     (let [forms "(var shared-count :- int) (defn count-up [:-> void] (set! shared-count (+ shared-count 1)))"
           owner (fs/file dir "owner.c")]
@@ -549,6 +557,7 @@ using Rows = std::array<Row,2>;
                 (defn f [p :- (* (const float)) :-> void] (write p))"
                "(defn f [p :- (* (const float)) :-> void] (set! (deref p) 1f))"
                "(defn f [p :- (* (const float)) :-> void] (set! p 0 1f))"
+               "(static p :- (* (const float))) (defn f [:-> void] (set! p 0 1f))"
                "(defn f [p :- (* (const camera)) :-> void] (set! p->x 1f))"
                "(defn f [p :- (* (const camera extra)), :-> int] 1)"
                "(defn f [p :- (* (const (typedef Pair))), :-> void] (set! p->x 1))"

@@ -457,6 +457,19 @@ the named element type. Shader logs use `char` arrays and Clojure string
 escapes for tabs and line endings. Emit those as C escapes so each call
 still occupies one source line.
 
+## Native input callbacks
+
+[Walk](../../src/witness/walk.h.cjc) retains a pointer to the game's
+previous direction. In `(static last-direction :- (* (const float)))`,
+`const` qualifies the floats. Rebinding the pointer is legal. Writing
+through it is an error. Keep the exact calling convention in a prefix
+macro when assembly calls a generated function by name.
+
+The [gesture plane](../../src/witness/cursor.h.cjc) stores three packed
+floats per direction. Copy the field's size, 12 bytes, when loading
+or storing a 16-byte SIMD vector. Keep the checked struct layout and
+the register-preserving entry in the host.
+
 ## Asynchronous Metal readback
 
 [Film readback](../../film/capture/readback.h.cjc) records the same copy

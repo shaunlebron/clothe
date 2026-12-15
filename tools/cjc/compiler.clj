@@ -882,7 +882,7 @@
                           (single-binding (rest form) form)
                           [(first (typed-names form (rest form) true)) nil])
               t (tag x)]
-          (check (and (= arg x) (not= t 'void) (not (:readonly t)))
+          (check (and (= arg x) (not= t 'void) (or (:pointer t) (:record t) (not (:readonly t))))
                  "Expected a native storage declaration" form)
           (check-fresh globals arg)
           (when initialized?
