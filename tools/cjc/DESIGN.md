@@ -257,6 +257,11 @@ an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
 appears once in the emitted call. Native evaluation order applies.
 
+The [Doom sprite mesh](../../src/doom/flex/sprite_mesh.h.cjc) uses
+`(call-in buffer.first [index .Set] x y z u v)` to emit
+`buffer.first[index].Set(x, y, z, u, v)`. The same binding holds the
+allocation’s pointer and starting vertex index.
+
 ## C++ range loops
 
 [Doom sprite masks](../../src/doom/flex/sprite_mask.h.cjc) visit the

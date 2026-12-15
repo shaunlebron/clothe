@@ -260,7 +260,11 @@ int main(void) {
                              value :- int, (row.items)]
                        (when (= value 0) (continue))
                        (set! sum (+ sum value)))
-                     sum)")]
+                     sum)
+                   (defn result [:-> int]
+                     (var state :- (typedef Status))
+                     (apply-limit state)
+                     state.result)")]
       (spit client (str "#include <algorithm>
 #include <array>
 namespace sample_api {
@@ -278,9 +282,7 @@ using Rows = std::array<Row,2>;
 "
                         (compiler/emit :c forms {})
                         "int main() {
-  Status state{};
-  apply_limit(state);
-  return state.result != 64 || add_values(Rows{}) != 6 || calls != 2;
+  return result() != 64 || add_values(Rows{}) != 6 || calls != 2;
 }"))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe)

@@ -107,6 +107,7 @@
 ;; declaration or a call with a known result gives us a concrete type.
 (defn compatible? [expected actual]
   (or (= expected actual) (= :native actual)
+      (and (:reference expected) (= (:reference expected) actual))
       (and (host-name? expected) (contains? #{'bool 'int} actual))
       (and (:pointer expected) (= expected (decay actual)))
       (and (:readonly expected) (map? actual)
