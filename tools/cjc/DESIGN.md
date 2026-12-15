@@ -78,7 +78,8 @@ what the pointer can access.
 | `(doseq [wall :- (* (typedef HWWall)), walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(& (const Polygon))` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
-| `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Preserve a named reference parameter so a callback operates on the caller’s state. |
+| `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
+| `(objc/send enc :setFragmentTexture t :atIndex i)` | CJC spelling based on Objective-C’s keyword selectors | Keep labels in call order and emit each operand once. Reserve this qualified name so a C call to `send` still works. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `(array (* (typedef Gfx)) 7)` | CJC composes the jank-inspired array and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* (array float 4))` for the opposite nesting. |
@@ -110,7 +111,7 @@ passes over data. We have no syntax attributed to Jolt so far.
 | Where do declaration types come from? | A direct literal carries its own type. Write `:- type` for every other initializer, including a copy of another local. This rule applies before expansion. `dotimes` defaults to `int`. Use `[i :- size_t, n]` for allocation-sized loops. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(local distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | Is an immutable binding C `const`? | It prevents rebinding in CJC. A pointer can still refer to writable storage. Native qualifiers belong to the C declaration. |
-| Can every form target every language? | A module requesting GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Selecting `.mm` does not imply support for Objective-C messages or C++ templates. |
+| Can every form target every language? | A module requesting GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Use `objc/send` in Objective-C hosts. Keep C++ template definitions native. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
 For example, the same `mix` in [projection](../../src/_common/projection.cjc)
@@ -324,13 +325,19 @@ engine’s existing draw lists. Keep the element type explicit and use
 evaluates each range once on entry to its loop, including when an inner
 range depends on an outer binding. CJC adds no sequence abstraction.
 
-## C++ reference parameters
+## C++ references
 
 [Doom’s scene](../../src/doom/flex/scene.h.cjc) passes `FRenderState &state`
 through several methods. Write `state :- (& FRenderState)` on the parameter
 and call `(state.SetViewport ...)`. The ampersand belongs to the declaration.
 Use `addr` for an address expression. This spelling is a CJC adaptation of
 C++ declarators. It carries no ownership or lifetime analysis.
+
+[Manifold Garden](../../src/manifold/Composite.h.cjc) uses
+`(local batch :- (& Captures) (get captures serial))`. A value copy would
+lose writes and miss the updates made while the condition variable released
+the lock. A reference keeps the same slot throughout the wait. The host owns
+the predicate lambda and Objective-C block that installs the hook once.
 
 ## C++ qualified calls
 

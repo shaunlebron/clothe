@@ -248,6 +248,17 @@
   (check (not (#{'pp/when 'pp/if 'pp/include} op)) "Invalid preprocessor directive in expression" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
+      (= op 'objc/send)
+      (let [[receiver & parts] args
+            unary? (= 1 (count parts))
+            labels (take-nth 2 parts)]
+        (check (and (:native? ctx) (seq parts) (or unary? (even? (count parts)))
+                    (every? #(and (simple-keyword? %) (re-matches #"[A-Za-z_]\w*" (name %))) labels))
+               "Expected (objc/send receiver :selector) or keyword and argument pairs" form)
+        {:op :message :type :native :owner (expression ctx locals receiver)
+         :labels (mapv name labels)
+         :args (mapv #(expression ctx locals %) (take-nth 2 (rest parts)))})
+
       (namespace op)
       (do
         (check (:native? ctx) "Qualified calls require a native-only module" form)
@@ -294,13 +305,17 @@
               {:pointer row :readonly (:readonly row)})
             (pointer-type item))))))
 
+(declare reference-type)
+
 (defn bindings [items form]
   (loop [xs (seq items) pairs []]
     (if-not xs
       pairs
       (let [[x sep t] xs
             typed? (= sep :-)
-            type (if typed? (binding-type t) (literal-type sep))
+            type (if typed?
+                   (or (binding-type t) (when (= 'local (first form)) (reference-type t)))
+                   (literal-type sep))
             values (if typed? (drop 3 xs) (next xs))]
         (check (and (simple-symbol? x) (not (tag x))
                     type (seq values))
@@ -316,11 +331,11 @@
   (check-fresh env x)
   (let [t (tag x)
         value (expression ctx env init)]
-    (check (or (:native? ctx) (not (or (:pointer t) (:record t)))) "Native pointer required" x)
+    (check (or (:native? ctx) (not (or (:pointer t) (:record t) (:reference t)))) "Native pointer required" x)
     (check (and (compatible? t (:type value))
                 (or (not= :native (:type value))
                     (#{'int 'float 'double 'bool 'unsigned} t)
-                    (:struct t) (:pointer t) (:record t) (and (:native? ctx) (host-name? t))))
+                    (:struct t) (:pointer t) (:record t) (:reference t) (and (:native? ctx) (host-name? t))))
            "Initializer does not match declared type" x)
     [(assoc env x t) {:op :declare :name x :value value :source x}]))
 
@@ -600,7 +615,7 @@
 (def c-names
   '{vec2 "flex_make2" vec3 "flex_make3" normalize "flex_normalize" abs "fabsf"})
 
-(defn emit-expr [target {:keys [name value op args type field owner access index callee]}]
+(defn emit-expr [target {:keys [name value op args type field owner access index callee labels]}]
   (cond
     index (str (emit-expr target owner) "[" (emit-expr target index) "]")
     field (str (emit-expr target owner) access (identifier field))
@@ -611,6 +626,10 @@
           call (fn [f] (str f "(" (str/join ", " xs) ")"))
           c? (= target :c)]
       (case op
+        :message (str "[" (emit-expr target owner) " "
+                      (if (seq xs)
+                        (str/join " " (map #(str %1 ":" %2) labels xs))
+                        (first labels)) "]")
         :invoke (call (emit-expr target callee))
         cast (str "((" (type-name target type) ")" a ")")
         addr (str "(&" a ")")

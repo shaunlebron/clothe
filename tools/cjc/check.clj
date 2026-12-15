@@ -265,7 +265,8 @@ int main(void) {
                      (sample-api/set-value (limit value.count))
                      (set! state.result (sample-api/result)))
                    (defn write-first [rows :- (& Rows), :-> void]
-                     (set-in! rows [0 .count] 7))
+                     (local row :- (& Row) (get rows 0))
+                     (set! row.count 7))
                    (defn read-first [rows :- (& (const Rows)), :-> int]
                      (get-in rows [0 .count]))
                    (defn add-values [rows :- (& (const Rows)), :-> int]
@@ -303,6 +304,21 @@ using Rows = std::array<Row,2>;
 }"))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe)
+      (assert (try (compiler/emit :c forms {:shared? true}) false
+                   (catch clojure.lang.ExceptionInfo _ true))))
+    (let [forms (compiler/read-forms
+                  "(defn ^:export render [encoder :- id, :-> int]
+                     (objc/send encoder :bind (objc/send encoder :source) :atIndex 2)
+                     (objc/send encoder :count))")
+          code (compiler/emit :c forms {})]
+      (assert (str/includes? code "[encoder bind:[encoder source] atIndex:2]"))
+      (spit client (str "@interface Encoder
+- (id)source;
+- (void)bind:(id)source atIndex:(int)index;
+- (int)count;
+@end\n" code))
+      (doseq [lang ["objective-c" "objective-c++"]]
+        (run {} "clang" "-x" lang "-fsyntax-only" "-Wall" "-Werror" (str client)))
       (assert (try (compiler/emit :c forms {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
     ;; math.h owns the signatures of direct native calls.
@@ -614,6 +630,11 @@ using Rows = std::array<Row,2>;
                "(enum A A) (defn f [:-> int] A)"
                "(enum [A 1] A)"
                "(enum [A])"
+               "(defn f [:-> void] (objc/send enc))"
+               "(defn f [:-> void] (objc/send enc bind 1))"
+               "(defn f [:-> void] (objc/send enc :bind 1 :atIndex))"
+               "(defn f [:-> void] (objc/send enc :not-valid 1))"
+               "(defn f [:-> void] (local row :- (& (const Row)) source) (set! row.count 1))"
                "(defn f [state :- (& void), :-> int] 0)"
                "(defn f [state :- (& (const Status)), :-> void] (set! state.value 2))"
                "(defn f [rows :- (& (const Rows)), :-> void] (set-in! rows [0 .count] 7))"

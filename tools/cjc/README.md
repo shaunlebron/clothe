@@ -83,8 +83,7 @@ Standalone native modules support scalar math, native tables and fixed arrays. T
 Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. A native-only function can also call itself
 with its declared signature. This emits an ordinary recursive call.
-Use `loop` and `recur` when iteration is required. Selecting a native extension does not enable
-C++ classes or Objective-C messages.
+Use `loop` and `recur` when iteration is required. Keep class declarations in the host.
 
 ### Native source files
 
@@ -282,7 +281,14 @@ across calls within the translation unit. Both forms also accept arrays.
 For a function-local scalar that persists, give `static` a literal value,
 as in `(static progress 0f)` or `(static released :- double -1000.0)`.
 Its value is mutable. Calls and other expressions cannot initialize it.
-For C++ reference parameters, `state :- (& FRenderState)` emits
+For Objective-C messages, write `(objc/send queue :commandBuffer)` or
+`(objc/send enc :setFragmentTexture t :atIndex i)`. The second form emits
+`[enc setFragmentTexture:t atIndex:i]`. Use exact selector labels. Each
+keyword takes one argument except for a lone keyword in a no-argument
+message. Clang checks the method and types. The translation unit including
+the generated header must support Objective-C.
+
+For C++ reference parameters and initialized `local` bindings, `state :- (& FRenderState)` emits
 `FRenderState &state`. Use a dot to call methods on the reference.
 For an indexable reference, `(get rows i)` emits `rows[i]`. A const
 reference also protects the indexed elements against assignment.
