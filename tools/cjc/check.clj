@@ -88,8 +88,8 @@
                    (not (fs/exists? header))) err))
     (spit src (str module
                    "(defn ^int count-up [^int limit]
-                      (var i :- int 0)
-                      (var seen :- int 0)
+                      (var i 0)
+                      (var seen 0)
                       (while (< i limit)
                         (set! i (+ i 1))
                         (when (< i 2) (continue))
@@ -105,7 +105,7 @@
                         (set! total (+ total k)))
                       total)
                     (defn ^int twice [^int n]
-                      (loop [x :- int 1] (let [next-x :- int (* 2 x)] (if (< x n) (recur next-x) x))))"))
+                      (loop [x 1] (let [next-x :- int (* 2 x)] (if (< x n) (recur next-x) x))))"))
     (assert (pos? (:exit (invoke "--check"))))
     (assert (not (fs/exists? out)))
     (let [result (invoke "--debug")]
@@ -234,19 +234,30 @@ static int current(void) { return count; }")
       (assert (try (compiler/emit target (compiler/read-forms source) {}) false
                    (catch clojure.lang.ExceptionInfo _ true)) source))))
 
+(defn literal-binding-tests []
+  (doseq [[target result short explicit]
+          [[:c "float" "(local x -0.0f) x" "(local x :- float -0.0f) x"]
+           [:c "bool" "(var x false) x" "(var x :- bool false) x"]
+           [:c "float" "(let [x 1f y :- float x] y)" "(let [x :- float 1f y :- float x] y)"]
+           [:c "int" "(loop [x 1] (let [y 2] (+ x y)))"
+                     "(loop [x :- int 1] (let [y :- int 2] (+ x y)))"]
+           [:glsl "double" "(let [x 1e-5] x)" "(let [x :- double 1e-5] x)"]]]
+    (let [emit #(compiler/emit target (compiler/read-forms (str "(defn f [:-> " result "] " % ")")) {})]
+      (assert (= (emit explicit) (emit short)) short))))
+
 (defn negative-tests []
-  ;; An otherwise valid initializer must never supply the declaration type.
-  (doseq [[target body] [[:c "(local x 1.0) x"]
-                         [:c "(var x 1.0) x"]
-                         [:c "(let [x :- double 1.0 y x] y)"]
-                         [:c "(loop [x 1.0] x)"]
-                         [:c "(loop [x :- double 1.0] (let [y x] y))"]
-                         [:glsl "(let [x 1.0] x)"]]]
+  (doseq [[target body] [[:c "(local x (sin 1.0)) x"]
+                         [:c "(var x (+ 1.0 2.0)) x"]
+                         [:c "(let [x 1.0 y x] y)"]
+                         [:c "(loop [x (sin 1.0)] x)"]
+                         [:c "(loop [x 1.0] (let [y x] y))"]
+                         [:glsl "(let [x (sin 1.0)] x)"]]]
     (let [forms (compiler/read-forms (str "(defn f [:-> double] " body ")"))]
       (assert (try (compiler/emit target forms {}) false
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
-  (doseq [bad ["(defn f [out :- (array int 0) :-> void] (aset out 0 1))"
+  (doseq [bad ["(include \"extra.h\" [other 2]) (defn f [:-> int] 0)"
+               "(defn f [out :- (array int 0) :-> void] (aset out 0 1))"
                "(defn f [out :- (array float 4) :-> void] (aset out 0 1))"
                "(defn f [a :- (array (const int) 3) :-> void] (aset a 0 1))"
                "(defn f [a :- (array int 3) :-> int] (aget a 0 1))"
@@ -413,6 +424,7 @@ static int current(void) { return count; }")
         (assert (= (cjc.generate/outputs) (cjc.generate/outputs)))
         (host-tests (str dir))
         (float-tests)
+        (literal-binding-tests)
         (negative-tests)
         (member-tests (str dir))
         (native-call-tests (str dir))

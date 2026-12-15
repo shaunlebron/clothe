@@ -180,18 +180,26 @@
 (defn check-fresh [env x]
   (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
 
-;; A declaration always gets its type from the source, including loop bindings.
+;; Inspect the source token before expansion. A call or variable always needs a
+;; declared type, even when its result is known to the expression checker.
+(defn literal-type [form]
+  (cond
+    (instance? FloatLiteral form) 'float
+    (int? form) 'int
+    (double? form) 'double
+    (boolean? form) 'bool))
+
 (defn bindings [items form]
   (loop [xs (seq items) pairs []]
     (if-not xs
       pairs
       (let [[x sep t] xs
-            annotated (tag x)
-            type (if annotated annotated (or (struct-type t) t))
-            values (if annotated (next xs) (drop 3 xs))]
-        (check (and (simple-symbol? x) (if annotated (not= sep :-) (= sep :-))
+            typed? (= sep :-)
+            type (if typed? (or (struct-type t) t) (or (tag x) (literal-type sep)))
+            values (if typed? (drop 3 xs) (next xs))]
+        (check (and (simple-symbol? x) (not (and typed? (tag x)))
                     (or (simple-symbol? type) (simple-symbol? (:struct type))) (seq values))
-               "Expected name :- type value" (if (symbol? x) x form))
+               "Expected name :- type value or name literal" (if (symbol? x) x form))
         (recur (next values) (conj pairs [(vary-meta x assoc :tag type) (first values)]))))))
 
 (defn single-binding [items form]
@@ -579,7 +587,8 @@
             [(reduce (fn [env binding]
                        (check (vector? binding) "Expected table declaration" binding)
                        (let [[x rank] (single-binding binding form)]
-                         (check (and (= 'int (tag x)) (pos-int? rank))
+                         (check (and (or (tag (first binding)) (= :- (second binding)))
+                                     (= 'int (tag x)) (pos-int? rank))
                                 "Expected [table :- int rank]" form)
                          (check-fresh env x)
                          (assoc env x {:element 'int :rank rank :readonly true})))

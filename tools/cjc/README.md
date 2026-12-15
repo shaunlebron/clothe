@@ -69,14 +69,17 @@ Chains such as `camera->position.x` and computed receivers such as
 evaluated once per access. Use `set!` for writes. The native compiler
 checks member names, access operators and const restrictions.
 
-Write the type of every `local`, `var`, `let` and `loop` binding, including
-shared C/GLSL code. CJC never infers a declaration from its initializer.
+In `local`, `var`, `let` and `loop`, omit the type only when the initializer
+is a literal. Native examples include `64` (int), `0f` (float), `1e-5`
+(double) and `false` (bool). Shared C/GLSL math accepts unsuffixed
+floating-point literals. An explicit type is always allowed if it matches.
+Variables, fields, calls, casts and arithmetic require a declared type.
 An annotation declares storage without inserting a cast. Use an explicit
 conversion such as `(float elapsed)` when the expression needs a cast.
 
 ```clojure
 (local progress :- float state->progress)
-(var count :- int 0)
+(var count 0)
 (let [position :- (struct point) (aget points i)
       distance :- float position.x]
   (max distance 0f))
@@ -163,9 +166,9 @@ the offline sampler. Run the [baking instructions](../../src/_common/README.md)
 to refresh the density table after changing the math. The CJC suite
 compares the entire baker output with the checked-in table.
 
-- Function parameters and `let` bindings are immutable. Use `(local step :- int 1)`
+- Function parameters and `let` bindings are immutable. Use `(local step 1)`
   for an immutable binding in the current block. Declare a mutable
-  local with `(var size :- int 64)` and assign with `(set! size (* size 2))`.
+  local with `(var size 64)` and assign with `(set! size (* size 2))`.
   The last form returns the result.
 - Native statements include `while` and `when` with boolean conditions.
   A statement `if` takes one statement per branch.
@@ -177,7 +180,7 @@ compares the entire baker output with the checked-in table.
   numeric types use C conversions. Integer `min` and `max` accept variables
   and literals. Bind more complex arguments in a `let` first.
 - A native function can end in a `loop` with one typed accumulator,
-  as in `(loop [i :- int 1] (if (< i n) (recur (* i 2)) i))`. A tail
+  as in `(loop [i 1] (if (< i n) (recur (* i 2)) i))`. A tail
   `recur` assigns a value of the same type and continues the C loop.
   A value in that position returns from the function.
 - Loop branches support boolean `if` conditions and single-binding `let`.
