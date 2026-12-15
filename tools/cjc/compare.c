@@ -391,6 +391,42 @@ static int boards(void) {
 #include "coverage.h"
 #include "reference_stock_fit.h"
 #include "quake.h"
+struct GraphNodePerspective { float near, far; };
+static int captureDepthBits, captureActive, flexEnabled;
+static float radialFogWeight, fogNear, fogFar;
+static int flexfov_is_on(void) { return flexEnabled; }
+#include "../../src/sm64/src/game/_cjc/fog.h"
+
+static int check_mario_fog(void) {
+    float m[4][4] = {{1,2,-1}, {-2,0,1}, {0,4,-3}, {7,-3,9}};
+    for (int i=0; i<1024; ++i) {
+        struct GraphNodePerspective planes = {1.f+i, 10000.f+2*i};
+        captureDepthBits = (i&1) ? 24 : 16;
+        flexEnabled = !(i&2);
+        float expected = flexEnabled && captureDepthBits>=24 ?
+            fminf(planes.near,fmaxf(8,planes.near/16)) : planes.near;
+        if (flexfov_world_near(planes.near)!=expected) return 1;
+        float n = flexEnabled ? planes.near : fogNear, f = flexEnabled ? planes.far : fogFar;
+        flexfov_set_fog_planes(&planes);
+        if (fogNear!=n || fogFar!=f) return 1;
+        captureActive = i&4;
+        radialFogWeight = (i%9)/8.f;
+        float v[3]={i*.125f, -3.f, i*.25f}, eye[4]={1,2,3,4}, curve[2]={5,6}, z=7,w=8;
+        flexfov_prepare_fog(m,v,i,-128,eye,curve,&z,&w);
+        if (!captureActive) {
+            if (eye[3] || eye[0]!=1 || eye[1]!=2 || eye[2]!=3 ||
+                curve[0]!=5 || curve[1]!=6 || z!=7 || w!=8) return 1;
+            continue;
+        }
+        float scale=(f+n)/(f-n), bias=-2*n*f/(f-n);
+        if (eye[3]!=radialFogWeight || eye[0]!=v[0]+13 || eye[1]!=2*v[0]+4*v[2]-3 ||
+            eye[2]!=-v[0]-3*v[2]+6 || w!=-eye[2] || z!=scale*w+bias ||
+            curve[0]!=(scale*i-128)/255.f || curve[1]!=bias*i/255.f) return 1;
+    }
+    puts("1024 Mario fog cases passed");
+    return 0;
+}
+
 #include "../../src/doom/flex/_cjc/angles.h"
 
 static int check_doom_angles(void) {
@@ -633,7 +669,7 @@ static int check_portal_matrix(void) {
 #endif
 
 static int coverage(void) {
-    if (spring_steps()) return 1;
+    if (spring_steps() || check_mario_fog()) return 1;
 #ifdef __clang__
     if (check_portal_matrix()) return 1;
 #endif
