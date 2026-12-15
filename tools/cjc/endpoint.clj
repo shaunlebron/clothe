@@ -2,19 +2,20 @@
   {:outputs [:c-header]})
 
 ;; Advance toward the previous target before accepting the new event.
-(defn ^float advance [^float progress ^float goal ^double elapsed]
+(defn advance [progress :- float goal :- float elapsed :- double :-> float]
   (let [step (/ (float (max 0.0 elapsed)) (float 200.0))]
     (if (< progress goal)
       (min goal (+ progress step))
       (max goal (- progress step)))))
 
-(defn ^float flex-transition-update [^flex-endpoint* state ^int target ^double now]
-  (let [progress (if (.initialized state)
-                   (advance (.progress state) (float (.target state)) (- now (.last-ms state)))
+(defn flex-transition-update
+  [state :- (* flex-endpoint) target :- int now :- double :-> float]
+  (let [progress (if state->initialized
+                   (advance state->progress (float state->target) (- now state->last-ms))
                    (float target))
         t (abs progress)]
-    (set! (.initialized state) 1)
-    (set! (.progress state) progress)
-    (set! (.target state) target)
-    (set! (.last-ms state) now)
+    (set! state->initialized 1)
+    (set! state->progress progress)
+    (set! state->target target)
+    (set! state->last-ms now)
     (copysign (* t t (- (float 3.0) (* (float 2.0) t))) progress)))

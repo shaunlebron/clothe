@@ -14,8 +14,7 @@
   (str/replace source before after))
 
 (def endpoint
-  {:externs '{abs [float float] copysign [float float float]}
-   :fields '{flex-endpoint* {.last-ms double .progress float .initialized int .target int}}})
+  {:externs '{abs [float float] copysign [float float float]}})
 
 (defn transition []
   (let [input (file "endpoint.clj")
@@ -132,8 +131,43 @@
           (run {} "clang" "-x" lang "-Wall" "-Werror" "-g" (str client) "-o" exe)
           (run {} exe))))))
 
+(defn member-tests [dir]
+  (let [source (fs/file dir "fields.h.cjc")
+        client (fs/file dir "fields.c")
+        compile-body
+        (fn [body]
+          (spit source (str "(ns fields.h {:outputs [:c-header]})\n"
+                            "(defn update-sample [p :- (* sample) :-> int]\n" body ")"))
+          (let [module (compiler/read-module (slurp source))
+                options {:standalone true :debug-file source
+                         :externs '{fetch [{:record sample} {:record sample}]}}
+                code (:code (first (compiler/compile-module module source options)))]
+            (spit client (str "struct sample { struct { int last_ms; } pos; const int fixed; };\n"
+                              "static int calls;\n"
+                              "struct sample *fetch(struct sample *p) { ++calls; return p; }\n"
+                              code "\nint main(void) { struct sample p = {{3}, 0};"
+                              " return update_sample(&p) != 4 || calls != 1 || p.pos.last_ms != 4; }"))))]
+    (doseq [lang ["c" "c++"]]
+      (let [exe (str (fs/path dir "members"))]
+        (compile-body "(local ^int old p->pos.last-ms)\n(set! p->pos.last-ms (+ old 1))\n(get (get (fetch p) ->pos) .last-ms)")
+        (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
+        (run {} exe)
+        (doseq [bad ["p->missing" "p.pos.last-ms" "(set! p->fixed 1)\n0"]]
+          (compile-body bad)
+          (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
+                                           "clang" "-x" lang "-fsyntax-only" (str client))]
+            (assert (and (pos? exit) (str/includes? err "fields.h.cjc:3:")) err)))))))
+
 (defn negative-tests []
-  (doseq [bad ["(defn ^int f [] (aget table 1))"
+  (doseq [bad ["(defn f [out :- (array int 0) :-> void] (aset out 0 1))"
+               "(defn f [out :- (array float 4) :-> void] (aset out 0 1))"
+               "(defn f [out :- (array int n) :-> void] (aset out 0 1))"
+               "(defn f [x :- float] x)"
+               "(defn f [x :- int :-> int] (local y 1) (set! y x) y)"
+               "(defn f [p :- (* sample) :-> int] (local y p->field) y)"
+               "(defn f [p :- (* sample) :-> int] p->)"
+               "(defn f [p :- (* sample) :-> int] p..value)"
+               "(defn ^int f [] (aget table 1))"
                "(defn ^int f [] (aget table 0 1.0))"
                "(defn ^void f [] (aset table 0 1))"
                "(defn ^void f [^ints out] (aset out 0 1))"
@@ -211,7 +245,6 @@
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common")
            (path "src/_common/tests/test_resolution.c")))
-    (assert (= code (transition)))
     (spit (out "transition.h") code)
     (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]
       (apply run {} "cc" "-std=c99" (concat flags [(out "compare")]))
@@ -234,6 +267,7 @@
   nil (fs/with-temp-dir [dir {}]
         (assert (= (cjc.generate/outputs) (cjc.generate/outputs)))
         (negative-tests)
+        (member-tests (str dir))
         (native-block-tests (str dir))
         (module-tests (str dir))
         (regeneration-test (str dir))

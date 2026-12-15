@@ -17,7 +17,7 @@ compiler checks both conventions against `:outputs`. Save this example as
 (ns flex.camera
   {:outputs [:c-header :glsl]})
 
-(defn ^double half-angle [^double angle]
+(defn half-angle [angle :- double :-> double]
   (* angle 0.5))
 ```
 
@@ -46,6 +46,24 @@ Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. Selecting a native extension does not enable
 C++ classes or Objective-C messages.
 
+## Signatures and native fields
+
+Use `[name :- type ... :-> result]` for signatures. Earlier `^type`
+signatures still work. Use one style per function. In native modules,
+`state :- (* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
+Supply the declaration with an `include` or in the enclosing translation unit.
+
+Write `state->last-ms` for `state->last_ms` and `point.x` for a value member.
+Chains such as `camera->position.x` and computed receivers such as
+`(get (fetch state) ->progress)` use the written operators. A receiver is
+evaluated once per access. Use `set!` for writes. The native compiler
+checks member names, access operators and const restrictions.
+
+CJC does not inspect headers. Use a type hint when a field determines
+a declaration, for example `(local ^float progress state->progress)`.
+This declares a float without inserting a cast. Bind a field to a typed
+local before using it in type-dependent operations such as `min` or `mix`.
+
 ## Native resolution module
 
 Edit [resolution.h.cjc](../../src/_common/resolution.h.cjc) and run
@@ -54,7 +72,8 @@ and [generated header](../../src/_common/resolution.h) together. The game
 builds include the checked-in header. The [original functions](reference_resolution.h)
 are a test reference only.
 
-- Function parameters and `let` bindings are immutable. Declare a mutable
+- Function parameters and `let` bindings are immutable. Use `(local step 1)`
+  for an immutable binding in the current block. Declare a mutable
   local with `(var size 64)` and assign with `(set! size (* size 2))`.
   Its initial value determines its type. The last form returns the result.
 - Native statements include `while` and `when` with boolean conditions.
@@ -78,8 +97,9 @@ are a test reference only.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
 - `(dotimes [group 4] ...)` introduces a scoped integer index with a positive
   literal bound. Loops can nest.
-- A `^void` function consists of statements. `^{:tag ints :length 4} sizes`
-  declares an output parameter `int sizes[4]`. Write an integer with
+- A `:-> void` function consists of statements. `sizes :- (array int 4)`
+  declares an output parameter `int sizes[4]`. The reader accepts the older
+  `^{:tag ints :length 4}` spelling too. Write an integer with
   `(aset sizes group value)`. The caller supplies storage. CJC does not add
   runtime bounds checks.
 
