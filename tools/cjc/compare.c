@@ -429,6 +429,73 @@ static int check_mario_fog(void) {
 
 #include "../../src/doom/flex/_cjc/angles.h"
 
+static double doomSpriteAngle, doomSpritePitch;
+#include "../../src/doom/flex/_cjc/sprite_edge.h"
+
+// Original Doom edge calculation, using the independent inverse search.
+static int reference_edge(const float eye[3], const struct flex_hud_projection *p, double *x, double *y) {
+    if (p->k == 0 && p->blend == 0) {
+        double yaw = atan2(eye[0], -eye[2]) * .5;
+        *x = 2 * atan2(sin(yaw), p->m*cos(yaw));
+        double c = cos(*x*.5), s = sin(*x*.5);
+        double horizontal = fmax(1e-8, hypot(eye[0],eye[2]));
+        *y = asinh(eye[1]*(c*c + p->m*p->m*s*s)/(horizontal*p->m));
+        return 1;
+    }
+    double u, v;
+    if (!reference_projection_screen_extent(eye[0], eye[1], -eye[2], doomSpriteAngle,
+            doomSpritePitch, p->aspect, p->blend, p->stock, 4, &u, &v)) return 0;
+    *x = (2*u-1)*p->scale;
+    *y = (1-2*v)*p->scale/p->aspect;
+    return 1;
+}
+
+static int check_doom_spans(void) {
+    const float stock[] = {-1,1,-.75f,.75f};
+    const double pi = acos(-1.0);
+    const double angles[] = {70,150,210,360}, blends[] = {0,-.5,.5};
+    int cases = 0, recovered[2] = {0}, rejected = 0;
+    for (int a=0; a<4; ++a) for (int b=0; b<3; ++b) for (int tilt=0; tilt<2; ++tilt) {
+        doomSpriteAngle = angles[a];
+        doomSpritePitch = tilt*.4;
+        double m = angles[a] > 180 ? 1+(360-angles[a])/180 : 2;
+        double scale = angles[a] == 360 ? pi : 2*atan(tan(angles[a]*pi/720)/m);
+        struct flex_hud_projection p = {m,doomSpritePitch/(pi/2),scale,4./3,blends[b],stock};
+        for (int i=-3; i<=3; ++i) for (int j=-2; j<=2; ++j) {
+            float base[] = {i*.7f,-3.f,j+.2f}, head[] = {i*.7f,.4f,j+.2f};
+            double bx=0, by=0, hx=0, hy=0;
+            int bottom = reference_edge(base,&p,&bx,&by), top = reference_edge(head,&p,&hx,&hy);
+            int ok = bottom && top;
+            if (bottom != top) {
+                const float *from = bottom ? base : head, *to = bottom ? head : base;
+                for (double t=.5; t>=1./1024; t*=.5) {
+                    float point[3];
+                    for (int k=0; k<3; ++k) point[k] = from[k]+t*(to[k]-from[k]);
+                    double x, y;
+                    if (!reference_edge(point,&p,&x,&y)) continue;
+                    if (bottom) hy = by+(y-by)/t;
+                    else { by = hy+(y-hy)/t; bx = hx+(x-hx)/t; }
+                    ++recovered[!!bottom];
+                    ok = 1;
+                    break;
+                }
+            }
+            struct doom_edge feet, crown;
+            if (doom_sprite_span(base,head,&p,&feet,&crown) != ok ||
+                (ok && (feet.x != bx || feet.y != by || crown.y != hy))) {
+                fprintf(stderr,"Doom span angle=%g blend=%g pitch=%g i=%d j=%d\n",
+                        angles[a],blends[b],doomSpritePitch,i,j);
+                return 1;
+            }
+            rejected += !ok;
+            ++cases;
+        }
+    }
+    printf("%d Doom spans identical (%d bases and %d heads recovered, %d rejected)\n",
+           cases,recovered[0],recovered[1],rejected);
+    return !recovered[0] || !recovered[1] || !rejected;
+}
+
 static int check_doom_angles(void) {
     for (int face = 0; face < 6; ++face)
         for (int y = -360; y <= 360; y += 45)
@@ -674,7 +741,7 @@ static int coverage(void) {
 #ifdef __clang__
     if (check_portal_matrix()) return 1;
 #endif
-    if (check_doom_angles() || check_quake_views() || quake_boards() || check_palette()) return 1;
+    if (check_doom_spans() || check_doom_angles() || check_quake_views() || quake_boards() || check_palette()) return 1;
     if (table_test(0) != 3 || table_test(1) != 18) return 1;
     if (particles() || remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
     for (int mask=0; mask<64; ++mask) {

@@ -17,7 +17,7 @@
                      "src/_common/stock_fit.h" "src/_common/visibility.h"])
 
 (def port-sources
-  {:doom ["src/doom/flex/angles.h.cjc"]
+  {:doom ["src/doom/flex/angles.h.cjc" "src/doom/flex/sprite_edge.h.cjc"]
    :halo ["src/halo/port/linux/src/capture_plan.h.cjc" "src/halo/port/linux/src/scope_view.h.cjc"]
    :manifold ["src/manifold/Face.h.cjc"]
    :portal ["src/portal/flex/portal_matrix.h.cjc"]
