@@ -230,7 +230,7 @@
       {:op 'cast :type t :args [(expression ctx locals (last form))]})
     (and (:native? ctx) (seq? form) (= 'init (first form)))
     (let [[_ item & args] form
-          t (or (struct-type item) (when (host-name? item) item))]
+          t (or (struct-type item) (template-type item) (when (host-name? item) item))]
       (check (and t (seq args)) "Expected (init Type fields...)" form)
       {:type t :op 'init :args (mapv #(expression ctx locals %) args)})
     (seq? form) (analyze-call ctx locals form false)
@@ -633,13 +633,15 @@
 
 (declare type-name)
 
+(defn cpp-type-id [arg]
+  (if (symbol? arg)
+    (scoped-name arg)
+    (let [t (binding-type arg)]
+      (check t "Expected a native C++ type" arg)
+      (type-name :c t))))
+
 (defn template-argument [arg]
-  (cond
-    (integer? arg) (str arg)
-    (symbol? arg) (scoped-name arg)
-    :else (let [t (binding-type arg)]
-            (check t "Expected a template argument" arg)
-            (type-name :c t))))
+  (if (integer? arg) (str arg) (cpp-type-id arg)))
 
 (defn type-name [target t]
   (case [target t]
@@ -685,7 +687,8 @@
         addr (str "(&" a ")")
         deref (str "(*" a ")")
         not (str "(!" a ")")
-        init (str "(" (type-name target type) "){" (str/join ", " xs) "}")
+        init (let [t (type-name target type)]
+               (str (if (:template type) t (str "(" t ")")) "{" (str/join ", " xs) "}"))
         if (str "(" a " ? " b " : " t ")")
         unsigned (str "(unsigned)" a)
         bit-not (str "(~" a ")")
@@ -897,6 +900,10 @@
     (fn [[globals lines] [op arg & more :as form]]
       (check (= :c target) "Native declaration in shader" form)
       (case op
+        using
+        (do
+          (check (and (simple-symbol? arg) (= 1 (count more))) "Expected (using Name type)" form)
+          [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (first more)) ";\n"))])
         extern
         (if (= :- (first more))
           (do
@@ -954,13 +961,16 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [[decls forms] (split-with #(and (seq? %) (#{'pp/include 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
+  (let [[decls forms] (split-with #(and (seq? %) (#{'pp/include 'using 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
+        _ (when shared?
+            (doseq [decl decls]
+              (check (not= 'using (first decl)) "C++ aliases require a native-only module" decl)))
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))
         [globals lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))]
-    (check (or (seq forms) (and native? (some #(#{'extern 'enum 'defstruct} (first %)) decls)))
+    (check (or (seq forms) (and native? (some #(#{'using 'extern 'enum 'defstruct} (first %)) decls)))
            "Expected a function, type, enum or extern" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]

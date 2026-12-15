@@ -262,6 +262,12 @@ For example, `(array (std/array float 6) 2)` declares a C array of two
 Use `(cpp/new FBO width height)` to allocate with `new FBO(width, height)`.
 The caller is responsible for transferring or releasing ownership.
 
+Use `(using Points (std/vector float))` to emit
+`using Points = std::vector<float>;` before the functions that use it.
+In C++ aliases and template arguments, bare names denote native types.
+For example, `(using Flag bool)` preserves C++ `bool` where an ordinary
+CJC `bool` declaration would emit `int`.
+
 For a typedef, write `p :- (* (typedef View))` for `View *p` or
 `p :- (* (const (typedef View)))` for `const View *p`. A bare `(* View)`
 selects `struct View *`. The old `:native-types` option is rejected so a

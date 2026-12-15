@@ -261,12 +261,17 @@ int main(void) {
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     (let [forms (compiler/read-forms
-                  "(static slots :- (array (std/unique_ptr Sample) 2))
+                  "(using Rows (std/array Row 2))
+                   (using Samples (std/vector (* (const (typedef Sample)))))
+                   (using Item Samples/value_type)
+                   (static slots :- (array (std/unique_ptr Sample) 2))
                    (static pairs :- (array (std/array (Box int) 2) 3))
                    (defn store [i :- int, :-> int]
                      (local slot :- (& (std/unique_ptr Sample)) (get slots i))
                      (slot.reset (cpp/new Sample))
-                     (set-in! pairs [0 i ._data] slot->count)
+                     (var items :- (typedef Samples))
+                     (items.insert (items.end) (init (std/initializer_list Item) (slot.get)))
+                     (set-in! pairs [0 i ._data] (get-in items [0 ->count]))
                      (get-in pairs [0 i ._data]))
                    (defn limit [value :- int, :-> int] (std/clamp value 2 64))
                    (defn apply-limit [state :- (& Status), :-> void]
@@ -292,6 +297,7 @@ int main(void) {
       (spit client (str "#include <algorithm>
 #include <array>
 #include <memory>
+#include <vector>
 template<class T> struct Box { T _data; };
 namespace sample_api {
   int v;
@@ -305,7 +311,6 @@ struct Row {
   int count = 0;
   std::array<int,3> items() const { ++calls; return {1,0,2}; }
 };
-using Rows = std::array<Row,2>;
 "
                         (compiler/emit :c forms {})
                         "int main() {
@@ -546,7 +551,9 @@ using Rows = std::array<Row,2>;
       (assert (try (compiler/emit target forms {}) false
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
-  (doseq [bad ["(defn f [:-> void] (cpp/new))"
+  (doseq [bad ["(using Wrong 123)"
+               "(using Bad int extra)"
+               "(defn f [:-> void] (cpp/new))"
                "(defn f [x :- (std/array float :size), :-> void] (return))"
                "(defn ^int f [^int x] x)"
                "(defn f [:-> int] (call handlers))"

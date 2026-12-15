@@ -379,6 +379,15 @@ so delete the old GL texture explicitly before resetting the owner.
 ordinary C++ construction. Keep the transfer of ownership visible at
 the call site.
 
+The `using` form follows the C++ alias declaration. Use it when the same
+type appears repeatedly or when an API type deserves a name. For example,
+`(using SpriteFlats (TArray (* (typedef HWFlat))))` gives the engine's
+array a short name for both mutable and read-only references. Emit the
+alias in place. The native compiler resolves its uses like any host type.
+Names inside a C++ alias or template argument retain their C++ meaning,
+including `bool`. A qualified name such as `OutlineMap/iterator` can refer
+to a nested type.
+
 ## C++ vector ownership
 
 [Marathon’s mesh](../../src/marathon/flex/mesh.h.cjc) calls
@@ -392,11 +401,12 @@ wall geometry by const reference to the distance calculation. Four edge
 labels select the two endpoint rays, floor and ceiling. The original
 C++ lambdas needed the same geometry. The generated code swaps vectors
 to retain the inside polygon and saves outside triangles only when a
-caller needs them. The C++ host still selects the initializer-list overload
-for appending a triangle.
+caller needs them. The splitter selects the initializer-list overload with
+`(init (std/initializer_list FFlatVertex) a b c)`. An explicit template type
+uses C++ list initialization in expression position.
 
 The [Doom outline map](../../src/doom/flex/outline.h.cjc) uses a scoped
-C++ lock guard. The host names the template specializations. A CJC local
+C++ lock guard. CJC names the template specializations with `using`. A local
 constructs the guard in place under C++17 and releases it on every return,
 including a duplicate actor. The render thread consumes the map after
 the workers finish.
@@ -553,7 +563,7 @@ File-level `var` defines storage independently of function linkage. A native
 header with such a definition needs a single owning translation unit.
 [Doom’s scene](../../src/doom/flex/scene.h.cjc) keeps its helpers private,
 while [sprite construction](../../src/doom/flex/sprite_mesh.h.cjc) reads
-the same view state through `extern`. Use the host’s `DoomViewFlag` alias
+the same view state through `extern`. Use the `(using DoomViewFlag bool)` alias
 to preserve C++ `bool` across files because CJC’s `bool` emits `int`.
 In [Quake II](../../src/q2/flex/software.h.cjc),
 `var` defines the basis that other renderer files read. File-level
