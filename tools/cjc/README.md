@@ -2,6 +2,7 @@
 
 See [Design and philosophy](DESIGN.md) for the current language decisions,
 where native code belongs and how to evaluate proposed syntax.
+See [Where the syntax comes from](DESIGN.md#where-the-syntax-comes-from) for influences and CJC-specific choices.
 See [Formatting](../../FORMATTING.md) for comma placement and member access.
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the

@@ -53,6 +53,43 @@ a binding group. In [resolution](../../src/_common/resolution.h.cjc)
 standalone `var` declarations make it clear that the two accumulators reset
 once per face group and survive all eight samples.
 
+## Where the syntax comes from
+
+When adding or changing syntax, update this section in the same commit.
+Name the source, show a CJC example and say what changed here. If we
+arrived at a choice locally, say so. A resemblance alone is weak evidence
+of borrowing. Keep usage details in the [language guide](README.md) and
+layout conventions in [Formatting](../../FORMATTING.md).
+
+Take `[p :- (* (const float)), :-> float]`. Sqwift supplies the shape
+of the signature, jank inspired the nested type expression, and C defines
+what the pointer can access.
+
+| CJC spelling | Where it came from | How we use it |
+| --- | --- | --- |
+| `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
+| `[x :- float, :-> float]` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Reserve keywords for grammar. Put the result at the end of the parameter vector. Use the same annotation for fields and locals. |
+| `(* T)`, `(const T)`, `(array int 4)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
+| `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
+| `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
+| `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
+| `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
+| `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
+| `(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
+| `:globals`, `:reads`, `:writes`, `:outputs`, `:exports`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
+
+The [language audit][audit] also records compiler influences. Fennel
+guided readable source emission, Hy informed evaluation order, and jank
+inspired source diagnostics. We studied Jolt for organizing compiler
+passes over data. We have no syntax attributed to Jolt so far.
+
+[sq-types]: https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md#declarations-and-type-annotations
+[sq-paths]: https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md#L1039-L1075
+[jank-types]: https://book.jank-lang.org/cpp-interop/dsl.html
+[audit]: ../../goals/audit-cjc-language-design.md
+[native-trial]: ../../goals/explore-cjc-for-native-code.md#second-experiment
+[sq-trial]: ../../goals/simplify-cjc-with-sqwift.md#1-establish-native-syntax
+
 ## Where translation stops
 
 | Question | Decision |
