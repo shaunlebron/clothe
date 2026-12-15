@@ -71,6 +71,7 @@ what the pointer can access.
 | `[x :- float, :-> float]` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Reserve keywords for grammar. Put the result at the end of the parameter vector. Use the same annotation for fields and locals. |
 | `(* T)`, `(const T)`, `(array int 4)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
+| `pp/when`, `pp/if` | CJC combines Clojure’s qualified names and branching forms with the C preprocessor’s `#if` | The prefix marks a build decision. A flag with value zero disables the branch. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
@@ -212,7 +213,7 @@ dependencies without importing anything. The filename helps readers find
 the storage even when a separate header declares it. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
 reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h.cjc).
 [Manifold aim](../../src/manifold/Aim.h.cjc) reads `flexActive` from
-[Camera.h](../../src/manifold/Camera.h) and updates state declared in its own
+[Camera.h.in](../../src/manifold/Camera.h.in) and updates state declared in its own
 [template](../../src/manifold/Aim.h.in).
 
 ## Compiler audit
@@ -240,6 +241,19 @@ protect a CJC guarantee, or repeat something the host already checks?
   The host compiler checks scope and qualifiers. A local or parameter
   can shadow a host name, so choose distinct names when both are needed.
   The optional `:refer` list has no effect on resolution.
+
+## Native build conditions
+
+Use `pp/when` or `pp/if` when a statement depends on symbols that only exist
+in particular builds. The [Manifold camera](../../src/manifold/Camera.h.cjc)
+can call `trackAim` only in the play and gravity builds. CJC checks both
+branches and emits scoped blocks. Clang evaluates the flags. Use ordinary
+`when` and `if` for decisions made during play.
+
+Keeping the directive inside the list lets the reader handle arguments and
+source locations normally. A leading `#` in Clojure introduces reader syntax
+such as a tag on the next form. Keep platform includes, macro definitions
+and conditional declarations in the surrounding native file.
 
 ## Native macros
 
@@ -370,7 +384,9 @@ use one copy per plug-in. Keep locks and event hookup in the host. Choose
 Native flag typedefs can participate in bit operations. The host compiler
 checks the underlying integer type. Native comparisons such as
 `(>= serial 12)` preserve C’s usual conversions between an unsigned
-frame number and an integer literal. Use an explicit cast when the
+frame number and an integer literal. Binary `+`, `-` and `*` with
+an unsigned operand and another unsigned or int operand preserve the
+unsigned result, including wraparound of a frame serial. Use an explicit cast when the
 signedness of a variable matters.
 
 File-level `var` defines storage independently of function linkage. A native

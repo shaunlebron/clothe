@@ -363,6 +363,23 @@ using Rows = std::array<Row,2>;
       (run {} exe)
       (assert (try (compiler/emit :c (compiler/read-forms forms) {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
+    (let [flags "(defn choose [n :- unsigned, :-> unsigned]
+                   (var result :- unsigned n)
+                   (pp/if (and ENABLE (not SKIP))
+                     (set! result (+ n 1))
+                     (set! result (- n (unsigned 1))))
+                   (pp/when (or EXTRA MORE) (set! result (* 2 n)))
+                   (var copy :- (typedef Count))
+                   (set! copy (cast Count result))
+                   (cast unsigned copy))"]
+      (spit source (str "typedef unsigned Count;\n" (emit "" flags)
+                        "int main(void) { return choose(5) != EXPECT; }"))
+      (doseq [[expect defs] [[4 []] [4 ["-DENABLE=0"]] [6 ["-DENABLE"]] [4 ["-DENABLE" "-DSKIP"]] [10 ["-DMORE"]]]]
+        (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
+        (run {} exe))
+      (assert (try (compiler/emit :c (compiler/read-forms "(defn f [:-> void] (pp/when MODE (return)))")
+                                  {:shared? true}) false
+                   (catch clojure.lang.ExceptionInfo _ true))))
     (let [pointer "(defn identity-ptr [p :- (* (const char)), :-> (* (const char))] p)"]
       (spit source (str (emit "" (str "(extern label [:-> (* (const char))]) " pointer))
                         "const char *label(void) { return \"ok\"; }\n"
@@ -383,6 +400,11 @@ using Rows = std::array<Row,2>;
                  "(defn f [:-> int] (local last-ms 0) (set! last_ms 1) last-ms)"
                  "(defn f [:-> int] (set! (fetch) 1) 0)"
                  "(defn f [x :- Pair, :-> void] (set! x saved))"
+                 "(defn f [:-> int] (pp/if MODE 1 2))"
+                 "(defn f [:-> void] (pp/when (fetch) (return)))"
+                 "(defn f [:-> void] (pp/when MODE))"
+                 "(defn f [:-> void] (pp/if MODE (return)))"
+                 "(defn f [:-> void] (pp/if MODE (return) (return 1)))"
                  "(defn f [:-> (* (array int 3))] 0)"
                  "(defn f [:-> Pair] (init Other 0))"
                  "(defn f [:-> Pair] (init Pair))"]]
@@ -660,6 +682,7 @@ using Rows = std::array<Row,2>;
     ;; Game builds should point at the module even for template fragments.
     (doseq [[flag input] [["--marathon" (first (cjc.generate/port-sources :marathon))]
                           ["--manifold" "src/manifold/Aim.h.cjc"]
+                          ["--manifold" "src/manifold/Camera.h.cjc"]
                           ["--common" "src/_common/projection_math.h.cjc"]
                           ["--film" cjc.generate/projection]]]
       (let [source (fs/file dir input)

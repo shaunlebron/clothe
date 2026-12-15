@@ -43,8 +43,8 @@
     (check-channel dir)
     (doseq [file (concat (fs/glob src "*.h") [(fs/path src "camera.c")])]
       (fs/copy file (fs/path dir (fs/file-name file))))
-    (spit (fs/file dir "Camera.h") (slurp (fs/file here "manifold/reference_camera.h")))
     (fs/create-dirs (fs/path dir "_cjc"))
+    (fs/copy (fs/path here "manifold/reference_camera.h") (fs/path dir "_cjc/Camera.h"))
     (spit (fs/file dir "_cjc/Aim.h") (slurp (fs/file here "manifold/reference.h")))
     (fs/copy (fs/path here "manifold/reference_face.h") (fs/path dir "_cjc/Face.h"))
     (fs/copy (fs/path here "manifold/reference_channel.h") (fs/path dir "_cjc/Channel.h"))

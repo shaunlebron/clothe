@@ -376,6 +376,23 @@ order applies. A path is compile-time syntax and creates no collection.
 The two-argument `(set! target value)` still assigns directly.
 Replace older `aget` and `aset` forms with these operations.
 
+### Native build flags
+
+Use these statements inside native functions when a build omits a dependency.
+
+```clojure
+(pp/when (or PORTAL WRAP) (set! view face))
+(pp/if WRAP
+  (SetRotation transform (addr initial) 0)
+  (SetRotation transform (addr q) 0))
+```
+
+These emit `#if PORTAL || WRAP` and `#if WRAP` with an `#else` for the
+second form. Undefined and zero-valued flags both select the false branch.
+Combine flag names with `and`, `or` and `not`. Each branch has its own scope.
+`pp/when` takes one or more statements. Give `pp/if` two statements and
+use `do` to group several. See [the camera](../../src/manifold/Camera.h.cjc).
+
 ### Native includes
 
 ```clojure

@@ -77,6 +77,8 @@
                   (cons 'double types)
                   (and (= target :c) (= 2 (count types)) (#{'[int float] '[float int]} types))
                   (cons 'float types)
+                  (and native? (#{'+ '* '-} op) (= 2 (count types))
+                       (some #{'unsigned} types) (every? #{'int 'unsigned} types)) ['unsigned a b]
                   (and integer? (#{'+ '* '-} op)) '[int int int]
                   (and (= op '*) (= types '[vec2 double])) '[vec2 vec2 double]
                   (and (= op '-) scalar? (= 1 (count types))) [a a]
@@ -243,6 +245,7 @@
 (defn analyze-call [ctx locals [op & args :as form] statement?]
   (check (symbol? op) "Expected a function name, member, call or call-in" form)
   (check (not= op 'case) "case is a statement" form)
+  (check (not (#{'pp/when 'pp/if} op)) "Preprocessor branches are statements" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
       (namespace op)
@@ -366,6 +369,15 @@
 
 (declare analyze-block)
 
+(defn flag-condition [form]
+  (cond
+    (simple-symbol? form) (identifier form)
+    (and (seq? form) (= 'not (first form)) (= 2 (count form)))
+    (str "!" (flag-condition (second form)))
+    (and (seq? form) (#{'and 'or} (first form)) (<= 3 (count form)))
+    (str "(" (str/join (if (= 'and (first form)) " && " " || ") (map flag-condition (rest form))) ")")
+    :else (check false "Expected a build flag or an and/or/not expression" form)))
+
 (defn statement [{:keys [mutable in-loop] :as ctx} env form]
   (check (= :c (:target ctx)) "Native statements are unavailable in shaders" form)
   (check (seq? form) "Expected a statement" form)
@@ -436,6 +448,14 @@
                               (if (seq pairs)
                                 [(with-meta (list* 'dotimes (vec pairs) body) (meta form))]
                                 body))})
+      ;; Both branches are checked here. The native preprocessor selects one at build time.
+      (pp/when pp/if)
+      (let [two? (= op 'pp/if)]
+        (check (and (:native? ctx) (if two? (= 2 (count body)) (seq body)))
+               "Expected native build condition and branches" form)
+        {:op :flag :test (flag-condition arg)
+         :body (analyze-block ctx env (if two? [(first body)] body))
+         :otherwise (when two? (analyze-block ctx env [(second body)]))})
       (when while)
       (let [test (expression ctx env arg)]
         (check (and (compatible? 'bool (:type test)) (seq body)) "Expected condition and body" form)
@@ -497,7 +517,7 @@
           (check (and (:native? ctx) (simple-symbol? x) (not= 'void t)
                       (not (:readonly t)) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
-          (recur (cond-> ctx (= op 'static) (update :mutable (fnil conj #{}) x))
+          (recur (update ctx :mutable (fnil conj #{}) x)
                  (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
                                                       :static? (= op 'static) :source form})))
         (#{'var 'local 'static} op)
@@ -697,6 +717,11 @@
                       (apply str (for [[label statements] branches]
                                    (branch (str "case " (expr label)) statements)))
                       (when otherwise (branch "default" otherwise)) indent "}"))
+               :flag
+               (let [block #(str indent "{\n" (emit-block target file (str indent "    ") %) indent "}\n")]
+                 (str "#if " test "\n" (block body)
+                      (when otherwise (str indent "#else\n" (block otherwise)))
+                      indent "#endif"))
                (:while :when :scope)
                (str (when test
                       (let [condition (expr test)]

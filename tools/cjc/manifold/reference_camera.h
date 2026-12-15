@@ -1,9 +1,9 @@
-#include "_cjc/Channel.h"
+#include "Channel.h"
 typedef void (*SetAlpha)(Object,float);
 typedef float (*GetAlpha)(Object);
 typedef unsigned char *FieldBytes;
 #define ObjectAt(p,n) ((Object*)((char*)(p)+(n)))
-#include "_cjc/Hud.h"
+#include "Hud.h"
 #undef ObjectAt
 extern Object Player(Object);
 extern Position BodyUp(Object,Object);
@@ -124,13 +124,13 @@ static void freeze(int active) {
 
 #if PLAY || GRAVITY
 static int flexActive;
-#include "_cjc/Aim.h"
+#include "Aim.h"
 #endif
 
 #if GRAVITY
-#include "Gravity.h"
+#include "../Gravity.h"
 #elif PORTAL || WRAP
-#include "Route.h"
+#include "../Route.h"
 #endif
 
 static void panorama(Object post,Object context,Object method,Object camera,int frame) {

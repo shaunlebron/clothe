@@ -102,8 +102,8 @@
               :let [header (str "src/_common/" source)]]
           [(str "src/_common/" host) (str header ".cjc") (header-code header {})]))
       (when (targets :manifold)
-        [["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
-          (header-code "src/manifold/Aim.h" {})]]))))
+        (for [header ["src/manifold/Aim.h" "src/manifold/Camera.h"]]
+          [header (str header ".cjc") (header-code header {})])))))
 
 (defn output-path [name]
   (fs/path (fs/parent name) "_cjc" (fs/file-name name)))
