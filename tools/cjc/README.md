@@ -281,7 +281,9 @@ For a native field or parameter, `pick :- (* (fn (* int) [int int]))`
 emits `int *(*pick)(int, int)`. The inner pointer belongs to the result.
 Use `[]` for no parameters, as in `start :- (* (fn void []))`. CJC emits
 `(void)` so C also checks the argument count. Keep variadic callbacks and
-custom calling conventions in native declarations.
+custom calling conventions in native declarations. In C++ and Objective-C++,
+`(using Adjust (* (fn int [int])))` gives the pointer type a name you can
+reuse in storage declarations and casts.
 
 Use `(using Points (std/vector float))` to emit
 `using Points = std::vector<float>;` before the functions that use it.
@@ -366,6 +368,13 @@ in [capture.h.cjc](../../src/witness/capture.h.cjc) as Objective-C.
 For a variadic method, put `&` after the last labeled argument.
 `#[NSString :stringWithFormat @"%@: %@" & message path]` emits
 `[NSString stringWithFormat:@"%@: %@", message, path]`. The trailing values keep their order.
+
+For a selector value, omit the receiver and arguments. A symbol names a
+zero-argument method. Each keyword adds a colon, including the last one.
+`(objc/selector count)` emits `@selector(count)`, and
+`(objc/selector :orderWindow :relativeTo)` emits `@selector(orderWindow:relativeTo:)`.
+The [shared window helper](../../src/_common/Hidden.h.cjc) uses the selector
+to look up a method and `using` to name the callback type for the replacement.
 
 `(objc/autoreleasepool ...)` wraps statements in an Objective-C autorelease
 pool. `(objc/bridge CFDataRef rows)` emits a non-transferring `__bridge`

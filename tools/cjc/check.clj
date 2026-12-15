@@ -264,6 +264,7 @@ int main(void) {
                   "(using Rows (std/array Row 2))
                    (using Samples (std/vector (* (const (typedef Sample)))))
                    (using Item Samples/value_type)
+                   (using Adjust (* (fn int [int])))
                    (static slots :- [(std/unique_ptr Sample) 2])
                    (static pairs :- [(std/array (Box int) 2) 3])
                    (defn store [i :- int, :-> int]
@@ -316,18 +317,23 @@ struct Row {
                         "int main() {
   Rows rows{};
   write_first(rows);
-  return store(1) != 65 || read_first(rows) != 7 || result() != 64 || add_values(Rows{}) != 6 || calls != 2;
+  Adjust adjust = limit;
+  return adjust(99) != 64 || store(1) != 65 || read_first(rows) != 7 || result() != 64 || add_values(Rows{}) != 6 || calls != 2;
 }"))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe)
       (assert (try (compiler/emit :c forms {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
     (let [forms (compiler/read-forms
-                  "(defn ^:export render [encoder :- id, :-> int]
+                  "(defn ^:export countMethod [:-> SEL] (objc/selector count))
+                   (defn ^:export bindMethod [:-> SEL] (objc/selector :bind :atIndex))
+                   (defn ^:export render [encoder :- id, :-> int]
                      #[encoder :bind #[encoder source] :atIndex 2]
                      #[encoder :bind @\"name; #[]\" :atIndex 3]
                      #[encoder count])")
           code (compiler/emit :c forms {})]
+      (assert (str/includes? code "@selector(count)"))
+      (assert (str/includes? code "@selector(bind:atIndex:)"))
       (assert (str/includes? code "[encoder bind:[encoder source] atIndex:2]"))
       (assert (str/includes? code "[encoder bind:@\"name; #[]\" atIndex:3]"))
       (spit client (str "@interface Encoder
@@ -783,6 +789,9 @@ int main(void) {
                "(defn f [:-> void] (objc/autoreleasepool))"
                "(defn f [:-> int] (objc/autoreleasepool (run)))"
                "(defn f [:-> int] (objc/bridge id))"
+               "(defn f [:-> SEL] (objc/selector))"
+               "(defn f [:-> SEL] (objc/selector :bind atIndex))"
+               "(defn f [:-> SEL] (objc/selector :bad-name))"
                "(defn f [:-> void] #[enc count & 1])"
                "(defn f [:-> void] #[enc :bind 1 &])"
                "(defn f [:-> void] #[enc :bind 1 & 2 & 3])"

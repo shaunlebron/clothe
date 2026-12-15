@@ -547,6 +547,16 @@ the named element type. Shader logs use `char` arrays and Clojure string
 escapes for tabs and line endings. Emit those as C escapes so each call
 still occupies one source line.
 
+## Objective-C selectors
+
+[Hidden.h.cjc](../../src/_common/Hidden.h.cjc) looks up a window method
+before replacing it. CJC’s `objc/selector` borrows the labels from our
+Objective-C message syntax. A bare symbol has no colon. Each keyword
+contributes one colon, so `(objc/selector :orderWindow :relativeTo)`
+matches `#[window :orderWindow mode :relativeTo other]`. Clang checks
+the selector. A C++ `using` alias keeps the saved implementation and
+the cast from `IMP` on the same function pointer type.
+
 ## Native input callbacks
 
 [Walk](../../src/witness/walk.h.cjc) retains a pointer to the game's

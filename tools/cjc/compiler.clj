@@ -273,6 +273,9 @@
     (cond-> {:type result :op op :args nodes}
       (= op 'deref) (assoc :readonly (:readonly (first types))))))
 
+(defn objc-label? [pred label]
+  (and (pred label) (re-matches #"[A-Za-z_]\w*" (name label))))
+
 (defn analyze-call [ctx locals [op & args :as form] statement?]
   (check (symbol? op) "Expected a function name, member, call or call-in" form)
   (check (not= op 'case) "case is a statement" form)
@@ -281,6 +284,15 @@
     (cond
       (#{'objc/bridge 'objc/autoreleasepool} op)
       (check false "Expected a native bridge expression or autorelease pool statement" form)
+
+      (= op 'objc/selector)
+      (let [unary? (and (= 1 (count args)) (simple-symbol? (first args)))
+            label? (if unary? simple-symbol? simple-keyword?)]
+        (check (and (:native? ctx) (seq args) (every? #(objc-label? label? %) args))
+               "Expected (objc/selector method) or (objc/selector :label ...)" form)
+        {:type :native
+         :value (str "@selector(" (if unary? (name (first args))
+                                     (apply str (map #(str (name %) ":") args))) ")")})
 
       (= op 'objc/send)
       (let [[receiver & operands] args
@@ -291,7 +303,7 @@
         (check (and (:native? ctx) (seq parts)
                     (or (empty? tail) (and (not unary?) (next tail) (not-any? #{'&} (rest tail))))
                     (or unary? (even? (count parts)))
-                    (every? #(and (label? %) (re-matches #"[A-Za-z_]\w*" (name %))) labels))
+                    (every? #(objc-label? label? %) labels))
                "Expected #[receiver method] or #[receiver :label value ...]" form)
         {:op :message :type :native :owner (expression ctx locals receiver)
          :labels (mapv name labels)
@@ -680,12 +692,19 @@
 
 (declare type-name)
 
+(defn callback-declaration [target {:keys [result params callback]} id]
+  (str (type-name target result) (when-not (or (:pointer result) (:record result)) " ")
+       "(" callback id ")("
+       (if (empty? params) "void" (str/join ", " (map #(type-name target %) params))) ")"))
+
 (defn cpp-type-id [arg]
   (if (symbol? arg)
     (scoped-name arg)
-    (let [t (binding-type arg)]
-      (check t "Expected a native C++ type" arg)
-      (type-name :c t))))
+    (if-let [callback (callback-type arg)]
+      (callback-declaration :c callback "")
+      (let [t (binding-type arg)]
+        (check t "Expected a native C++ type" arg)
+        (type-name :c t)))))
 
 (defn template-argument [arg]
   (if (integer? arg) (str arg) (cpp-type-id arg)))
@@ -803,11 +822,7 @@
 (defn declaration [target x]
   (let [t (tag x)]
     (cond
-      (:callback t)
-      (let [{:keys [result params callback]} t]
-        (str (type-name target result) (when-not (or (:pointer result) (:record result)) " ")
-             "(" callback (identifier x) ")("
-             (if (empty? params) "void" (str/join ", " (map #(type-name target %) params))) ")"))
+      (:callback t) (callback-declaration target t (identifier x))
       (:element t) (array-declaration (identifier x) t)
       (:element (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
       :else (str (type-name target t) (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
