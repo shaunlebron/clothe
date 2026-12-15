@@ -160,6 +160,23 @@ the CJC source. Modules targeting GLSL require bound variables on both targets.
 
 ### Embedding functions in a native host
 
+Use optional `:reads` and `:writes` vectors in the namespace to document
+globals supplied by the surrounding C code. For example, the Quake helper uses
+
+```clojure
+(ns flex.particle.h
+  {:outputs [:c-header]
+   :reads [flex-player-forward flex-board-weight flex-stock-scale r-origin vid]
+   :writes [sprite-width sprite-height r-spritedesc r-entorigin modelorg]})
+```
+
+List the root name in CJC spelling. For example, `r-spritedesc.pspriteframe`
+writes a field of `r-spritedesc`, which CJC emits as `r_spritedesc`. List a
+global in both vectors when the module reads and updates it. Include writes
+through output pointers and macros. As with `:refer`, CJC checks only that
+each list is a vector of unqualified symbols. Neither list creates bindings,
+restricts access or changes generated code.
+
 For native-only headers, the embedding script can use `:exports` to list
 functions needing external linkage. The surrounding C supplies the foreign
 declarations and layouts.

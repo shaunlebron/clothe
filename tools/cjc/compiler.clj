@@ -617,16 +617,21 @@
            (or (seq? obj) (symbol? obj)) (vary-meta obj merge loc)
            :else obj))})))
 
+(defn name-vector? [names]
+  (and (vector? names) (every? simple-symbol? names)))
+
 (defn read-module [source]
   (let [[decl & forms] (read-forms source)
         opts (when (seq? decl) (nth decl 2 nil))
         outputs (:outputs opts)]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
-                (= 3 (count decl)) (map? opts) (every? #{:outputs :fn-prefix} (keys opts)))
+                (= 3 (count decl)) (map? opts) (every? #{:outputs :fn-prefix :reads :writes} (keys opts)))
            "Expected (ns name {:outputs [...]})" decl)
     (check (and (vector? outputs) (seq outputs) (every? formats outputs)
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
+    (doseq [key [:reads :writes] :when (contains? opts key)]
+      (check (name-vector? (key opts)) (str "Expected " key " to list unqualified names") decl))
     (when (contains? opts :fn-prefix)
       (check (and (every? #{:c :cpp :objc :objcpp} outputs) (simple-symbol? (:fn-prefix opts)))
              "Expected one function prefix identifier on native source outputs" decl))
@@ -667,8 +672,7 @@
                  "Expected a local header name" form)
           ;; :refer documents dependencies without introducing bindings.
           (check (or (empty? more)
-                     (and (= 2 (count more)) (= :refer option)
-                          (vector? names) (every? simple-symbol? names)))
+                     (and (= 2 (count more)) (= :refer option) (name-vector? names)))
                  "Expected :refer followed by a vector of unqualified names" form)
           [globals (conj lines (str "#include \"" (get include-paths arg arg) "\"\n"))])
         defstruct

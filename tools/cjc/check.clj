@@ -324,7 +324,16 @@ int main(void) {
     (let [emit #(compiler/emit target (compiler/read-forms (str "(defn f [:-> " result "] " % ")")) {})]
       (assert (= (emit explicit) (emit short)) short))))
 
-(defn include-tests []
+(defn dependency-tests []
+  (let [emit #(compiler/compile-module
+                (compiler/read-module
+                  (str "(ns test.h {:outputs [:c-header] " % "})\n"
+                       "(defn f [:-> void] (set! out (+ counter unlisted)))"))
+                "test.h.cjc" {:standalone true})]
+    (assert (= (emit "") (emit ":reads [counter]") (emit ":writes [out]")
+               (emit ":reads [counter unused] :writes [counter out]")))
+    (doseq [bad [":reads x" ":writes [host/x]" ":reads [x :- int]" ":writes nil"]]
+      (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (let [emit #(compiler/emit :c (compiler/read-forms
                                  (str "(include \"host.h\"" % ")\n"
                                       "(defn f [:-> int] (unlisted (lookup)))"))
@@ -624,7 +633,7 @@ int main(void) {
         (assert (= (cjc.generate/outputs cjc.generate/all-targets) (cjc.generate/outputs cjc.generate/all-targets)))
         (host-tests (str dir))
         (float-tests)
-        (include-tests)
+        (dependency-tests)
         (literal-binding-tests)
         (negative-tests)
         (member-tests (str dir))
