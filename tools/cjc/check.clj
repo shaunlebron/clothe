@@ -33,6 +33,11 @@
       (assert (not (fs/exists? out))))
     (let [single (fs/file dir "camera.c.cjc")]
       (doseq [bad ["(ns flex.camera {:outputs [:c]})"
+                   "(ns flex.camera.c {:outputs [:c] :fn-prefix \"bad\"})"
+                   "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (static x :- float)"
+                   "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (defn g [x :- int, :-> int] x)"
+                   "(ns flex.camera.c {:outputs [:c]}) (static a :- (array int 2)) (defn g [:-> void] (set! a a))"
+                   "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (defn g [:-> void] (set! x 2.0))"
                    "(ns flex.camera.cpp {:outputs [:c]})"
                    "(ns flex.camera.cpp {:outputs [:cpp]})"
                    "(ns flex.camera {:outputs [:c :glsl]})"
@@ -366,6 +371,10 @@ int main(void) {
                "(defn f [a :- (array int 3) :-> int] (get-in a [0 1]))"
                "(defn f [a :- (array int 3) :-> int] (get a 0.5))"
                "(defn f [:-> int] (var a :- (array (const int) 3)) (get a 0))"
+               "(defn f [:-> int] (local a :- (array int 2) [1]) (get a 0))"
+               "(defn f [:-> int] (local a :- (array int 2) [1 2.0]) (get a 0))"
+               "(defn f [:-> int] (local a :- (array (const int) 1) [1]) (set! a 0 2) (get a 0))"
+               "(static x :- float) (defn f [:-> float] x)"
                "(defn f [a :- (array float 3) :-> void] (set! a 0 1f))
                 (defn g [x :- (array (const float) 3) :-> void] (f x))"
                "(defn f [a :- (array int 3) :-> int] (get a 0))
@@ -458,7 +467,8 @@ int main(void) {
                          "bb" script %)
         targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
-                                   "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"]
+                                   "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"
+                                   "src/_common/webgl/camera.c.cjc"]
                                   (map #(str % ".cjc") cjc.generate/camera-headers)
                                   (map #(str (first %) ".in") targets) (map second targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
@@ -468,6 +478,7 @@ int main(void) {
       (assert (pos? (:exit (invoke "--check"))))
       (assert (not (fs/exists? header)))
       (generate)
+      (assert (= (common "webgl/_cjc/camera.c") (slurp (fs/file dir "src/_common/webgl/_cjc/camera.c"))))
       (assert (= (common "_cjc/resolution.h") (slurp header)))
       (spit header "// stale\n" :append true)
       (assert (pos? (:exit (invoke "--check"))))
@@ -516,6 +527,40 @@ int main(void) {
     (assert (and rotation original generated) "Review Manifold Garden's Rotation and similarity")
     (spit (fs/file dir "reference_aim.h") (str rotation "\n" original "\n"))
     (spit (fs/file dir "generated_aim.h") generated)))
+
+(defn webgl-camera [dir]
+  ;; Exercise the same synchronous Wasm build and JS entry points as the renderer.
+  (load-file (path "src/_common/build.clj"))
+  (let [build (resolve 'flex-build/camera)
+        bundle (str (fs/path dir "build/flex-camera.js"))]
+    (build dir)
+    (let [stamp (fs/last-modified-time bundle)]
+      (build dir)
+      (assert (= stamp (fs/last-modified-time bundle))))
+    (let [result (run {} "node" "-e"
+                  "const assert = require('node:assert/strict');
+                   require(process.argv[1])().then(c => {
+                     const frame = (angle, now) => c._frame(angle, 0, 1, .5625, 1280, 720, now);
+                     assert.equal(frame(0, 0), 0);
+                     assert.equal(c._frame_visibility(0, 0), 0);
+                     assert.equal(frame(130, 100), 75);
+                     assert.equal(c._degrees(), 130);
+                     assert.equal(c._detail_weight(), 1);
+                     assert.deepEqual([0,1,2,3,4,5].map(i => c._size_for(i)), [1024,1024,64,1024,1024,1024]);
+                     assert.equal(c._project_ray(0, 0, 1, 0, 16/9, 1, .5625), 1);
+                     assert.deepEqual([c._projected_u(), c._projected_v()], [.5, .5]);
+                     assert.equal(c._frame_visibility(1, 100), 0);
+                     assert.equal(c._frame_visibility(1, 200), .5);
+                     for (const [angle, now, blend] of [[360,200,0],[360,300,.5],[360,400,1],[180,500,1],[180,600,.5]]) {
+                       assert.equal(frame(angle, now) & 63, 63);
+                       assert.equal(c._endpoint(), blend);
+                     }
+                     assert.ok(c._step_angle(100, 90, .1) > 100);
+                     assert.equal(c._fade(300), 0);
+                     console.log('Verified all 11 WebGL camera exports');
+                   });" bundle)]
+      (assert (= result "Verified all 11 WebGL camera exports") result)
+      (println result))))
 
 (defn native [dir]
   (cjc.compile/compile! (file "coverage.h.cjc") dir #{})
@@ -574,5 +619,6 @@ int main(void) {
         (module-tests (str dir))
         (regeneration-test (str dir))
         (native (str dir))
+        (webgl-camera (str dir))
         (webgl (str dir)))
   (throw (ex-info "Usage: bb tools/cjc/check.clj [c|glsl|native]" {})))

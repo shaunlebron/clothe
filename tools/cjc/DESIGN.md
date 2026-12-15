@@ -166,6 +166,17 @@ appears once in the emitted call. Native evaluation order applies.
 
 ## Native storage
 
+The [WebGL camera](../../src/_common/webgl/camera.c.cjc) owns the state
+shared by its frame update and queries. Use file-level `static` in native
+source modules so the state has one owner. Putting it in a header would
+give each translation unit its own copy. Keep function-local state inside
+its function, as with the independent frame visibility timer.
+
+Every camera function needs the same export macro. Declare it once with
+`:fn-prefix` in the namespace. The host compiler expands the identifier.
+Reserve this for modules whose functions all share that requirement.
+The CJC compiler needs no Emscripten-specific logic.
+
 Write the qualifier on the element, as in `(array (const float) 3)`.
 Passing a writable array to a reader preserves its storage and identity.
 A parameter borrows storage. A local array reserves space for its block

@@ -72,6 +72,30 @@ with its declared signature. This emits an ordinary recursive call.
 Use `loop` and `recur` when iteration is required. Selecting a native extension does not enable
 C++ classes or Objective-C messages.
 
+### Native source files
+
+The [WebGL camera](../../src/_common/webgl/camera.c.cjc) builds a complete
+C translation unit. Run `bb tools/cjc/generate.clj --common` to generate
+`src/_common/webgl/_cjc/camera.c`. The browser build compiles it with
+`src/_common/_cjc` on the include path.
+
+```clojure
+(ns flex.camera.c
+  {:outputs [:c]
+   :fn-prefix EMSCRIPTEN_KEEPALIVE})
+
+(include "emscripten.h")
+(static angle :- float)
+
+(defn degrees [:-> float] angle)
+```
+
+The optional `:fn-prefix` places one identifier before every function's
+return type. Here it makes Emscripten retain and export `degrees` as
+`_degrees`. File-level `static` declares zero-initialized scalar, struct
+or fixed array storage before the first function. Both features require
+native source outputs (`.c`, `.cpp`, `.m` or `.mm`).
+
 ## Signatures and native fields
 
 Use `[name :- type, ... :-> result]` for signatures. Keywords are reserved
@@ -305,6 +329,9 @@ The native compiler checks the declarations.
   `(get a i)` reads an element. Writable arrays can also be read and
   passed to read-only parameters. CJC checks element types and lengths
   between known functions. Native callers remain responsible for capacity.
+- `(local stock :- (array (const float) 4) [(- sx) sx (- sy) sy])` emits a
+  local array with a C brace initializer. Supply one expression per element.
+  Use `const` on the element to prevent writes.
 - `(var normal :- (array float 3))` declares uninitialized local storage.
   Fill every element before reading it. CJC does no initialization analysis.
   Elements can be `int`, `float`, `double` or a host record such as

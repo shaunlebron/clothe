@@ -340,7 +340,7 @@
               rhs (expression ctx env (last body))]
           (check (not (:readonly lhs)) "Cannot write through a read-only input" form)
           (check (or (:index lhs) (and (= :native (:type lhs)) (or (:field lhs) (= 'deref (:op lhs))))
-                     (and direct? (contains? mutable arg)))
+                     (and direct? (contains? mutable arg) (not (:element (:type lhs)))))
                  "Cannot assign to immutable binding" arg)
           (check (or (= :native (:type lhs)) (compatible? (:type lhs) (:type rhs)))
                  "Assignment type mismatch" form)
@@ -389,6 +389,20 @@
         (let [result (analyze-result ctx env returning form)]
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
+        (and (= 'local op) (= 5 (count form)) (= :- (nth form 2))
+             (seq? (nth form 3)) (= 'array (first (nth form 3))))
+        (let [[_ x _ spec values] form
+              t (array-type spec)]
+          (check (and (:native? ctx) (simple-symbol? x) (not (tag x))
+                      (vector? values) (= (:length t) (count values)))
+                 "Expected one initializer per native array element" form)
+          (check-fresh env x)
+          (let [args (mapv #(expression ctx env %) values)]
+            (check (every? #(compatible? (:element t) (:type %)) args)
+                   "Wrong array element type" form)
+            (recur ctx (assoc env x t) more
+                   (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
+                                :value {:op 'init :args args} :source form}))))
         (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
         (let [x (second form)
               t (or (struct-type (last form)) (array-type (last form)))]
@@ -610,15 +624,19 @@
 
 (defn read-module [source]
   (let [[decl & forms] (read-forms source)
-        outputs (when (seq? decl) (:outputs (nth decl 2 nil)))]
+        opts (when (seq? decl) (nth decl 2 nil))
+        outputs (:outputs opts)]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
-                (= 3 (count decl)) (map? (nth decl 2)) (= #{:outputs} (set (keys (nth decl 2)))))
+                (= 3 (count decl)) (map? opts) (every? #{:outputs :fn-prefix} (keys opts)))
            "Expected (ns name {:outputs [...]})" decl)
     (check (and (vector? outputs) (seq outputs) (every? formats outputs)
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
+    (when (contains? opts :fn-prefix)
+      (check (and (every? #{:c :cpp :objc :objcpp} outputs) (simple-symbol? (:fn-prefix opts)))
+             "Expected one function prefix identifier on native source outputs" decl))
     (check (seq forms) "Empty module" decl)
-    {:namespace (second decl) :outputs outputs :forms forms}))
+    (assoc opts :namespace (second decl) :forms forms)))
 
 (defn module-stem [{:keys [namespace outputs]} filename]
   (let [stem (fs/strip-ext (fs/file-name filename))
@@ -639,6 +657,15 @@
     (fn [[globals lines] [op arg & more :as form]]
       (check (= :c target) "Native declaration in shader" form)
       (case op
+        static
+        (let [[sep spec] more
+              t (or (struct-type spec) (when (#{'int 'unsigned 'float 'double 'bool} spec) spec)
+                    (when (and (seq? spec) (= 'array (first spec))) (array-type spec)))]
+          (check (and (simple-symbol? arg) (not (tag arg)) (= 2 (count more))
+                      (= :- sep) t (not (:readonly t))) "Expected (static name :- type)" form)
+          (check-fresh globals arg)
+          [(assoc globals arg t)
+           (conj lines (str "static " (declaration target (vary-meta arg assoc :tag t)) ";\n"))])
         include
         (let [[option names] more]
           (check (and (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
@@ -668,7 +695,10 @@
 (defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?
                                     native-globals exports] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum 'defstruct} (first %))) forms)
+  (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum 'defstruct 'static} (first %))) forms)
+        storage (keep #(when (= 'static (first %)) (second %)) decls)
+        _ (check (or (empty? storage) (:source-output? options))
+                 "File storage requires a native source output" (first storage))
         [env lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))
         vars (when native? native-globals)
@@ -678,7 +708,7 @@
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals globals
                   :scalar-only? scalar-only? :gnu89? gnu89?
-                  :native? native? :mutable (set vars)
+                  :native? native? :mutable (into (set vars) storage)
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)
@@ -701,16 +731,20 @@
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."
-  [{:keys [outputs forms] :as module} filename options]
+  [{:keys [outputs forms fn-prefix] :as module} filename options]
   (let [stem (if (:standalone options)
                (module-stem module filename)
                (fs/strip-ext (fs/file-name filename)))]
     (mapv (fn [kind]
             (let [[target suffix] (formats kind)
-                  linkage (when (= kind :c-header) (if (and (:standalone options) (not (:c89? options))) "static inline " "static "))]
+                  linkage (cond
+                            fn-prefix (str (identifier fn-prefix) " ")
+                            (= kind :c-header)
+                            (if (and (:standalone options) (not (:c89? options))) "static inline " "static "))]
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
-                                (assoc options :linkage linkage :shared? (boolean (some #{:glsl} outputs))))
+                                (assoc options :linkage linkage :shared? (boolean (some #{:glsl} outputs))
+                                       :source-output? (and (= target :c) (not= kind :c-header))))
                           (catch clojure.lang.ExceptionInfo e
                             (throw (ex-info (str (when-not (:standalone options) (str filename " "))
                                                  kind " " (ex-message e))

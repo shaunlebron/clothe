@@ -1,5 +1,5 @@
 (ns cjc.generate
-  "Generate standalone headers and assemble the remaining mixed sources."
+  "Generate native modules and assemble the remaining mixed sources."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]))
 
@@ -80,9 +80,9 @@
   (when (targets :common)
     (doseq [header camera-headers]
       (generate-header header (if check? #{"--check"} #{})))
-    (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc"]
-            :let [dir (fs/path root "src/_common")]]
-      (compile/compile! (fs/file dir source) (fs/path dir "_cjc") (if check? #{"--check"} #{})
+    (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc" "webgl/camera.c.cjc"]
+            :let [file (fs/file root "src/_common" source)]]
+      (compile/compile! file (fs/path (fs/parent file) "_cjc") (if check? #{"--check"} #{})
                         {:include-paths {"resolution_table.h" "../resolution_table.h"}})))
   ;; Always assemble from the tracked template, including both projection.h sections.
   (doseq [[name sections] (group-by first (outputs targets))
