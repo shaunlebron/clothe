@@ -189,6 +189,32 @@ static int current(void) { return count; }")
       (assert (try (compiler/compile-module module "calls.cjc" {:standalone true}) false
                    (catch clojure.lang.ExceptionInfo e (= :c-header (:output (ex-data e)))))))))
 
+(defn host-tests [dir]
+  (let [options {:native-types '#{Pair} :native-globals '#{saved} :exports '#{store}
+                 :linkage "static "}
+        emit #(compiler/emit :c (compiler/read-forms %) options)
+        code (emit "(defn make-pair [x :- int :-> Pair] (init Pair x 2))
+                    (defn store [p :- (* Pair) :-> void]
+                      (when (not p) (return))
+                      (set! (deref p) (make-pair 3))
+                      (set! saved (deref p)))
+                    (defn test [:-> int]
+                      (var pair (make-pair 1))
+                      (store (addr pair))
+                      (+ pair.x saved.y))")
+        source (fs/file dir "host.c")
+        exe (str (fs/path dir "host"))]
+    (assert (str/includes? code "\nvoid store(Pair *p)"))
+    (spit source (str "typedef struct { int x, y; } Pair; static Pair saved;\n" code
+                      "int main(void) { store(0); return test() != 5; }"))
+    (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
+    (run {} exe)
+    (doseq [bad ["(defn f [:-> void] (return 1))"
+                 "(defn f [:-> void] (set! (deref) 1))"
+                 "(defn f [:-> Pair] (init Other 0))"
+                 "(defn f [:-> Pair] (init Pair))"]]
+      (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
+
 (defn float-tests []
   (let [forms (compiler/read-forms
                 "(defn sample [x :- float :-> float]\n  (fminf 1 (/ (fabsf x) 0.5f)))")
@@ -354,6 +380,7 @@ static int current(void) { return count; }")
   "native" (print (common "endpoint.h"))
   nil (fs/with-temp-dir [dir {}]
         (assert (= (cjc.generate/outputs) (cjc.generate/outputs)))
+        (host-tests (str dir))
         (float-tests)
         (negative-tests)
         (member-tests (str dir))

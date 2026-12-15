@@ -88,6 +88,20 @@ to another call or return it without a hint. Bare uppercase identifiers
 such as `GL_TEXTURE_2D` pass through as native constants. Other variables
 must be bound. Use `--debug` to locate native compiler errors in the source.
 
+### Embedding functions in a native host
+
+For generated sections in a C translation unit, the embedding script
+can provide sets of existing typedef names (`:native-types`), writable
+host variables (`:native-globals`) and functions needing external linkage
+(`:exports`). These options apply to native-only modules. The surrounding
+C owns the actual declarations and struct layouts.
+
+For a registered typedef `View`, use `p :- (* View)` for `View *p`.
+`(addr view)` and `(deref p)` take an address and read through a pointer.
+`(set! (deref p) view)` writes through it. `(init View eye pose)` emits a
+C99 compound literal in field order. Use `(return)` for an early exit in
+a void function. The host compiler validates C expressions and conversions.
+
 ## Float literals and native math
 
 Use `0.5f` for a native float and `0.5` for a double. Decimal exponents

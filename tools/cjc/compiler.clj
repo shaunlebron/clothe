@@ -8,7 +8,7 @@
   (when-not ok (throw (ex-info (str message " in " (pr-str form)) {:form form}))))
 
 (defn identifier [x]
-  (check (and (simple-symbol? x) (re-matches #"[a-zA-Z][a-zA-Z0-9_-]*" (name x)))
+  (check (and (simple-symbol? x) (re-matches #"[a-zA-Z_][a-zA-Z0-9_-]*" (name x)))
          "Invalid identifier" x)
   (str/replace (name x) "-" "_"))
 
@@ -29,10 +29,10 @@
   (and native? (simple-symbol? op)
        (not (or (builtins op)
                 (#{'ns 'include 'enum 'defn 'do 'let 'local 'var 'loop 'recur 'return
-                   'when 'while 'dotimes 'break 'continue 'aset 'get} op)))
+                   'when 'while 'dotimes 'break 'continue 'aset 'get 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
 
-(defn signature [{:keys [target functions] :as ctx} op [a b c :as types]]
+(defn signature [{:keys [target functions native? native-types] :as ctx} op [a b c :as types]]
   (let [scalar? (#{'double 'float} a)
         integer? (and (= target :c) (= a 'int))]
     (case op
@@ -43,12 +43,15 @@
                   (and (= op '*) (= types '[vec2 double])) '[vec2 vec2 double]
                   (and (= op '-) scalar? (= 1 (count types))) [a a]
                   (and scalar? (<= 2 (count types)) (every? #{a} types)) (cons a types))
+      (addr deref) (when (and native? (= 1 (count types))) [:native a])
+      not (when (and native? (= 1 (count types))) ['bool a])
       quot (when integer? '[int int int])
       (< > <= >= = not=) (cond
+                      (and native? (#{'= 'not=} op) (or (native-types a) (native-types b))) ['bool a b]
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
                       ['bool a b]
                       scalar? ['bool a a])
-      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #{'bool :native} types))
+      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #(or (#{'bool :native} %) (native-types %)) types))
                  (cons 'bool types))
       (tanf atanf fabsf fminf fmaxf copysignf)
       (when (and (= target :c)
@@ -120,6 +123,10 @@
     (and (= target :c) (seq? form) (= 'get (first form)))
     (do (check (and (= 3 (count form)) (simple-symbol? (last form))) "Expected (get value selector)" form)
         (member (expression ctx locals (second form)) (last form)))
+    (and (:native? ctx) (seq? form) (= 'init (first form)))
+    (let [[_ t & args] form]
+      (check (and ((:native-types ctx) t) (seq args)) "Expected (init Type fields...)" form)
+      {:type t :op 'init :args (mapv #(expression ctx locals %) args)})
     (seq? form) (analyze-call ctx locals form false)
     :else (check false "Expected a number, variable or call" form)))
 
@@ -192,10 +199,12 @@
   (let [[op arg & body] form]
     (case op
       return
-      (let [value (expression ctx env arg)]
-        (check (and (= 2 (count form)) (not= 'void (:return-type ctx))
-                    (compatible? (:return-type ctx) (:type value))) "Invalid early return" form)
-        {:op :return :value value})
+      (if (= 'void (:return-type ctx))
+        (do (check (= 1 (count form)) "Expected (return)" form) {:op :return})
+        (let [value (expression ctx env arg)]
+          (check (and (= 2 (count form)) (compatible? (:return-type ctx) (:type value)))
+                 "Invalid early return" form)
+          {:op :return :value value}))
       if
       (let [test (expression ctx env arg)]
         (check (and (compatible? 'bool (:type test)) (= 2 (count body))) "Expected condition and two statements" form)
@@ -203,10 +212,10 @@
          :body (analyze-block ctx env [(first body)])
          :otherwise (analyze-block ctx env [(second body)])})
       set! (let [lhs (expression ctx env arg)]
-             (check (or (and (:field lhs) (= :native (:type lhs))) (contains? mutable arg)) "Cannot assign to immutable binding" arg)
+             (check (or (and (or (:field lhs) (= 'deref (:op lhs))) (= :native (:type lhs))) (contains? mutable arg)) "Cannot assign to immutable binding" arg)
              (check (= 1 (count body)) "Expected (set! target value)" form)
              (let [rhs (expression ctx env (first body))]
-               (check (or (:field lhs) (compatible? (:type lhs) (:type rhs))) "Assignment type mismatch" form)
+               (check (or (= :native (:type lhs)) (compatible? (:type lhs) (:type rhs))) "Assignment type mismatch" form)
                {:op :assign :lhs lhs :value rhs}))
       aset (let [[index rhs] body]
              (check (and (= 'ints (env arg)) (= 2 (count body))) "Expected (aset output index value)" form)
@@ -260,7 +269,8 @@
     (let [t (or (tag x) (:type value))]
       (check (and (not= :native t)
                   (or (= t (:type value))
-                      (and (= :native (:type value)) (#{'int 'float 'double 'bool} t))))
+                      (and (= :native (:type value))
+                           (or (#{'int 'float 'double 'bool} t) ((:native-types ctx) t)))))
              "Expected a matching type or explicit native local type" x)
       [(assoc env x t) {:op :declare :name x :value (assoc value :type t) :source x}])))
 
@@ -296,7 +306,7 @@
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
 ;; Normalize signature vectors into the same annotated symbols as legacy forms.
-(defn signature-vector [f params]
+(defn signature-vector [f params native-types]
   (if-not (some keyword? params)
     [f params]
     (let [[arrow result] (take-last 2 params)
@@ -311,7 +321,9 @@
                  (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (simple-symbol? (second t)))
                  (vary-meta x assoc :tag {:typedef (second t)})
                  (and (seq? t) (= '* (first t)) (= 2 (count t)) (simple-symbol? (second t)))
-                 (vary-meta x assoc :tag {:record (second t)})
+                 (vary-meta x assoc :tag (if (native-types (second t))
+                                          {:pointer (second t)}
+                                          {:record (second t)}))
                  (and (seq? t) (= '(array int) (take 2 t)) (= 3 (count t)) (pos-int? (last t)))
                  (vary-meta x assoc :tag 'ints :length (last t))
                  :else (check false "Invalid parameter type" t)))
@@ -319,16 +331,18 @@
 
 (defn analyze [{:keys [target scalar-only?] :as ctx} [op f params & body :as form]]
   (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
-  (let [[f params] (signature-vector f params)
+  (let [[f params] (signature-vector f params (:native-types ctx))
         valid? (cond-> '#{double bool}
                  (not scalar-only?) (into '#{vec2 vec3})
-                 (= target :c) (into '[int float]))
+                 (= target :c) (into '[int float])
+                 (:native? ctx) (into (:native-types ctx)))
         ids (map identifier params)]
     (check (or (valid? (tag f)) (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
     (doseq [p params]
       (check (or (valid? (tag p))
                  (and (= target :c) (or (simple-symbol? (:record (tag p)))
-                                        (simple-symbol? (:typedef (tag p)))))
+                                        (simple-symbol? (:typedef (tag p)))
+                                        ((:native-types ctx) (:pointer (tag p)))))
                  (and (= target :c) (= 'ints (tag p)) (pos-int? (:length (meta p)))))
              "Invalid parameter type or missing array length" p)
       (check-fresh (:globals ctx) p))
@@ -344,9 +358,10 @@
     [:c vec2] "flex_vec2"
     [:c vec3] "flex_vec3"
     (cond
+      (:pointer t) (str (identifier (:pointer t)) " *")
       (:record t) (str "struct " (identifier (:record t)) " *")
       (:typedef t) (identifier (:typedef t))
-      :else (name t))))
+      :else (identifier t))))
 
 (def c-names
   '{vec2 "flex_make2" vec3 "flex_make3" normalize "flex_normalize" abs "fabsf"})
@@ -361,6 +376,10 @@
           call (fn [f] (str f "(" (str/join ", " xs) ")"))
           c? (= target :c)]
       (case op
+        addr (str "(&" a ")")
+        deref (str "(*" a ")")
+        not (str "(!" a ")")
+        init (str "(" (identifier type) "){" (str/join ", " xs) "}")
         if (str "(" a " ? " b " : " t ")")
         quot (str "(" a " / " b ")")
         (and or) (str "(" (str/join (if (= op 'and) " && " " || ") xs) ")")
@@ -429,17 +448,20 @@
                     (when otherwise
                       (str " else {\n" (emit-block target file (str indent "    ") otherwise) indent "}")))
                :return
-               (if-let [x (:binding value)]
-                 (str (type-name target (:type (:value value))) " " (identifier x) " = " (expr (:value value)) ";\n"
-                      indent "for (;;) {\n" (emit-tail (str indent "    ") (:body value)) indent "}")
-                 (str "return " (expr value) ";")))
+               (cond
+                 (nil? value) "return;"
+                 (:binding value)
+                 (let [x (:binding value)]
+                   (str (type-name target (:type (:value value))) " " (identifier x) " = " (expr (:value value)) ";\n"
+                        indent "for (;;) {\n" (emit-tail (str indent "    ") (:body value)) indent "}"))
+                 :else (str "return " (expr value) ";")))
              "\n")))))
 
 (defn emit-function [target linkage file {:keys [name params source body]}]
   (let [decl (fn [x]
                (if (= 'ints (tag x))
                  (str "int " (identifier x) "[" (:length (meta x)) "]")
-                 (str (type-name target (tag x)) (when-not (:record (tag x)) " ") (identifier x))))]
+                 (str (type-name target (tag x)) (when-not (or (:record (tag x)) (:pointer (tag x))) " ") (identifier x))))]
     (str (line-directive file source) linkage (decl name)
          "(" (str/join ", " (map decl params)) ") {\n"
          (emit-block target file "    " body) "}\n")))
@@ -524,15 +546,21 @@
            (conj lines (str "enum { " (str/join ", " (map identifier names)) " };\n"))])))
     [{} []] forms))
 
-(defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?]}]
+(defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?
+                                    native-types native-globals exports]}]
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum} (first %))) forms)
-        [globals lines] (preamble target decls)]
+        [env lines] (preamble target decls)
+        native? (and (= target :c) (not shared?))
+        types (if native? (set native-types) #{})
+        vars (when native? native-globals)
+        globals (reduce (fn [scope x] (check-fresh scope x) (assoc scope x :native)) env vars)]
+    (doseq [t types] (identifier t))
     (check (seq forms) "Expected a function" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals globals
                   :scalar-only? scalar-only? :gnu89? gnu89?
-                  :native? (and (= target :c) (not shared?))
+                  :native? native? :native-types types :mutable (set vars)
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)
@@ -548,7 +576,8 @@
           (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
                  (cond-> output
                    (or (nil? only) (only name))
-                   (conj (emit-function target linkage (when (= target :c) debug-file) fn-node)))))
+                   (conj (emit-function target (when-not (and native? (contains? exports name)) linkage)
+                                        (when (= target :c) debug-file) fn-node)))))
         (str/join "\n" output)))))
 
 (defn compile-module
