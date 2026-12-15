@@ -1004,6 +1004,11 @@
     (fn [[globals lines] [op arg & more :as form]]
       (check (= :c target) "Native declaration in shader" form)
       (case op
+        typedef
+        (do
+          (check (and (simple-symbol? arg) (= 1 (count more))) "Expected (typedef Name type)" form)
+          (let [alias (first (typed-names form [arg :- (first more)]))]
+            [globals (conj lines (str "typedef " (declaration target alias) ";\n"))]))
         using
         (do
           (check (and (simple-symbol? arg) (= 1 (count more))) "Expected (using Name type)" form)
@@ -1068,16 +1073,16 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [[decls forms] (split-with #(and (seq? %) (#{'pp/define 'pp/include 'using 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
+  (let [[decls forms] (split-with #(and (seq? %) (#{'pp/define 'pp/include 'using 'typedef 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
         _ (when shared?
             (doseq [decl decls]
-              (check (not (#{'using 'pp/define} (first decl))) "Expected a native-only module" decl)))
+              (check (not (#{'using 'typedef 'pp/define} (first decl))) "Expected a native-only module" decl)))
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))
         [globals lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))]
-    (check (or (seq forms) (and native? (some #(#{'using 'extern 'enum 'defstruct} (first %)) decls)))
+    (check (or (seq forms) (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct} (first %)) decls)))
            "Expected a function, type, enum or extern" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]

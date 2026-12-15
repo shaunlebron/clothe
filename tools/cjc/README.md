@@ -291,6 +291,12 @@ In C++ aliases and template arguments, bare names denote native types.
 For example, `(using Flag bool)` preserves C++ `bool` where an ordinary
 CJC `bool` declaration would emit `int`.
 
+At file scope, `(typedef EndFrame (* (fn void [])))` declares
+`typedef void (*EndFrame)(void);`. A type position uses the single-argument
+form to refer to an existing alias. For example, `(* (typedef EndFrame))`
+points to a slot containing that callback. See the [film capture
+helper](../../film/capture/capture.m.cjc) for C callbacks and Metal protocols.
+
 For a typedef, write `p :- (* (typedef View))` for `View *p` or
 `p :- (* (const (typedef View)))` for `const View *p`. A bare `(* View)`
 selects `struct View *`. The old `:native-types` option is rejected so a

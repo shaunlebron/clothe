@@ -608,12 +608,17 @@ inherit that file’s language mode.
 
 ## Asynchronous Metal readback
 
-[Film readback](../../film/capture/readback.h.cjc) records the same copy
-for one drawable or six cube slices. Use `size_t` for byte offsets and
-loop bounds. The [Objective-C host](../../film/capture/capture.m)
-captures the buffer and output path in the completion block so both
-survive until the GPU finishes. Write the rows and publish completion
-in CJC after checking the command status.
+[Film capture](../../film/capture/capture.m.cjc) records one drawable
+or six cube slices. The native completion block holds the path and buffer
+until the GPU finishes. Check command status, write the rows and publish
+completion with an atomic increment. Keep the output count separate from
+the frame counter.
+
+CJC follows C declarators for a file-level `(typedef Name type)`. The name
+occupies the same position as a variable in a declaration, including inside
+a function pointer. The single-argument type form `(typedef Name)` selects
+an existing alias. The film camera uses `_Bool` at the player boundary
+because a CJC scalar `bool` would emit `int` and write past the active flag.
 
 ## Declaration-only headers
 

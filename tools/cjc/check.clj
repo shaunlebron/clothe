@@ -506,6 +506,25 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
                  (emit "" "(defn f [x :- [[float 3 4] 2], :-> void] (return))")))
       (assert (str/includes? (emit "" "(defn f [x :- (array int 2), :-> void] (return))")
                              "array<int, 2> x")))
+    (let [aliases "(typedef EndFrame (* (fn void [])))
+                   (typedef FrameRow [float 3])"
+          code (emit "" aliases)]
+      (assert (str/includes? code "typedef void (*EndFrame)(void);"))
+      (assert (str/includes? code "typedef float FrameRow[3];"))
+      (assert (try (compiler/emit :c (compiler/read-forms aliases) {:shared? true}) false
+                   (catch clojure.lang.ExceptionInfo _ true)))
+      (spit source (str code "
+static FrameRow row;
+static void finish(void) { row[2] = 1; }
+int main(void) {
+    EndFrame end = finish;
+    EndFrame *slot = &end;
+    (*slot)();
+    return row[2] != 1;
+}"))
+      (doseq [[lang std] [["c" "c99"] ["c++" "c++17"]]]
+        (run {} "clang" "-x" lang (str "-std=" std) "-Wall" "-Werror" (str source) "-o" exe)
+        (run {} exe)))
     (let [callbacks (emit "" "(defstruct Hooks
                                 [start :- (* (fn void [])),
                                  pick :- (* (fn (* int) [int int]))])
@@ -573,6 +592,9 @@ int main(void) {
                  "(defn f [:-> void] (while true (run (objc/block [:-> void] (break)))))"
                  "(defn f [:-> void] (var x 0) (run (objc/block [:-> void] (set! x 1))))"
                  "(defn f [:-> void] (run (objc/block [:-> int] 1.5)))"
+                 "(typedef Bad)"
+                 "(typedef Bad (* (fn void [void])))"
+                 "(typedef Bad int float)"
                  "(defn f [a :- [[int] 3], :-> int] 0)"
                  "(defn f [a :- [[int 0] 3], :-> int] 0)"
                  "(defn f [a :- [[(const int) 2] 3], :-> void] (set-in! a [0 1] 1))"
