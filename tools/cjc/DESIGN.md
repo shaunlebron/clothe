@@ -118,6 +118,18 @@ type in CJC let the two declarations drift. For example, the resolution
 table stores `unsigned short` values and CJC used to describe them as `int`.
 See the [selector examples](README.md#native-selectors).
 
+## Documenting native dependencies
+
+Use [`:refer` on an include](README.md#native-includes) when it helps a reader
+connect a name to its header. Prefer it for project headers. Familiar standard
+library calls rarely need the extra explanation.
+
+The spelling borrows Clojure's convention for listing names. In CJC the list
+is documentation only. It leaves name resolution and generated code unchanged.
+Keep types and signatures in the header so there is only one declaration to
+maintain. CJC neither scans headers nor restricts calls to the listed names.
+If stale lists become a problem, consider a separate lint for unused entries.
+
 ## Compiler audit
 
 Use this test when reviewing a special case. Does it change emitted code,

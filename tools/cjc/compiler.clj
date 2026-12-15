@@ -640,9 +640,15 @@
       (check (= :c target) "Native declaration in shader" form)
       (case op
         include
-        (do (check (and (empty? more) (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
-                   "Expected a local header name" form)
-            [globals (conj lines (str "#include \"" (get include-paths arg arg) "\"\n"))])
+        (let [[option names] more]
+          (check (and (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
+                 "Expected a local header name" form)
+          ;; :refer documents dependencies without introducing bindings.
+          (check (or (empty? more)
+                     (and (= 2 (count more)) (= :refer option)
+                          (vector? names) (every? simple-symbol? names)))
+                 "Expected :refer followed by a vector of unqualified names" form)
+          [globals (conj lines (str "#include \"" (get include-paths arg arg) "\"\n"))])
         defstruct
         (let [[fields] more]
           (check (and (simple-symbol? arg) (= 1 (count more)) (vector? fields) (seq fields))

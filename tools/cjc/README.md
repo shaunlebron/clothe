@@ -271,9 +271,24 @@ order applies. A path is compile-time syntax and creates no collection.
 The two-argument `(set! target value)` still assigns directly.
 Replace older `aget` and `aset` forms with these operations.
 
+### Native includes
+
+```clojure
+(include "stddef.h")
+(include "projection.h" :refer [flex-hud-projection flex-projection-ray])
+```
+
+Use the optional `:refer` vector to show which names a module uses from a
+project header. Write unqualified CJC symbols, including struct tags, functions
+and tables. Usually leave standard library includes bare.
+
+Both forms emit an ordinary C `#include`. CJC checks the shape of the list
+only. Listed names create no bindings, and unlisted names remain available.
+The native compiler checks the declarations.
+
 ### Tables and fixed arrays
 
-- `(include "resolution_table.h")` emits `#include "resolution_table.h"`.
+- `(include "resolution_table.h" :refer [flex-density])` documents the table.
   Write `(get-in flex-density [i j k group])` to read the table. The native
   compiler uses the header to check the access, including whether a write
   is legal. CJC checks known index types. It cannot check bounds or tell

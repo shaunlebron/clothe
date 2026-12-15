@@ -302,6 +302,15 @@ int main(void) {
     (let [emit #(compiler/emit target (compiler/read-forms (str "(defn f [:-> " result "] " % ")")) {})]
       (assert (= (emit explicit) (emit short)) short))))
 
+(defn include-tests []
+  (let [emit #(compiler/emit :c (compiler/read-forms
+                                 (str "(include \"host.h\"" % ")\n"
+                                      "(defn f [:-> int] (unlisted (lookup)))"))
+                             {:include-paths {"host.h" "../host.h"}})
+        bare (emit "")]
+    (assert (str/includes? bare "#include \"../host.h\""))
+    (assert (= bare (emit " :refer [lookup unused]")))))
+
 (defn negative-tests []
   (doseq [[target body] [[:c "(local x (sin 1.0)) x"]
                          [:c "(var x (+ 1.0 2.0)) x"]
@@ -326,6 +335,11 @@ int main(void) {
                "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1))"
                "(defn f [:-> int] (local ^int x 1) x)"
                "(include \"extra.h\" [other 2]) (defn f [:-> int] 0)"
+               "(include \"extra.h\" :only [x]) (defn f [:-> int] 0)"
+               "(include \"extra.h\" :refer x) (defn f [:-> int] 0)"
+               "(include \"extra.h\" :refer [x :- int]) (defn f [:-> int] 0)"
+               "(include \"extra.h\" :refer [host/x]) (defn f [:-> int] 0)"
+               "(include \"extra.h\" :refer [x] :refer [y]) (defn f [:-> int] 0)"
                "(defn write [p :- (* float) :-> void] (set! (deref p) 1f))
                 (defn f [p :- (* (const float)) :-> void] (write p))"
                "(defn f [p :- (* (const float)) :-> void] (set! (deref p) 1f))"
@@ -551,6 +565,7 @@ int main(void) {
         (assert (= (cjc.generate/outputs cjc.generate/all-targets) (cjc.generate/outputs cjc.generate/all-targets)))
         (host-tests (str dir))
         (float-tests)
+        (include-tests)
         (literal-binding-tests)
         (negative-tests)
         (member-tests (str dir))
