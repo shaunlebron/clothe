@@ -61,6 +61,7 @@ signatures still work. Use one style per function. In native modules,
 For an existing typedef passed by value, use `a :- (typedef Rotation)`,
 which emits `Rotation a`. Embedded modules can register the typedef once
 and write `a :- Rotation`.
+Use `(struct flex-range)` for a named struct passed or returned by value.
 Supply the declaration with an `include` or in the enclosing translation unit.
 
 Write `state->last-ms` for `state->last_ms` and `point.x` for a value member.
@@ -147,6 +148,9 @@ Edit [endpoint.h.cjc](../../src/_common/endpoint.h.cjc) for endpoint transitions
 and [zoom.h.cjc](../../src/_common/zoom.h.cjc) for magnification and zoom return.
 [Billboard](../../src/_common/billboard.h.cjc) supplies sprite rotation.
 [Guide](../../src/_common/guide.h.cjc) supplies the slider and fade.
+[Visibility](../../src/_common/visibility.h.cjc) computes interval bounds
+and subdivides screen regions to find visible faces. Its C89 header owns
+the range layout and constructor.
 The public headers supply their own structs, environment handling and include guards.
 Use `bb tools/cjc/generate.clj` to update the marked sections. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.

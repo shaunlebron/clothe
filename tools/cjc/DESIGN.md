@@ -123,7 +123,7 @@ length argument. Keep the caller's and callee's declared lengths consistent.
 Native recursion uses the declared function signature and the host call
 stack. Shared shader code stays acyclic. Bit operations preserve the native
 integer width. Keep signedness explicit at the source of a mask, especially
-before a shift or complement. See the [coverage trials](coverage.h.cjc).
+before a shift or complement. See the [visibility implementation](../../src/_common/visibility.h.cjc).
 
 ## Decision history
 

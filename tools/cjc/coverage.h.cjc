@@ -12,34 +12,6 @@
 (defn particle-pixels [depth :- float width :- int :-> int]
   (bit-shift-right (int (/ 32768 depth)) (- 8 (int (+ (/ width 320f) 0.5f)))))
 
-(defn visibility-box
-  [x0 :- double x1 :- double y0 :- double y1 :- double
-   m :- double k :- double equirect :- int margin :- double depth :- int known :- unsigned
-   :-> unsigned]
-  (var bounds :- (array (struct flex-range) 3))
-  (var mask :- unsigned (unsigned 0))
-  (if (flex-ray-bounds x0 x1 y0 y1 m k equirect bounds)
-    (let [x :- (struct flex-range) (get bounds 0)
-          y :- (struct flex-range) (get bounds 1)
-          z :- (struct flex-range) (get bounds 2)
-          zmin :- double (fmax 0 (fmax z.lo (- z.hi)))]
-      (when (>= (+ z.hi margin) (fmax x.lo y.lo)) (set! mask (bit-or mask 1)))
-      (when (>= (+ (- z.lo) margin) (fmax x.lo y.lo)) (set! mask (bit-or mask 4)))
-      (when (>= (+ x.hi margin) (fmax y.lo zmin)) (set! mask (bit-or mask 10)))
-      (when (>= (+ y.hi margin) (fmax x.lo zmin)) (set! mask (bit-or mask 48))))
-    (set! mask (unsigned 63)))
-  (when (not (bit-and mask (bit-not known))) (return known))
-  (when (or (= depth 0) (= mask (unsigned 1)) (= mask (unsigned 4))
-            (= mask (unsigned 10)) (= mask (unsigned 48)))
-    (return (bit-or known mask)))
-  (when (>= (- x1 x0) (- y1 y0))
-    (let [mid :- double (* (+ x0 x1) 0.5)
-          left :- unsigned (visibility-box x0 mid y0 y1 m k equirect margin (- depth 1) known)]
-      (return (visibility-box mid x1 y0 y1 m k equirect margin (- depth 1) left))))
-  (let [mid :- double (* (+ y0 y1) 0.5)
-        bottom :- unsigned (visibility-box x0 x1 y0 mid m k equirect margin (- depth 1) known)]
-    (visibility-box x0 x1 mid y1 m k equirect margin (- depth 1) bottom)))
-
 (defn edge-covers
   [axis :- int fixed :- double lo :- double hi :- double slope :- double
    m :- double tilt :- double depth :- int :-> bool]

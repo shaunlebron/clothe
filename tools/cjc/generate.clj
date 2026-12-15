@@ -22,8 +22,11 @@
    :exports '#{GravityHeld AimJump CompareTurn TurnDelta}})
 
 (defn replace-block [source text code]
-  (let [begin (str "// BEGIN GENERATED from " source)
-        end (str "// END GENERATED from " source)
+  (let [marker (if (str/includes? text (str "/* BEGIN GENERATED from " source " */"))
+                 #(str "/* " % " GENERATED from " source " */")
+                 #(str "// " % " GENERATED from " source))
+        begin (marker "BEGIN")
+        end (marker "END")
         i (str/index-of text begin)
         j (str/index-of text end)]
     (when-not (and i j (< i j) (= i (str/last-index-of text begin)) (= j (str/last-index-of text end)))
@@ -53,7 +56,9 @@
               [name original (replace-block input original code) input]))
           (concat (for [{:keys [filename code]} shared]
                     [(str "src/_common/" filename) projection code])
-                  [["film/web/vertex.glsl" projection film]
+                  [["src/_common/visibility.h" "src/_common/visibility.h.cjc"
+                    (header-code "src/_common/visibility.h" {:gnu89? true})]
+                   ["film/web/vertex.glsl" projection film]
                    ["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
                     (header-code "src/manifold/Aim.h" aim-options)]]
                   (for [header camera-headers]

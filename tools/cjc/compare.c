@@ -309,6 +309,28 @@ static int boards(void) {
 }
 
 #include "coverage.h"
+#include "reference_visibility.h"
+
+static int face_masks(void) {
+    const double fovs[] = {-1,0,1,60,90,125,179.99,180,200,270,359.99,360,361};
+    const double zooms[] = {-2,-1,-0.5,0,0.5,1,2};
+    int count = 0;
+    for (size_t i=0; i<sizeof fovs/sizeof *fovs; ++i)
+        for (size_t j=0; j<sizeof zooms/sizeof *zooms; ++j)
+            for (int k=-4; k<=4; ++k)
+                for (int a=0; a<=5; ++a) {
+                    double f=fovs[i], z=zooms[j], p=k*0.39269908169872414, aspect=a*0.9;
+                    int size = 64 << a;
+                    if (flex_visible_faces(f,p,aspect,z,size,0) != reference_visible_faces(f,p,aspect,z,size,0))
+                        return 1;
+                    for (int net=0; net<=1; ++net)
+                        if (flex_visible_faces_padded(f,p,aspect,z,size,net,0.005) !=
+                            reference_visible_faces_padded(f,p,aspect,z,size,net,0.005)) return 1;
+                    count += 3;
+                }
+    printf("%d face masks identical\n",count);
+    return 0;
+}
 
 static int coverage(void) {
     if (remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
@@ -324,8 +346,8 @@ static int coverage(void) {
             double m = 0.5 + (mask%7)*0.25;
             int depth = j==16 ? 14 : j%9;
             unsigned known = mask | (j%2 ? 0x80000000u : 0);
-            unsigned expected = flex_visibility_box(0,x,0,y,m,k,j==16,0.01,depth,known);
-            if (visibility_box(0,x,0,y,m,k,j==16,0.01,depth,known) != expected) return 1;
+            unsigned expected = reference_visibility_box(0,x,0,y,m,k,j==16,0.01,depth,known);
+            if (flex_visibility_box(0,x,0,y,m,k,j==16,0.01,depth,known) != expected) return 1;
             for (int axis=0; axis<2; ++axis)
                 if (edge_covers(axis,x,0,y,0.8,m,k,8) != flex_edge_covers(axis,x,0,y,0.8,m,k,8))
                     return 1;
@@ -349,5 +371,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || guides() || boards() || coverage() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
+    return worst > 1e-15 || guides() || boards() || coverage() || face_masks() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
 }

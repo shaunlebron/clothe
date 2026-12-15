@@ -343,7 +343,8 @@
                                           [scope (conj ds decl)]))
                                       [env []] (bindings items form))
                 block (into decls (analyze-block ctx inner body returning))]
-            (if more
+            ;; A trailing let may still need its own declaration block in C89.
+            (if (or more (and (:gnu89? ctx) (seq nodes) (seq decls)))
               (recur ctx env more (conj nodes {:op :scope :body block :source form}))
               (into nodes block))))
         returning
@@ -372,13 +373,14 @@
                 %) params)]
     (let [[arrow result] (take-last 2 params)
           args (drop-last 2 params)]
-      (check (and (= :-> arrow) (simple-symbol? result) (not (tag f))
+      (check (and (= :-> arrow) (or (simple-symbol? result) (struct-type result)) (not (tag f))
                   (zero? (mod (count args) 3))) "Expected [name :- type ... :-> result]" f)
-      [(vary-meta f assoc :tag result)
+      [(vary-meta f assoc :tag (or (struct-type result) result))
        (mapv (fn [[x sep t]]
                (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
                (cond
                  (simple-symbol? t) (vary-meta x assoc :tag t)
+                 (struct-type t) (vary-meta x assoc :tag (struct-type t))
                  (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (simple-symbol? (second t)))
                  (vary-meta x assoc :tag {:typedef (second t)})
                  (and (seq? t) (= '* (first t)) (= 2 (count t)) (simple-symbol? (second t)))
@@ -399,13 +401,14 @@
                  (:native? ctx) (conj 'unsigned)
                  (:native? ctx) (into (:native-types ctx)))
         ids (map identifier params)]
-    (check (or (valid? (tag f)) (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
+    (check (or (valid? (tag f)) (and (:native? ctx) (:struct (tag f)))
+               (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
     (doseq [p params]
       (check (or (valid? (tag p))
                  (and (= target :c) (or (simple-symbol? (:record (tag p)))
                                         (simple-symbol? (:typedef (tag p)))
                                         ((:native-types ctx) (:pointer (tag p)))))
-                 (and (:native? ctx) (:element (tag p))))
+                 (and (:native? ctx) (or (:element (tag p)) (:struct (tag p)))))
              "Invalid parameter type or missing array length" p)
       (check-fresh (:globals ctx) p))
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)

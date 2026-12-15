@@ -334,6 +334,7 @@ static int current(void) { return count; }")
                  (catch clojure.lang.ExceptionInfo _ true)) body))
   (doseq [[target input options] [[:c "(defn ^int f [] (recur 1))" {}]
                                   [:glsl "(defn f [p :- (typedef Rotation) :-> double] p.x)" {}]
+                                  [:glsl "(defn f [x :- (struct point) :-> (struct point)] x)" {}]
                                   [:glsl "(defn ^double f [] (f))" {}]
                                   [:c "(defn ^double f [] (f))" {:shared? true}]
                                   [:glsl "(defn ^double f [] (var x 1.0) x)" {}]
