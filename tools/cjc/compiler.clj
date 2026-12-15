@@ -740,8 +740,12 @@
         tokens #";[^\r\n]*|\"(?:\\.|[^\"\\])*\"|(?<![^\s,(\[])([+-]?[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?)[fF](?=$|[\s,;)\]])"
         input (str/replace source tokens (fn [[token n]] (if n (str n "M") token)))]
     (reader/parse-string-all input
-      {:postprocess
+      {:meta true
+       :postprocess
        (fn [{:keys [obj loc]}]
+         (when-let [m (not-empty (dissoc (meta obj) :row :col :end-row :end-col))]
+           (check (and (simple-symbol? obj) (= m {:export true}))
+                  "Only ^:export on a function name is supported" obj))
          (cond
            (decimal? obj)
            (let [{:keys [row col end-col]} loc
@@ -774,18 +778,18 @@
         opts (when (seq? decl) (nth decl 2 nil))
         outputs (:outputs opts)]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
-                (#{3 4} (count decl)) (map? opts) (every? #{:outputs :fn-prefix :exports} (keys opts)))
+                (#{3 4} (count decl)) (map? opts) (every? #{:outputs :fn-prefix} (keys opts)))
            "Expected (ns name {:outputs [...]} ...) with an optional :globals clause" decl)
     (check (and (vector? outputs) (seq outputs) (every? formats outputs)
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
     (when (= 4 (count decl)) (check-globals (last decl)))
-    (when (contains? opts :exports)
-      (let [names (:exports opts)
-            functions (into #{} (keep #(when (and (seq? %) (= 'defn (first %))) (second %))) forms)]
-        (check (and (= [:c-header] outputs) (name-vector? names) (= (count names) (count (set names))))
-               "Expected :exports to list distinct functions in a native header" decl)
-        (doseq [x names] (check (functions x) "Unknown exported function" x))))
+    (doseq [form (cons decl forms)
+            :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
+            x (tree-seq coll? seq form)
+            :when (:export (meta x))]
+      (check (and (= [:c-header] outputs) (identical? x name))
+             "Use ^:export on a function name in a native header" x))
     (when (contains? opts :fn-prefix)
       (check (and (every? #{:c :cpp :objc :objcpp} outputs) (simple-symbol? (:fn-prefix opts)))
              "Expected one function prefix identifier on native source outputs" decl))
@@ -875,8 +879,7 @@
            (conj lines (str "enum { " (str/join ", " (map second entries)) " };\n"))])))
     [{} []] forms))
 
-(defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?
-                                    exports] :as options}]
+(defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
@@ -907,13 +910,13 @@
           (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
                  (cond-> output
                    (or (nil? only) (only name))
-                   (conj (emit-function target (when-not (and native? (contains? exports name)) linkage)
+                   (conj (emit-function target (when-not (and native? (:export (meta name))) linkage)
                                         (when (= target :c) debug-file) fn-node)))))
         (str/join "\n" output)))))
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."
-  [{:keys [outputs forms fn-prefix exports] :as module} filename options]
+  [{:keys [outputs forms fn-prefix] :as module} filename options]
   (let [stem (if (:standalone options)
                (module-stem module filename)
                (fs/strip-ext (fs/file-name filename)))]
@@ -925,7 +928,7 @@
                             (if (and (:standalone options) (not (:c89? options))) "static inline " "static "))]
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
-                                (assoc options :linkage linkage :exports (set exports)
+                                (assoc options :linkage linkage
                                        :shared? (boolean (some #{:glsl} outputs))))
                           (catch clojure.lang.ExceptionInfo e
                             (throw (ex-info (str kind " " (ex-message e))

@@ -212,7 +212,7 @@ lists to resolve names, restrict access or generate code.
 
 A native header can give selected functions external linkage. Include it in
 one translation unit when using this option. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
-declares `:exports [FlexParticle]` in its namespace. Both direct compilation
+marks the function name with `(defn ^:export FlexParticle ...)`. Both direct compilation
 and `bb tools/cjc/generate.clj --q1` honor that declaration. In the emitted
 header, `(VectorSubtract p->org r-origin delta)` becomes
 `VectorSubtract(p->org, r_origin, delta);`. The C preprocessor expands it.
@@ -500,8 +500,7 @@ buffer swaps and palette timing in CJC and calls the browser through
 Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
 whole gravity turn in CJC. Its [template](../../src/manifold/Aim.h.in) keeps
 the foreign declarations, storage and build-specific address helpers in C.
-The namespace’s `:exports` select the functions with
-external linkage. Use the generator to assemble them with the template.
+Functions marked `^:export` have external linkage. Use the generator to assemble them with the template.
 
 `bb tools/cjc/manifold.clj` compares sixteen optimized Win64 camera builds
 with the [aim](manifold/reference.h) and [face](manifold/reference_face.h) references using the installed Clang.

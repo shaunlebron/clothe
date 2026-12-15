@@ -84,7 +84,8 @@ what the pointer can access.
 | `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
 | `(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
-| `:globals`, `:reads`, `:writes`, `:outputs`, `:exports`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
+| `(defn ^:export f ...)` | [ClojureScript’s export metadata](https://clojurescript.org/reference/advanced-compilation#access-from-javascript) | Put visibility beside the definition. CJC gives the function external linkage in a native header. |
+| `:globals`, `:reads`, `:writes`, `:outputs`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
 
 The [language audit][audit] also records compiler influences. Fennel
 guided readable source emission, Hy informed evaluation order, and jank
@@ -398,10 +399,11 @@ two [capture diagnostics](../../src/_common/capture_debug.h.cjc) functions
 need to survive dead code removal for JavaScript callers.
 The CJC compiler needs no Emscripten-specific logic.
 
-Keep linkage in the module so direct compilation and repository builds
-agree. In a native header, `:exports [FlexParticle]` gives that definition
-external linkage. Other helpers stay private. Unlike `:globals`, this option
-affects the emitted code.
+In a native header, `(defn ^:export FlexParticle ...)` gives the function
+external linkage. Helpers stay private by default. Marking the name keeps
+visibility clear when moving or renaming a definition. Include the header
+in one translation unit. The annotation leaves name mangling, calling
+conventions and linker retention to the host toolchain.
 
 Write the qualifier on the element, as in `(array (const float) 3)`.
 Passing a writable array to a reader preserves its storage and identity.

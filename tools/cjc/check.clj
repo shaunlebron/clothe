@@ -321,11 +321,11 @@ using Rows = std::array<Row,2>;
 (defn host-tests [dir]
   (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:c-header] " %1 "})\n" %2))
                   (compiler/compile-module "host.h.cjc" {:standalone true}) first :code)
-        code (emit ":exports [store]"
+        code (emit ""
                    "(defn make-pair [x :- int, :-> Pair] (init Pair x 2))
                     (defn read-x [p :- (* (const (typedef Pair))), :-> int] p->x)
                     (defn read-y [p :- (* Pair), :-> int] p->y)
-                    (defn store [p :- (* (typedef Pair)), :-> void]
+                    (defn ^:export store [p :- (* (typedef Pair)), :-> void]
                       (when (not p) (return))
                       (set! (deref p) (make-pair 3))
                       (set! saved (deref p)))
@@ -345,6 +345,13 @@ using Rows = std::array<Row,2>;
     (assert (str/includes? code "static inline Pair make_pair"))
     (doseq [bad [":exports [missing]" ":exports [f f]" ":exports f"]]
       (assert (try (emit bad "(defn f [:-> int] 1)") false
+                   (catch clojure.lang.ExceptionInfo _ true)) bad))
+    (doseq [bad ["(ns f.h {:outputs [:c-header]}) (defn f [^:export x :- int, :-> int] x)"
+                 "(ns f.h {:outputs [:c-header]}) (defn ^:private f [:-> int] 1)"
+                 "(ns f.h {:outputs [:c-header]}) (extern ^:export f [:-> int])"
+                 "(ns f.c {:outputs [:c]}) (defn ^:export f [:-> int] 1)"
+                 "(ns f {:outputs [:c-header :glsl]}) (defn ^:export f [:-> double] 1.0)"]]
+      (assert (try (compiler/read-module bad) false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     ;; Shared storage can have a single owner even when the owner exports no functions.
     (let [forms "(var shared-count :- int) (defn count-up [:-> void] (set! shared-count (+ shared-count 1)))"
