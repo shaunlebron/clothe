@@ -271,11 +271,17 @@ Write `p :- (* (const float))` for `const float *p`, or
 Use `(double aspect)` when widening a float for double arithmetic.
 In a native C++ type position, use `(std/vector float)` for
 `std::vector<float>` or `(Box int)` for `Box<int>`. Type constructors
-`*`, `&`, `const`, `array`, `struct` and `typedef` have their own grammar.
+`*`, `&`, `const`, `array`, `fn`, `struct` and `typedef` have their own grammar.
 For example, `(array (std/array float 6) 2)` declares a C array of two
 `std::array<float, 6>` values. In an expression, `(Box x)` calls `Box(x)`.
 Use `(cpp/new FBO width height)` to allocate with `new FBO(width, height)`.
 The caller is responsible for transferring or releasing ownership.
+
+For a native field or parameter, `pick :- (* (fn (* int) [int int]))`
+emits `int *(*pick)(int, int)`. The inner pointer belongs to the result.
+Use `[]` for no parameters, as in `start :- (* (fn void []))`. CJC emits
+`(void)` so C also checks the argument count. Keep variadic callbacks and
+custom calling conventions in native declarations.
 
 Use `(using Points (std/vector float))` to emit
 `using Points = std::vector<float>;` before the functions that use it.

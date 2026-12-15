@@ -467,6 +467,25 @@ struct Row {
       (run {} exe)
       (assert (try (compiler/emit :c (compiler/read-forms pointer) {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
+    (let [callbacks (emit "" "(defstruct Hooks
+                                [start :- (* (fn void [])),
+                                 pick :- (* (fn (* int) [int int]))])
+                              (defn dispatch [hooks :- (* Hooks), apply :- (* (fn int [int])), :-> int]
+                                (hooks->start)
+                                (apply (deref (hooks->pick 2 3))))")]
+      (assert (str/includes? callbacks "void (*start)(void)"))
+      (spit source (str callbacks "
+static int x;
+static void begin(void) { x = 1; }
+static int *pick(int a, int b) { x += a * b; return &x; }
+static int twice(int i) { return 2 * i; }
+int main(void) {
+    struct Hooks hooks = {begin, pick};
+    return dispatch(&hooks, twice) != 14;
+}"))
+      (doseq [[lang std] [["c" "c99"] ["c++" "c++17"]]]
+        (run {} "clang" "-x" lang (str "-std=" std) "-Wall" "-Werror" (str source) "-o" exe)
+        (run {} exe)))
     (let [nested (emit "" "(defn rows [p :- (* (* (* (const char)))), :-> (* (* (const char)))]
                               *p)
                             (defn initial [names :- (array (* (* (const char))) 2), :-> int]
@@ -510,6 +529,10 @@ int main(void) {
                  "(defn f [:-> void] #(when MODE))"
                  "(defn f [:-> void] #(if MODE (return)))"
                  "(defn f [:-> void] #(if MODE (return) (return 1)))"
+                 "(defn f [cb :- (* (fn int [void])), :-> int] 0)"
+                 "(defn f [cb :- (* (fn int int)), :-> int] 0)"
+                 "(defn f [cb :- (* (fn int [] extra)), :-> int] 0)"
+                 "(defn f [cb :- (fn int []), :-> int] 0)"
                  "(defn f [:-> (* (array int 3))] 0)"
                  "(defn f [:-> Pair] (init Other 0))"
                  "(defn f [:-> Pair] (init Pair))"]]

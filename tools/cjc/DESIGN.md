@@ -70,8 +70,12 @@ For example, jank’s `(:* (:* char))` becomes `(* (* char))` in CJC.
 Shaun suggested combining adjacent stars as in C. CJC accepts `(** char)`
 for the same type. We tried keyword constructors and preferred the lighter
 symbol spelling in signatures with several nested types.
-CJC implements a subset of [jank’s DSL][jank-types]. Function types,
-rvalue references and member pointers still need native declarations.
+CJC implements a subset of [jank’s DSL][jank-types]. For function pointers,
+`(* (fn int [int]))` follows jank’s pointer around a function type.
+Unity’s [Metal interface](../../src/_common/unity/metal/render.h.cjc) keeps
+the slots in ABI order, including callbacks we never call. The return type
+and unnamed parameter types describe each slot without a separate typedef.
+Rvalue references and member pointers still need native declarations.
 The CJC emitter leaves name lookup and overload resolution to the host compiler.
 
 | CJC spelling | Where it came from | How we use it |

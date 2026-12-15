@@ -59,7 +59,7 @@
 ;; Reserve built-in constructors before interpreting a list as a template.
 (defn template-type [t]
   (when (and (seq? t) (symbol? (first t))
-             (not (or (pointer-op? (first t)) (#{'array 'const 'struct 'typedef '&} (first t)))))
+             (not (or (pointer-op? (first t)) (#{'array 'const 'struct 'typedef 'fn '&} (first t)))))
     {:template (first t) :arguments (rest t)}))
 
 (declare pointer-type)
@@ -600,11 +600,25 @@
                  scope more (conj nodes (assoc decl :static? static?))))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
+;; A callback signature has unnamed parameter types. The pointer stars
+;; surround the declared name, separate from any stars in the return type.
+(defn callback-type [t]
+  (when (and (pointer-form? t) (seq? (second t)) (= 'fn (first (second t))))
+    (let [[op spec] t
+          [_ result params] spec
+          native-type (fn [x]
+                        (let [type (binding-type x)]
+                          (check (and type (not (:element (:pointer type)))) "Invalid callback type" x)
+                          type))]
+      (check (and (= 3 (count spec)) (vector? params) (not-any? #{'void} params))
+             "Expected (fn result [parameter-types]) with [] for no arguments" spec)
+      {:callback (name op) :result (native-type result) :params (mapv native-type params)})))
+
 (defn typed-names [form args & [static?]]
   (check (zero? (mod (count args) 3)) "Expected name :- type" form)
   (mapv (fn [[x sep t]]
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
-          (let [type (or (binding-type t) (typedef-name t)
+          (let [type (or (callback-type t) (binding-type t) (typedef-name t)
                          (when (symbol? form) (reference-type t))
                          (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
                            {:qualified (second t) :readonly true})
@@ -640,7 +654,7 @@
                  (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
       (doseq [p params]
         (check (or (valid? (tag p))
-                   (and (:native? ctx) (or (:qualified (tag p)) (:reference (tag p)) (:element (tag p)))))
+                   (and (:native? ctx) (or (:callback (tag p)) (:qualified (tag p)) (:reference (tag p)) (:element (tag p)))))
                "Invalid parameter type or missing array length" p)
         (check-fresh (:globals ctx) p))
       (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
@@ -783,6 +797,11 @@
 (defn declaration [target x]
   (let [t (tag x)]
     (cond
+      (:callback t)
+      (let [{:keys [result params callback]} t]
+        (str (type-name target result) (when-not (or (:pointer result) (:record result)) " ")
+             "(" callback (identifier x) ")("
+             (if (empty? params) "void" (str/join ", " (map #(type-name target %) params))) ")"))
       (:element t) (array-declaration (identifier x) t)
       (:element (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
       :else (str (type-name target t) (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
