@@ -61,12 +61,13 @@ arrived at a choice locally, say so. A resemblance alone is weak evidence
 of borrowing. Keep usage details in the [language guide](README.md) and
 layout conventions in [Formatting](../../FORMATTING.md).
 
-Take `[p :- (* (const float)), :-> float]`. Sqwift supplies the shape
+Take `[p :- (:* (:const float)), :-> float]`. Sqwift supplies the shape
 of the signature, jank inspired the nested type expression, and C defines
 what the pointer can access.
 
 We borrowed jank’s rule that a type constructor wraps another type.
-For example, jank’s `(:* (:* char))` becomes `(* (* char))` in CJC.
+Both languages spell a double pointer `(:* (:* char))`. CJC also accepts
+Shaun’s shorthand `(:** char)`, echoing adjacent stars in a C declarator.
 Each pointer layer uses the same rule, including inside an array.
 CJC implements a subset of [jank’s DSL][jank-types]. Function types,
 rvalue references and member pointers still need native declarations.
@@ -76,16 +77,16 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | --- | --- | --- |
 | `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
 | `[x :- float, :-> float]` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Reserve keywords for grammar. Put the result at the end of the parameter vector. Use the same annotation for fields and locals. |
-| `(* T)`, `(const T)`, `(array int 4)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
+| `(:* T)`, `(:const T)`, `(:array int 4)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses keywords for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
 | `#(when ...)`, `#(if ...)` | CJC uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
-| `(doseq [wall :- (* (typedef HWWall)), walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
+| `(doseq [wall :- (:* (:typedef HWWall)), walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
-| `(get polygon i)` on `(& (const Polygon))` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
-| `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
+| `(get polygon i)` on `(:& (:const Polygon))` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
+| `state :- (:& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
 | `#[NSString :stringWithFormat @"%@" & value]` | Objective-C variadic messages and Clojure’s `&` rest marker | Keep the selector labels distinct from the trailing arguments. |
 | `(objc/bridge Type value)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. CJC adds no memory manager. |
 | `#(define FLAG)` | C preprocessor presence flags | Define an empty replacement list before the header that reads the flag. |
@@ -94,9 +95,9 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. The explicit type forms stay separate. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
-| `(array (* (typedef Gfx)) 7)` | CJC composes the jank-inspired array and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* (array float 4))` for the opposite nesting. |
-| `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
-| `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
+| `(:array (:* (:typedef Gfx)) 7)` | CJC composes the jank-inspired array and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(:* (:array float 4))` for the opposite nesting. |
+| `(:array (:typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
+| `(defstruct (:typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `:typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
 | `#(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `(defn ^:export f ...)` | [ClojureScript’s export metadata](https://clojurescript.org/reference/advanced-compilation#access-from-javascript) | Put visibility beside the definition. CJC gives the function external linkage in a native header. |
 | `:globals`, `:reads`, `:writes`, `:outputs`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
@@ -258,11 +259,11 @@ protect a CJC guarantee, or repeat something the host already checks?
   calls. Clang checks arity against `math.h`. Shared projection keeps the
   signature because GLSL needs the two-argument `atan`.
 - **One syntax for each declaration.** Use `:-` and `:->` for signatures,
-  `(array int n)` for typed arrays and `v.x` or `v.y` for vector components.
+  `(:array int n)` for typed arrays and `v.x` or `v.y` for vector components.
   The reader keeps source locations for diagnostics. Type annotations in
   metadata and the old selector calls are no longer part of the language.
 - **Host types.** Native value declarations name the type directly. Write
-  `(* (typedef View))` for `View *` and `(* camera)` for `struct camera *`.
+  `(:* (:typedef View))` for `View *` and `(:* camera)` for `struct camera *`.
   Generating either spelling requires no knowledge of host headers. Keep
   shared vector signatures where they choose a C helper or GLSL operation.
 - **Host variables.** Resolve CJC bindings first. In native-only modules,
@@ -363,7 +364,7 @@ allocation’s pointer and starting vertex index.
 
 [Doom sprite masks](../../src/doom/flex/sprite_mask.h.cjc) visit the
 engine’s existing draw lists. Keep the element type explicit and use
-`(& (const Row))` to borrow an element without copying it. The host
+`(:& (:const Row))` to borrow an element without copying it. The host
 evaluates each range once on entry to its loop, including when an inner
 range depends on an outer binding. CJC adds no sequence abstraction.
 
@@ -374,21 +375,21 @@ same generated [camera update](../../src/_common/unreal/Prepare.h.cjc).
 One concrete type per translation unit makes a template unnecessary.
 [ABZÛ](../../src/abzu/Options.h.cjc) and [VHOLUME](../../src/vholume/Options.h.cjc)
 each define `calibrate` and `complete-view` as free functions taking an
-explicit `(& Options)`. The native hosts assert the Metal packet sizes.
+explicit `(:& Options)`. The native hosts assert the Metal packet sizes.
 Preparation takes a pointer because it can replace the entire packet with
 `(set! *options previous)`. A native alias preserves the ARC ownership
 of the optional texture slot.
 
 [Doom’s scene](../../src/doom/flex/scene.h.cjc) passes `FRenderState &state`
-through several methods. Write `state :- (& FRenderState)` on the parameter
-and call `(state.SetViewport ...)`. The standalone `&` is a C++ reference
+through several methods. Write `state :- (:& FRenderState)` on the parameter
+and call `(state.SetViewport ...)`. The keyword `:&` is a C++ reference
 constructor in the jank-inspired type grammar. An attached `&state` in
 an expression takes an address. The name `addr` keeps this operation
-distinct from a reference binding. Likewise `(* float)` declares a pointer,
+distinct from a reference binding. Likewise `(:* float)` declares a pointer,
 `*p` dereferences one and `(* x y)` multiplies. None requires type inference.
 
 [Manifold Garden](../../src/manifold/Composite.h.cjc) uses
-`(local batch :- (& Captures) (get captures serial))`. A value copy would
+`(local batch :- (:& Captures) (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The host owns
 the predicate lambda and Objective-C block that installs the hook once.
@@ -407,14 +408,15 @@ author chooses a translation unit compiled as C++ or Objective-C++.
 ## C++ template types
 
 Follow [jank's C++ DSL][jank-types] for template application. The enclosing
-form tells us when to read a type. Keep the CJC constructors `*`, `&`,
-`const`, `array`, `struct` and `typedef` reserved there. A different list
-head names a template, including unqualified names such as `TArray`.
+form tells us when to read a type. Use keywords for the CJC constructors `:*`, `:&`,
+`:const`, `:array`, `:struct` and `:typedef`. A symbol in the same position
+names a template. `(array int 3)` emits `array<int, 3>`, while `(:array int 3)`
+declares a C array.
 The slash follows CJC's existing namespace convention. Leave name lookup,
 specialization and overload resolution to the C++ compiler.
 
 [Marathon](../../src/marathon/flex/passes.h.cjc) owns seven framebuffers
-with `(array (std/unique_ptr FBO) 7)`. Borrow each slot by reference.
+with `(:array (std/unique_ptr FBO) 7)`. Borrow each slot by reference.
 The engine's destructor releases the framebuffer and depth buffer only,
 so delete the old GL texture explicitly before resetting the owner.
 `(cpp/new FBO width height)` follows jank's allocation spelling and emits
@@ -423,7 +425,7 @@ the call site.
 
 The `using` form follows the C++ alias declaration. Use it when the same
 type appears repeatedly or when an API type deserves a name. For example,
-`(using SpriteFlats (TArray (* (typedef HWFlat))))` gives the engine's
+`(using SpriteFlats (TArray (:* (:typedef HWFlat))))` gives the engine's
 array a short name for both mutable and read-only references. Emit the
 alias in place. The native compiler resolves its uses like any host type.
 Names inside a C++ alias or template argument retain their C++ meaning,
@@ -496,7 +498,7 @@ bytes to OpenGL. Keep the owning object in scope through the upload.
 Keep a fixed set of suffixes in a local array of NSString pointers.
 `objc/bridge` borrows the bytes for Core Graphics while ARC owns the data.
 The autorelease pool encloses the work of the command-line tool. Its
-`argv :- (* (* char))` argument uses two explicit pointer layers.
+`argv :- (:** char)` argument uses two explicit pointer layers.
 
 [Unreal shader setup](../../src/_common/unreal/Shader.h.cjc) uses NSString
 literals directly for function names and log formats. In Objective-C++ the
@@ -543,7 +545,7 @@ still occupies one source line.
 ## Native input callbacks
 
 [Walk](../../src/witness/walk.h.cjc) retains a pointer to the game's
-previous direction. In `(static last-direction :- (* (const float)))`,
+previous direction. In `(static last-direction :- (:* (:const float)))`,
 `const` qualifies the floats. Rebinding the pointer is legal. Writing
 through it is an error. Keep the exact calling convention in a prefix
 macro when assembly calls a generated function by name.
@@ -583,7 +585,7 @@ in CJC after checking the command status.
 
 [Mario’s public interface](../../src/sm64/src/game/flexfov.h.cjc) uses
 `extern` for both objects and functions. Preserve each engine typedef.
-For example, `(* (typedef Vec4f))` points to the whole four-element array.
+For example, `(:* (:typedef Vec4f))` points to the whole four-element array.
 Replacing that with a pointer to one float would change indexing.
 
 [Manifold Garden’s channel](../../src/manifold/Channel.h.cjc) carries
@@ -674,7 +676,7 @@ point while keeping its other functions private.
 
 Native functions and extern declarations use the same pointer constructors
 for results as for parameters. For example, the [Manifold Garden HUD](../../src/manifold/Hud.h.cjc)
-uses `:-> (* (const char))` for a borrowed class name. Leave callback
+uses `:-> (:* (:const char))` for a borrowed class name. Leave callback
 typedefs in the host and call the typed bindings by name.
 
 Keep texture creation, capture and release together. In Manifold Garden’s
@@ -682,14 +684,14 @@ Keep texture creation, capture and release together. In Manifold Garden’s
 across frames in a function-local static array. The Unity texture that
 receives them belongs to one frame and is destroyed after the final view.
 
-Write the qualifier on the element, as in `(array (const float) 3)`.
+Write the qualifier on the element, as in `(:array (:const float) 3)`.
 Passing a writable array to a reader preserves its storage and identity.
 A parameter borrows storage. A local array reserves space for its block
 without initializing it. Neither form allocates a collection or adds a
 length argument. Keep the caller's and callee's declared lengths consistent.
 
 Use the same array form for additional dimensions. A pointer to a row
-wraps the row type in `(* ...)`. Quake II can choose between four and six
+wraps the row type in `(:* ...)`. Quake II can choose between four and six
 rows because each row has two floats. The caller keeps the count.
 Use a named immutable integer of the index type for a variable `dotimes` bound so the loop
 test stays simple and cannot repeat a call expression.

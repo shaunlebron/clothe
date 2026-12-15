@@ -38,7 +38,7 @@
                    "(ns flex.camera.c {:outputs [:c] :fn-prefix \"bad\"})"
                    "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (static x :- float)"
                    "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (defn g [x :- int, :-> int] x)"
-                   "(ns flex.camera.c {:outputs [:c]}) (static a :- (array int 2)) (defn g [:-> void] (set! a a))"
+                   "(ns flex.camera.c {:outputs [:c]}) (static a :- (:array int 2)) (defn g [:-> void] (set! a a))"
                    "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (defn g [:-> void] (set! x 2.0))"
                    "(ns flex.camera.cpp {:outputs [:c]})"
                    "(ns flex.camera.cpp {:outputs [:cpp]})"
@@ -156,7 +156,7 @@
         compile-body
         (fn [body]
           (spit source (str "(ns fields.h {:outputs [:c-header]})\n"
-                            "(defn update-sample [p :- (* sample), :-> int]\n" body ")"))
+                            "(defn update-sample [p :- (:* sample), :-> int]\n" body ")"))
           (let [module (compiler/read-module (slurp source))
                 options {:standalone true :debug-file source}
                 code (:code (first (compiler/compile-module module source options)))]
@@ -238,7 +238,7 @@ static int argument(void) { ++arguments; return 16; }")
   (increment (int distance))
   (set! results 0 (get-in sample-table [0 1]))
   (+ (current) (get results 0)))
-(defn callbacks [options :- (struct options), cam :- (* callbacks), :-> int]
+(defn callbacks [options :- (:struct options), cam :- (:* callbacks), :-> int]
   (options.complete 1)
   (cam->update 2)
   (call handlers (next-index) 4)
@@ -262,36 +262,36 @@ int main(void) {
       (run {} exe))
     (let [forms (compiler/read-forms
                   "(using Rows (std/array Row 2))
-                   (using Samples (std/vector (* (const (typedef Sample)))))
+                   (using Samples (std/vector (:* (:const (:typedef Sample)))))
                    (using Item Samples/value_type)
-                   (static slots :- (array (std/unique_ptr Sample) 2))
-                   (static pairs :- (array (std/array (Box int) 2) 3))
+                   (static slots :- (:array (std/unique_ptr Sample) 2))
+                   (static pairs :- (:array (std/array (Box int) 2) 3))
                    (defn store [i :- int, :-> int]
-                     (local slot :- (& (std/unique_ptr Sample)) (get slots i))
+                     (local slot :- (:& (std/unique_ptr Sample)) (get slots i))
                      (slot.reset (cpp/new Sample))
-                     (var items :- (typedef Samples))
+                     (var items :- (:typedef Samples))
                      (items.insert (items.end) (init (std/initializer_list Item) (slot.get)))
                      (set-in! pairs [0 i ._data] (get-in items [0 ->count]))
                      (get-in pairs [0 i ._data]))
                    (defn limit [value :- int, :-> int] (std/clamp value 2 64))
-                   (defn apply-limit [state :- (& Status), :-> void]
-                     (var value :- (typedef Sample))
+                   (defn apply-limit [state :- (:& Status), :-> void]
+                     (var value :- (:typedef Sample))
                      (sample-api/set-value (limit value.count))
                      (set! state.result (sample-api/result)))
-                   (defn write-first [rows :- (& Rows), :-> void]
-                     (local row :- (& Row) (get rows 0))
+                   (defn write-first [rows :- (:& Rows), :-> void]
+                     (local row :- (:& Row) (get rows 0))
                      (set! row.count 7))
-                   (defn read-first [rows :- (& (const Rows)), :-> int]
+                   (defn read-first [rows :- (:& (:const Rows)), :-> int]
                      (get-in rows [0 .count]))
-                   (defn add-values [rows :- (& (const Rows)), :-> int]
+                   (defn add-values [rows :- (:& (:const Rows)), :-> int]
                      (var sum 0)
-                     (doseq [row :- (& (const Row)), rows
+                     (doseq [row :- (:& (:const Row)), rows
                              value :- int, (row.items)]
                        (when (= value 0) (continue))
                        (set! sum (+ sum value)))
                      sum)
                    (defn result [:-> int]
-                     (var state :- (typedef Status))
+                     (var state :- (:typedef Status))
                      (apply-limit state)
                      state.result)")]
       (spit client (str "#include <algorithm>
@@ -347,9 +347,9 @@ struct Row {
                   #(define SILENT)
                   (defn show [obj :- id, :-> void]
                     (objc/autoreleasepool
-                      (display (objc/bridge (* void) obj))
+                      (display (objc/bridge (:* void) obj))
                       #[Logger :write @\"pair\" & 3 4]))
-                  (defn ^:export main [argc :- int, argv :- (* (* char)), :-> int]
+                  (defn ^:export main [argc :- int, argv :- (:** char), :-> int]
                     (show (lookup (get argv 0)))
                     0)"
           code (:code (first (compiler/compile-module (compiler/read-module source)
@@ -380,15 +380,15 @@ struct Row {
                   (compiler/compile-module "host.h.cjc" {:standalone true}) first :code)
         code (emit ""
                    "(defn make-pair [x :- int, :-> Pair] (init Pair x 2))
-                    (defn read-x [p :- (* (const (typedef Pair))), :-> int] p->x)
-                    (defn read-y [p :- (* Pair), :-> int] p->y)
-                    (defn ^:export store [p :- (* (typedef Pair)), :-> void]
+                    (defn read-x [p :- (:* (:const (:typedef Pair))), :-> int] p->x)
+                    (defn read-y [p :- (:* Pair), :-> int] p->y)
+                    (defn ^:export store [p :- (:* (:typedef Pair)), :-> void]
                       (when (not p) (return))
                       (set! *p (make-pair 3))
                       (set! saved (deref p)))
                     (defn test [:-> int]
-                      (var bytes :- (array (typedef Byte) 4))
-                      (var log :- (array char 4))
+                      (var bytes :- (:array (:typedef Byte) 4))
+                      (var log :- (:array char 4))
                       (memcpy bytes \"a\\n\\t\" 4)
                       (memcpy log bytes 4)
                       (when (not= (get log 1) 10) (return 0))
@@ -411,10 +411,10 @@ struct Row {
       (assert (try (compiler/read-module bad) false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     ;; A pointer to const data can be rebound without allowing stores through it.
-    (spit source (str (emit "" "(static saved :- (* (const float)))
-                                (static item :- (* (const Thing)))
-                                (defn remember [p :- (* (const Thing)), :-> void] (set! item p))
-                                (defn bind [p :- (* (const float)), :-> void] (set! saved p))")
+    (spit source (str (emit "" "(static saved :- (:* (:const float)))
+                                (static item :- (:* (:const Thing)))
+                                (defn remember [p :- (:* (:const Thing)), :-> void] (set! item p))
+                                (defn bind [p :- (:* (:const float)), :-> void] (set! saved p))")
                       "int main(void) { float a = 1, b = 2; remember(0); bind(&a); bind(&b); return item || *saved != 2; }"))
     (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
     (run {} exe)
@@ -434,7 +434,7 @@ struct Row {
                      (set! result (+ n 1))
                      (set! result (- n (unsigned 1))))
                    #(when (or EXTRA MORE) (set! result (* 2 n)))
-                   (var copy :- (typedef Count))
+                   (var copy :- (:typedef Count))
                    (set! copy (cast Count result))
                    (cast unsigned copy))
                  (defn negate [v :- Pair, :-> Pair] (- v))
@@ -459,18 +459,24 @@ struct Row {
       (doseq [target [:c :glsl]]
         (assert (try (compiler/emit target (compiler/read-forms choice) {:shared? true}) false
                      (catch clojure.lang.ExceptionInfo _ true)))))
-    (let [pointer "(defn identity-ptr [p :- (* (const char)), :-> (* (const char))] p)"]
-      (spit source (str (emit "" (str "(extern label [:-> (* (const char))]) " pointer))
+    (let [pointer "(defn identity-ptr [p :- (:* (:const char)), :-> (:* (:const char))] p)"]
+      (spit source (str (emit "" (str "(extern label [:-> (:* (:const char))]) " pointer))
                         "const char *label(void) { return \"ok\"; }\n"
                         "int main(void) { return identity_ptr(label())[0] != 'o'; }"))
       (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
       (run {} exe)
       (assert (try (compiler/emit :c (compiler/read-forms pointer) {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
-    (let [nested (emit "" "(defn rows [p :- (* (* (* (const char)))), :-> (* (* (const char)))]
+    (let [forms "(defn sizes [a :- (array int 3), b :- (:array int 3), :-> int] 0)"]
+      (assert (str/includes? (emit "" forms) "sizes(array<int, 3> a, int b[3])")))
+    (let [nested (emit "" "(defn rows [p :- (:* (:* (:* (:const char)))), :-> (:* (:* (:const char)))]
                               *p)
-                            (defn initial [names :- (array (* (* (const char))) 2), :-> int]
+                            (defn initial [names :- (:array (:* (:* (:const char))) 2), :-> int]
                               (get-in names [1 0 0]))")]
+      (assert (= nested (emit "" "(defn rows [p :- (:*** (:const char)), :-> (:** (:const char))]
+                                    *p)
+                                  (defn initial [names :- (:array (:** (:const char)) 2), :-> int]
+                                    (get-in names [1 0 0]))")))
       (assert (str/includes? nested "const char **rows(const char ***p)"))
       (assert (str/includes? nested "const char **names[2]"))
       (spit source (str nested "
@@ -506,16 +512,16 @@ int main(void) {
                  "(defn f [:-> void] #(when MODE))"
                  "(defn f [:-> void] #(if MODE (return)))"
                  "(defn f [:-> void] #(if MODE (return) (return 1)))"
-                 "(defn f [:-> (* (array int 3))] 0)"
+                 "(defn f [:-> (:* (:array int 3))] 0)"
                  "(defn f [:-> Pair] (init Other 0))"
                  "(defn f [:-> Pair] (init Pair))"]]
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
 
 (defn reader-tests []
-  (let [[p address & more] (compiler/read-forms "  *p &view->eye.x (* x y) (* float) (& Frame)")]
+  (let [[p address & more] (compiler/read-forms "  *p &view->eye.x (* x y) (:* float) (:& Frame)")]
     (assert (= '(deref p) p))
     (assert (= '(addr view->eye.x) address))
-    (assert (= '((* x y) (* float) (& Frame)) more))
+    (assert (= '((* x y) (:* float) (:& Frame)) more))
     (assert (= [3 4 5] [(:col (meta p)) (:col (meta (second p))) (:end-col (meta p))])))
   (assert (= '["*p &x" (set! (deref out) (addr frame))]
              (compiler/read-forms "\"*p &x\" ; *ignored\n(set! *out &frame)")))
@@ -640,52 +646,52 @@ int main(void) {
                "#(include \"extra.h\" :refer [x :- int]) (defn f [:-> int] 0)"
                "#(include \"extra.h\" :refer [host/x]) (defn f [:-> int] 0)"
                "#(include \"extra.h\" :refer [x] :refer [y]) (defn f [:-> int] 0)"
-               "(defn write [p :- (* float) :-> void] (set! (deref p) 1f))
-                (defn f [p :- (* (const float)) :-> void] (write p))"
-               "(defn f [p :- (* (const float)) :-> void] (set! *p 1f))"
-               "(defn f [p :- (* (const float)) :-> void] (set! (deref p) 1f))"
-               "(defn f [p :- (* (const float)) :-> void] (set! p 0 1f))"
-               "(static p :- (* (const float))) (defn f [:-> void] (set! p 0 1f))"
-               "(defn f [p :- (* (const camera)) :-> void] (set! p->x 1f))"
-               "(defn f [p :- (* (const camera extra)), :-> int] 1)"
-               "(defn f [p :- (* (const (typedef Pair))), :-> void] (set! p->x 1))"
-               "(defn f [p :- (* (typedef Pair extra)), :-> void] (return))"
-               "(defn f [a :- (array int 3) :-> int] (aget a 0))"
-               "(defn f [a :- (array int 3) :-> void] (aset a 0 1))"
-               "(defn f [a :- (array int 3) :-> int] (get a [0]))"
-               "(defn f [a :- (array int 3) :-> int] (get a 0 1))"
-               "(defn f [a :- (array int 3) :-> int] (get-in a []))"
-               "(defn f [a :- (array int 3) :-> int] (get-in a 0))"
-               "(defn f [a :- (array int 3) :-> int] (get-in a [.x]))"
-               "(defn f [a :- (array int 3) :-> void] (set-in! a [0]))"
-               "(defn f [a :- (array int 3) :-> void] (set-in! a [] 1))"
-               "(defn f [a :- (array int 3) :-> void] (set! a 0 1 2))"
-               "(defn f [a :- (array (const (struct point)) 3) :-> void] (set-in! a [0 .x] 1))"
-               "(defn f [a :- (array (const int) 3) :-> void] (set! (get a 0) 1))"
-               "(defn f [out :- (array int 0) :-> void] (set! out 0 1))"
-               "(defn f [out :- (array float 4) :-> void] (set! out 0 1))"
-               "(defn f [a :- (array (const int) 3) :-> void] (set! a 0 1))"
-               "(defn f [a :- (array int 3) :-> int] (get-in a [0 1]))"
-               "(defn f [a :- (array int 3) :-> int] (get a 0.5))"
-               "(defn f [:-> int] (var a :- (array (const int) 3)) (get a 0))"
-               "(defn f [:-> int] (local a :- (array int 2) [1]) (get a 0))"
-               "(defn f [:-> int] (static a :- (array int 2 2) [[1] [2 3 4]]) 1)"
-               "(defn f [:-> int] (static a :- (array int 2 0) [[] []]) 1)"
-               "(defn f [a :- (* (array int)), :-> int] 1)"
-               "(defn f [a :- (* (array (const int) 2)), :-> void] (set-in! a [0 1] 0))"
-               "(defn f [a :- (array int 2 2), :-> void] (set! a 0 (get a 1)))"
-               "(defn f [a :- (array int 2 2), :-> int] (local p :- (* (array int 3)) a) 0)"
-               "(defn f [a :- (array (const int) 2 2), :-> int] (local p :- (* (array int 2)) a) 0)"
+               "(defn write [p :- (:* float) :-> void] (set! (deref p) 1f))
+                (defn f [p :- (:* (:const float)) :-> void] (write p))"
+               "(defn f [p :- (:* (:const float)) :-> void] (set! *p 1f))"
+               "(defn f [p :- (:* (:const float)) :-> void] (set! (deref p) 1f))"
+               "(defn f [p :- (:* (:const float)) :-> void] (set! p 0 1f))"
+               "(static p :- (:* (:const float))) (defn f [:-> void] (set! p 0 1f))"
+               "(defn f [p :- (:* (:const camera)) :-> void] (set! p->x 1f))"
+               "(defn f [p :- (:* (:const camera extra)), :-> int] 1)"
+               "(defn f [p :- (:* (:const (:typedef Pair))), :-> void] (set! p->x 1))"
+               "(defn f [p :- (:* (:typedef Pair extra)), :-> void] (return))"
+               "(defn f [a :- (:array int 3) :-> int] (aget a 0))"
+               "(defn f [a :- (:array int 3) :-> void] (aset a 0 1))"
+               "(defn f [a :- (:array int 3) :-> int] (get a [0]))"
+               "(defn f [a :- (:array int 3) :-> int] (get a 0 1))"
+               "(defn f [a :- (:array int 3) :-> int] (get-in a []))"
+               "(defn f [a :- (:array int 3) :-> int] (get-in a 0))"
+               "(defn f [a :- (:array int 3) :-> int] (get-in a [.x]))"
+               "(defn f [a :- (:array int 3) :-> void] (set-in! a [0]))"
+               "(defn f [a :- (:array int 3) :-> void] (set-in! a [] 1))"
+               "(defn f [a :- (:array int 3) :-> void] (set! a 0 1 2))"
+               "(defn f [a :- (:array (:const (:struct point)) 3) :-> void] (set-in! a [0 .x] 1))"
+               "(defn f [a :- (:array (:const int) 3) :-> void] (set! (get a 0) 1))"
+               "(defn f [out :- (:array int 0) :-> void] (set! out 0 1))"
+               "(defn f [out :- (:array float 4) :-> void] (set! out 0 1))"
+               "(defn f [a :- (:array (:const int) 3) :-> void] (set! a 0 1))"
+               "(defn f [a :- (:array int 3) :-> int] (get-in a [0 1]))"
+               "(defn f [a :- (:array int 3) :-> int] (get a 0.5))"
+               "(defn f [:-> int] (var a :- (:array (:const int) 3)) (get a 0))"
+               "(defn f [:-> int] (local a :- (:array int 2) [1]) (get a 0))"
+               "(defn f [:-> int] (static a :- (:array int 2 2) [[1] [2 3 4]]) 1)"
+               "(defn f [:-> int] (static a :- (:array int 2 0) [[] []]) 1)"
+               "(defn f [a :- (:* (:array int)), :-> int] 1)"
+               "(defn f [a :- (:* (:array (:const int) 2)), :-> void] (set-in! a [0 1] 0))"
+               "(defn f [a :- (:array int 2 2), :-> void] (set! a 0 (get a 1)))"
+               "(defn f [a :- (:array int 2 2), :-> int] (local p :- (:* (:array int 3)) a) 0)"
+               "(defn f [a :- (:array (:const int) 2 2), :-> int] (local p :- (:* (:array int 2)) a) 0)"
                "(defn f [:-> void] (var n 2) (dotimes [i n] (break)))"
                "(defn f [:-> void] (dotimes [i (count-rows)] (break)))"
-               "(defn f [:-> int] (local a :- (array int 2) [1 2.0]) (get a 0))"
-               "(defn f [:-> int] (local a :- (array (const int) 1) [1]) (set! a 0 2) (get a 0))"
-               "(defn f [a :- (array float 3) :-> void] (set! a 0 1f))
-                (defn g [x :- (array (const float) 3) :-> void] (f x))"
-               "(defn f [a :- (array int 3) :-> int] (get a 0))
-                (defn g [x :- (array int 2) :-> int] (f x))"
-               "(defn f [out :- (array int n) :-> void] (set! out 0 1))"
-               "(defn f [:-> int] (local p :- (struct a) (init (struct a b) 1)) p.x)"
+               "(defn f [:-> int] (local a :- (:array int 2) [1 2.0]) (get a 0))"
+               "(defn f [:-> int] (local a :- (:array (:const int) 1) [1]) (set! a 0 2) (get a 0))"
+               "(defn f [a :- (:array float 3) :-> void] (set! a 0 1f))
+                (defn g [x :- (:array (:const float) 3) :-> void] (f x))"
+               "(defn f [a :- (:array int 3) :-> int] (get a 0))
+                (defn g [x :- (:array int 2) :-> int] (f x))"
+               "(defn f [out :- (:array int n) :-> void] (set! out 0 1))"
+               "(defn f [:-> int] (local p :- (:struct a) (init (:struct a b) 1)) p.x)"
                "(defn f [:-> int] (bit-or 1 1.0))"
                "(defn f [:-> int] (bit-not (unsigned 1)))"
                "(defn f [:-> int] (bit-shift-left 2))"
@@ -698,16 +704,16 @@ int main(void) {
                "(defn f [:-> int] 1) (defn g [:-> int] (f 1))"
                "(defn f [:-> void] (log-value 1)) (defn g [:-> int] (f))"
                "(defn f [:-> int] (min (external) 1))"
-               "(defn f [x :- (typedef A B) :-> float] x.a)"
+               "(defn f [x :- (:typedef A B) :-> float] x.a)"
                "(defn f [x :- int, :-> int] (local y :- int 1) (set! y x) y)"
-               "(defn f [p :- (* sample) :-> int] (local y p->field) y)"
-               "(defn f [p :- (* sample) :-> int] p->)"
-               "(defn f [p :- (* sample) :-> int] p..value)"
+               "(defn f [p :- (:* sample) :-> int] (local y p->field) y)"
+               "(defn f [p :- (:* sample) :-> int] p->)"
+               "(defn f [p :- (:* sample) :-> int] p..value)"
                "#(include \"table.h\" [table :- int, 2]) (defn f [:-> int] 0)"
                "(defn f [:-> int] (get-in table [0 1.0]))"
-               "(defn f [my-table :- (array (const int) 2), :-> void] (set! my_table 0 1))"
-               "(defn f [out :- (array int), :-> void] (set! out 0 1))"
-               "(defn f [out :- (array int 4), :-> void] (set! out 0 1.0))"
+               "(defn f [my-table :- (:array (:const int) 2), :-> void] (set! my_table 0 1))"
+               "(defn f [out :- (:array int), :-> void] (set! out 0 1))"
+               "(defn f [out :- (:array int 4), :-> void] (set! out 0 1.0))"
                "(defn f [:-> void] (case 1))"
                "(defn f [:-> void] (case 1 2 (return) 2 (return)))"
                "(defn f [:-> void] (case 1 (+ 1 2) (return)))"
@@ -727,7 +733,7 @@ int main(void) {
                "(extern a :- int 2)"
                "(defn f {:fn-prefix \"bad\"} [:-> int] 1)"
                "(defn f {:typo API} [:-> int] 1)"
-               "(defn f [:-> int] (var a :- (array int (+ 2 3))) 0)"
+               "(defn f [:-> int] (var a :- (:array int (+ 2 3))) 0)"
                "(defn f [n :- size_t, :-> void] (dotimes [i n] (break)))"
                "(defn f [n :- int, :-> void] (dotimes [i :- size_t, n] (break)))"
                "(defn f [n :- int, :-> int] (static x :- int n) x)"
@@ -750,15 +756,15 @@ int main(void) {
                "(defn f [:-> void] #[enc :bind 1 atIndex 2])"
                "(defn f [:-> void] #[enc :not-valid 1])"
                "(defn f [:-> void] #[enc not-valid])"
-               "(defn f [:-> void] (local row :- (& (const Row)) source) (set! row.count 1))"
-               "(defn f [state :- (& void), :-> int] 0)"
-               "(defn f [state :- (& (const Status)), :-> void] (set! state.value 2))"
-               "(defn f [rows :- (& (const Rows)), :-> void] (set-in! rows [0 .count] 7))"
+               "(defn f [:-> void] (local row :- (:& (:const Row)) source) (set! row.count 1))"
+               "(defn f [state :- (:& void), :-> int] 0)"
+               "(defn f [state :- (:& (:const Status)), :-> void] (set! state.value 2))"
+               "(defn f [rows :- (:& (:const Rows)), :-> void] (set-in! rows [0 .count] 7))"
                "(defn f [:-> void] (doseq [x items] (visit x)))"
                "(defn f [:-> void] (doseq [x :- int, items] (set! x 1)))"
-               "(defn f [state :- (& Foo Bar), :-> int] 0)"
+               "(defn f [state :- (:& Foo Bar), :-> int] 0)"
                "(enum [A 1 2])"
-               "(defstruct (typedef int) [x :- int])"
+               "(defstruct (:typedef int) [x :- int])"
                "#(include \"../other.h\") (defn f [:-> int] 1)"]]
     (let [input (str "(ns test.h {:outputs [:c-header]}) #(include \"table.h\") " bad)]
       (assert (try (compiler/compile-module (compiler/read-module input) "test.h.cjc" {:standalone true})
@@ -784,16 +790,16 @@ int main(void) {
                      (str/includes? (ex-message e) "repeated argument"))))
       (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {})))))))
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
-                                  [:glsl "(defn f [a :- (* (array double 2)), :-> double] 1.0)" {}]
-                                  [:c "(defn f [:-> int] (static a :- (array int 1 1) [[1]]) 1)" {:shared? true}]
+                                  [:glsl "(defn f [a :- (:* (:array double 2)), :-> double] 1.0)" {}]
+                                  [:c "(defn f [:-> int] (static a :- (:array int 1 1) [[1]]) 1)" {:shared? true}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (v.x))" {}]
                                   [:glsl "(defn f [:-> double] (call-in handlers [0]))" {}]
                                   [:c "(defn f [:-> double] (call handlers 0))" {:shared? true}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (.x v))" {}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (.y v))" {}]
-                                  [:glsl "(defn f [p :- (typedef Rotation), :-> double] p.x)" {}]
+                                  [:glsl "(defn f [p :- (:typedef Rotation), :-> double] p.x)" {}]
                                   [:c "(defn f [p :- Rotation, :-> double] p.x)" {:shared? true}]
-                                  [:glsl "(defn f [x :- (struct point) :-> (struct point)] x)" {}]
+                                  [:glsl "(defn f [x :- (:struct point) :-> (:struct point)] x)" {}]
                                   [:glsl "(defn f [:-> double] (f))" {}]
                                   [:c "(defn f [:-> double] (f))" {:shared? true}]
                                   [:glsl "(defn f [:-> double] (var x 1.0) x)" {}]
@@ -803,7 +809,7 @@ int main(void) {
                                   [:c "(defn f [:-> int] (loop [i :- int, 1] (if (< i 2) (recur 2) 1.0)))" {}]
                                   [:c "(defn f [x-y :- int, :-> int] (loop [x_y :- int, 1] x_y))" {}]
                                   [:glsl "(defn f [:-> double] (loop [x :- double, 1.0] x))" {}]
-                                  [:glsl "(defn f [state :- (* flex-endpoint) :-> double] state->progress)" {}]
+                                  [:glsl "(defn f [state :- (:* flex-endpoint) :-> double] state->progress)" {}]
                                   [:glsl "(defn f [x :- double, :-> double] (mix x (vec2 x x) x))" {}]
                                   [:c "(defn f [x :- double, :-> double] y)" {:shared? true}]
                                   [:glsl "(defn f [x :- double, :-> double] y)" {}]

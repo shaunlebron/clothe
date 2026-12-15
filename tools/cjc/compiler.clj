@@ -33,7 +33,7 @@
        (not (declared (identifier op)))))
 
 (defn struct-type [t]
-  (when (and (seq? t) (= 'struct (first t)) (= 2 (count t)) (simple-symbol? (second t)))
+  (when (and (seq? t) (= :struct (first t)) (= 2 (count t)) (simple-symbol? (second t)))
     {:struct (second t)}))
 
 ;; Native type names come from the translation unit. Keep CJC's own types
@@ -42,7 +42,7 @@
   (and (simple-symbol? t) (not (#{'void 'bool 'int 'unsigned 'float 'double 'vec2 'vec3} t))))
 
 (defn typedef-name [t]
-  (when (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (host-name? (second t)))
+  (when (and (seq? t) (= :typedef (first t)) (= 2 (count t)) (host-name? (second t)))
     (second t)))
 
 (defn scoped-name [x]
@@ -50,24 +50,26 @@
     (str (identifier (symbol ns)) "::" (identifier (symbol (name x))))
     (identifier x)))
 
-;; CJC type constructors take precedence. Other lists in type position
-;; instantiate a template, including unqualified engine types such as TArray.
+;; A symbol in type position names a native template, even unqualified array.
 (defn template-type [t]
-  (when (and (seq? t) (symbol? (first t))
-             (not (#{'array 'const 'struct 'typedef '* '&} (first t))))
+  (when (and (seq? t) (symbol? (first t)))
     {:template (first t) :arguments (rest t)}))
+
+(defn pointer-form? [t]
+  (and (seq? t) (= 2 (count t)) (simple-keyword? (first t))
+       (re-matches #"\*+" (name (first t)))))
 
 (declare pointer-type)
 
 (defn array-type [t & [static?]]
-  (check (and (seq? t) (= 'array (first t)) (<= 3 (count t))
+  (check (and (seq? t) (= :array (first t)) (<= 3 (count t))
               (every? #(or (pos-int? %) (and static? (simple-symbol? %))) (drop 2 t)))
          "Expected positive lengths or named constants for static storage" t)
   (let [[_ element & lengths] t
-        readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
+        readonly (and (seq? element) (= :const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
-        pointer (when (and (not readonly) (seq? item) (= '* (first item)) (= 2 (count item)))
-                  (pointer-type (second item)))
+        pointer (when (and (not readonly) (pointer-form? item))
+                  (pointer-type item))
         base (or pointer (template-type item) (struct-type item) (typedef-name item) item)]
     (check (or pointer (:template base) (#{'char 'int 'unsigned 'float 'double} base) (typedef-name item)
                (simple-symbol? (:struct base))) "Invalid array element" element)
@@ -318,28 +320,30 @@
     (double? form) 'double
     (boolean? form) 'bool))
 
-(defn pointer-type [item]
-  (if (and (seq? item) (= '* (first item)) (= 2 (count item)))
-    {:pointer (pointer-type (second item))}
-    (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
-          base (if readonly (second item) item)
-          alias (typedef-name base)]
-      (check (or alias (simple-symbol? base)) "Expected pointer target or (const type)" item)
-      (cond-> (cond alias {:pointer alias}
-                    (#{'void 'char 'short 'int 'unsigned 'float 'double} base) {:pointer base}
-                    :else {:record base})
-        readonly (assoc :readonly true)))))
+(defn pointer-type [[op item]]
+  (let [readonly (and (seq? item) (= :const (first item)) (= 2 (count item)))
+        base (if readonly (second item) item)
+        alias (typedef-name base)
+        t (cond
+            (pointer-form? item) {:pointer (pointer-type item)}
+            alias {:pointer alias}
+            (#{'void 'char 'short 'int 'unsigned 'float 'double} base) {:pointer base}
+            (simple-symbol? base) {:record base}
+            :else (check false "Expected pointer target or (:const type)" item))]
+    (reduce (fn [inner _] {:pointer inner})
+            (cond-> t readonly (assoc :readonly true))
+            (rest (name op)))))
 
 (defn binding-type [t]
   (or (when (simple-symbol? t) t)
       (struct-type t)
       (template-type t)
-      (when (and (seq? t) (= '* (first t)) (= 2 (count t)))
+      (when (pointer-form? t)
         (let [item (second t)]
-          (if (and (seq? item) (= 'array (first item)))
+          (if (and (= :* (first t)) (seq? item) (= :array (first item)))
             (let [row (array-type item)]
               {:pointer row :readonly (:readonly row)})
-            (pointer-type item))))))
+            (pointer-type t))))))
 
 (declare reference-type)
 
@@ -412,9 +416,9 @@
     (expression ctx env form)))
 
 (defn reference-type [t]
-  (when (and (seq? t) (= '& (first t)) (= 2 (count t)))
+  (when (and (seq? t) (= :& (first t)) (= 2 (count t)))
     (let [item (second t)
-          readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
+          readonly (and (seq? item) (= :const (first item)) (= 2 (count item)))
           base (if readonly (second item) item)]
       (check (or (host-name? base) (template-type base)) "Expected a named reference target" t)
       {:reference (or (template-type base) base) :readonly (boolean readonly)})))
@@ -562,7 +566,7 @@
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
         (and (#{'local 'static} op) (= 5 (count form)) (= :- (nth form 2))
-             (seq? (nth form 3)) (= 'array (first (nth form 3))))
+             (seq? (nth form 3)) (= :array (first (nth form 3))))
         (let [[_ x _ spec values] form
               t (array-type spec)]
           (check (and (:native? ctx) (simple-symbol? x) (not (tag x))) "Expected native array" form)
@@ -599,9 +603,9 @@
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
           (let [type (or (binding-type t) (typedef-name t)
                          (when (symbol? form) (reference-type t))
-                         (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
+                         (when (and (seq? t) (= :const (first t)) (= 2 (count t)) (host-name? (second t)))
                            {:qualified (second t) :readonly true})
-                         (when (and (seq? t) (= 'array (first t))) (array-type t static?)))]
+                         (when (and (seq? t) (= :array (first t))) (array-type t static?)))]
             (check type "Invalid parameter or field type" t)
             (vary-meta x assoc :tag type)))
         (partition 3 args)))
@@ -998,7 +1002,7 @@
     [{} []] forms))
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
-  (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
+  (check (not (contains? options :native-types)) "Use (:* (:typedef Name)) for native typedef pointers" :native-types)
   (let [[decls forms] (split-with #(and (seq? %) (#{'pp/define 'pp/include 'using 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
         _ (when shared?
             (doseq [decl decls]
