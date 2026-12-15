@@ -510,6 +510,11 @@ when choosing between them. The color copy restores separate read and
 draw targets. Pair each scalar uniform name directly with its value so
 adding a uniform does not require editing parallel arrays.
 
+Keep `__FILE__` in [live.m](../../src/portal/flex/live.m) so the loader
+finds `live.frag` beside its source even when the header is generated in
+`_cjc/`. CJC appends projection, guide and compositor in that order.
+Pass UTF-8 to the linker so the aperture shader can use a plain C string.
+
 [Portal clipping](../../src/portal/flex/tunnels.h.cjc) uses an explicit
 `V3` type supplied by Clang. Native operators retain vector arithmetic.
 [Source camera axes](../../src/portal/flex/camera.h.cjc) use `(- f)` to
