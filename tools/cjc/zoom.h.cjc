@@ -3,28 +3,28 @@
 ;; Test translation of src/_common/zoom.h. The caller provides flex_zoom_return.
 (defn flex-center-slope
   [degrees :- float pitch :- float zoom :- float endpoint :- float stock-slope :- float :-> float]
-  (local pi (float 3.141592653589793))
+  (local pi 3.141592653589793f)
   (local z (if (< zoom -1)
-             (if (> degrees 180) (/ (- (- 360 degrees)) 180) (float -1))
+             (if (> degrees 180) (/ (- (- 360 degrees)) 180) -1f)
              zoom))
-  (local m (if (>= z 0) (- 1 (* z (float 0.5))) (- 1 z)))
+  (local m (if (>= z 0) (- 1 (* z 0.5f)) (- 1 z)))
   (local scale (if (>= degrees 360) pi (* 2 (atanf (/ (tanf (/ (* degrees pi) 720)) m)))))
   (var slope scale)
   (when (or (not= m 1) (and (= degrees 360) (< endpoint 1)))
-    (local k (min (float 1) (/ (abs pitch) (* pi (float 0.5)))))
-    (set! slope (* slope (* m (- 1 (* (float 0.5) k)) (+ 1 k))))
-    (set! slope (+ slope (* (max (float 0) endpoint) (- scale slope)))))
-  (+ slope (* (max (float 0) (- endpoint)) (- stock-slope slope))))
+    (local k (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
+    (set! slope (* slope (* m (- 1 (* 0.5f k)) (+ 1 k))))
+    (set! slope (+ slope (* (fmaxf 0 endpoint) (- scale slope)))))
+  (+ slope (* (fmaxf 0 (- endpoint)) (- stock-slope slope))))
 
 (defn flex-front-zoom-weight [stock-slope :- float center-slope :- float :-> float]
   (local magnification (/ stock-slope center-slope))
-  (local t (min (float 1) (max (float 0) (/ (- magnification (float 0.5)) (float 0.3)))))
+  (local t (fminf 1 (fmaxf 0 (/ (- magnification 0.5f) 0.3f))))
   (* t t (- 3 (* 2 t))))
 
 (defn flex-zoom-slope [degrees :- float pitch :- float zoom :- float :-> float]
   (flex-center-slope degrees pitch zoom
-                     (if (and (= degrees 360) (or (< zoom -1) (= zoom 0))) (float 1) (float 0))
-                     (float 0)))
+                     (if (and (= degrees 360) (or (< zoom -1) (= zoom 0))) 1f 0f)
+                     0f))
 
 (defn flex-quintic-ease [t :- float :-> float]
   (* t t t (+ (* t (- (* 6 t) 15)) 10)))
@@ -43,15 +43,15 @@
     (return target))
   (when (not= state->scoped 0)
     ;; Match center magnification on the first frame after releasing zoom.
-    (var lo (float 0.01))
-    (var hi (float 179))
-    (local slope (tanf (* state->scoped-perspective (float 0.008726646259971648))))
+    (var lo 0.01f)
+    (var hi 179f)
+    (local slope (tanf (* state->scoped-perspective 0.008726646259971648f)))
     (dotimes [i 24]
-      (local mid (* (+ lo hi) (float 0.5)))
+      (local mid (* (+ lo hi) 0.5f))
       (if (< (flex-zoom-slope mid pitch zoom) slope)
         (set! lo mid)
         (set! hi mid)))
-    (set! state->initial (* (+ lo hi) (float 0.5)))
+    (set! state->initial (* (+ lo hi) 0.5f))
     (set! state->scoped 0)
     (set! state->returning 1)
     (set! state->started now))

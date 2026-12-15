@@ -68,6 +68,23 @@ This declares a float without inserting a cast. The same optional `:- type`
 works in `var` and grouped `let` bindings. Bind a field to a typed
 local before using it in type-dependent operations such as `min` or `mix`.
 
+## Float literals and native math
+
+Use `0.5f` for a native float and `0.5` for a double. Decimal exponents
+and uppercase `F` work too. The reader accepts `1f` and emits `1.0f`.
+It preserves decimal digits and signed zero so the target compiler
+rounds the literal directly. Use `(float expression)` for a conversion.
+
+```clojure
+(local k (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
+```
+
+Native `fminf`, `fmaxf`, `fabsf`, `copysignf`, `tanf` and `atanf` emit
+direct calls returning float. Their arguments follow C numeric conversions.
+CJC also lowers `min`, `max` and `abs` on known native floats to the same
+single-precision functions. Shared C/GLSL code uses unsuffixed decimals
+and shared operations such as `min` and `max`.
+
 ## Native resolution module
 
 Edit [resolution.h.cjc](../../src/_common/resolution.h.cjc) and run

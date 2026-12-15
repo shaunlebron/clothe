@@ -13,14 +13,11 @@
   (assert (str/includes? source before) (str "Missing reference: " before))
   (str/replace source before after))
 
-(def endpoint
-  {:externs '{abs [float float] copysign [float float float]}})
-
 (defn transition []
   (let [input (file "endpoint.clj")
         module (compiler/read-module (slurp input))]
     (assert (= [:c-header] (:outputs module)))
-    (:code (first (compiler/compile-module module input endpoint)))))
+    (:code (first (compiler/compile-module module input {})))))
 
 (defn module-tests [dir]
   (let [source (fs/file dir "camera.cjc")
@@ -169,6 +166,25 @@
                                            "clang" "-x" lang "-fsyntax-only" (str client))]
             (assert (and (pos? exit) (str/includes? err "fields.h.cjc:3:")) err)))))))
 
+(defn float-tests []
+  (let [forms (compiler/read-forms
+                "(defn sample [x :- float :-> float]\n  (fminf 1 (/ (fabsf x) 0.5f)))")
+        code (compiler/emit :c forms {})]
+    (assert (str/includes? code "return fminf(1, (fabsf(x) / 0.5f));"))
+    (let [[s name x y z after] (compiler/read-forms
+                                 "\" 0.25f \" gain-1f -0.0f 1f 1.25e-3F after ; 2f\n")]
+      (assert (= [" 0.25f " 'gain-1f "-0.0f" "1.0f" "1.25e-3f"]
+                 [s name (:text x) (:text y) (:text z)]))
+      (assert (= 37 (:col (meta after))) (meta after)))
+    (doseq [[target source] [[:c "(defn f [:-> double] 0.5f)"]
+                             [:c "(defn f [:-> float] (fabsf 1f 2f))"]
+                             [:c "(defn f [:-> float] (fminf 1f))"]
+                             [:c "(defn f [:-> float] 0.5M)"]
+                             [:glsl "(defn f [:-> double] (float 1f))"]
+                             [:glsl "(defn f [:-> double] (fminf 1.0 2.0))"]]]
+      (assert (try (compiler/emit target (compiler/read-forms source) {}) false
+                   (catch clojure.lang.ExceptionInfo _ true)) source))))
+
 (defn negative-tests []
   (doseq [bad ["(defn f [out :- (array int 0) :-> void] (aset out 0 1))"
                "(defn f [out :- (array float 4) :-> void] (aset out 0 1))"
@@ -218,7 +234,7 @@
                                   [:c "(defn ^int f [] (loop [i 1] (if (< i 2) (recur 2) 1.0)))" {}]
                                   [:c "(defn ^int f [^int x-y] (loop [x_y 1] x_y))" {}]
                                   [:glsl "(defn ^double f [] (loop [x 1.0] x))" {}]
-                                  [:glsl "(defn ^float f [^flex-endpoint* state] (.progress state))" endpoint]
+                                  [:glsl "(defn f [state :- (* flex-endpoint) :-> double] state->progress)" {}]
                                   [:glsl "(defn ^double f [^double x] (mix x (vec2 x x) x))" {}]
                                   [:c "(defn ^double f [^double x] y)" {}]
                                   [:c "(defn ^double f [^double x] (let [a-b x a_b x] x))" {}]
@@ -300,6 +316,7 @@
   "native" (print (transition))
   nil (fs/with-temp-dir [dir {}]
         (assert (= (cjc.generate/outputs) (cjc.generate/outputs)))
+        (float-tests)
         (negative-tests)
         (member-tests (str dir))
         (native-block-tests (str dir))

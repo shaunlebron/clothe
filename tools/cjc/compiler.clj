@@ -41,7 +41,11 @@
                       scalar? ['bool a a])
       (and or) (when (and (= target :c) (<= 2 (count types)) (every? #{'bool} types))
                  (cons 'bool types))
-      (tanf atanf) (when (= target :c) '[float float])
+      (tanf atanf fabsf fminf fmaxf copysignf)
+      (when (and (= target :c)
+                 (= (count types) (if (#{'tanf 'atanf 'fabsf} op) 1 2))
+                 (every? #{'float 'double 'int :native} types))
+        (cons 'float types))
       int (when (and (= target :c) scalar?) ['int a])
       abs (when (and (= target :c) (= a 'float)) '[float float])
       aget (when (and (= target :c) (vector? a) (= :array (first a))
@@ -89,11 +93,16 @@
                    nil)]
       (when result (cons result types)))))
 
+(defrecord FloatLiteral [text])
+
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
     (and (int? form) (= target :c)) {:type 'int :value form}
+    (instance? FloatLiteral form)
+    (do (check (= target :c) "Float suffixes require a native target" form)
+        {:type 'float :value (:text form)})
     (double? form) {:type 'double :value form}
     (symbol? form) (variable target locals form)
     (and (= target :c) (seq? form) (= 'get (first form)))
@@ -422,8 +431,28 @@
    :objcpp   [:c ".mm"]
    :glsl     [:glsl ".glsl"]})
 
+;; Edamame accepts decimal M suffixes. Substitute one character only on
+;; numeric tokens so locations stay exact. Recover the spelling from the
+;; source to preserve negative zero and let C round directly to float.
+(defn read-forms [source]
+  (let [lines (str/split-lines source)
+        tokens #";[^\r\n]*|\"(?:\\.|[^\"\\])*\"|(?<![^\s,(\[])([+-]?[0-9]+(?:\.[0-9]*)?(?:[eE][+-]?[0-9]+)?)[fF](?=$|[\s,;)\]])"
+        input (str/replace source tokens (fn [[token n]] (if n (str n "M") token)))]
+    (reader/parse-string-all input
+      {:postprocess
+       (fn [{:keys [obj loc]}]
+         (cond
+           (decimal? obj)
+           (let [{:keys [row col end-col]} loc
+                 token (subs (nth lines (dec row)) (dec col) (dec end-col))
+                 n (subs token 0 (dec (count token)))]
+             (check (#{\f \F} (last token)) "Expected float suffix f" (with-meta (list obj) loc))
+             (with-meta (->FloatLiteral (str n (when-not (re-find #"[.eE]" n) ".0") "f")) loc))
+           (or (seq? obj) (symbol? obj)) (vary-meta obj merge loc)
+           :else obj))})))
+
 (defn read-module [source]
-  (let [[decl & forms] (reader/parse-string-all source {:location? #(or (seq? %) (symbol? %))})
+  (let [[decl & forms] (read-forms source)
         outputs (when (seq? decl) (:outputs (nth decl 2 nil)))]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
                 (= 3 (count decl)) (map? (nth decl 2)) (= #{:outputs} (set (keys (nth decl 2)))))
