@@ -545,6 +545,7 @@ int main(void) {
     ;; Game builds should point at the module even for template fragments.
     (doseq [[flag input] [["--marathon" (first (cjc.generate/port-sources :marathon))]
                           ["--manifold" "src/manifold/Aim.h.cjc"]
+                          ["--common" "src/_common/projection_math.h.cjc"]
                           ["--film" cjc.generate/projection]]]
       (let [source (fs/file dir input)
             original (slurp source)]
@@ -564,7 +565,7 @@ int main(void) {
       (doseq [bad ["" (str directive "\n#include_cjc bad") "#include_cjc \"other.cjc\"" (str directive "\n" directive) (str directive "\n#include_cjc \"extra.clj\"")]]
         (assert (try (cjc.generate/assemble bad [["a.h" "a.cjc" "body"]]) false
                      (catch clojure.lang.ExceptionInfo _ true)))))
-    ;; Both sections must be restored from source in one pass.
+    ;; All projection sections must be restored from source in one pass.
     (let [f (fs/file dir "src/_common/_cjc/projection.h")
           original (slurp f)]
       (spit f (str cjc.generate/banner "stale\n"))

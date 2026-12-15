@@ -65,7 +65,9 @@ once per face group and survive all eight samples.
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
 For example, the same `mix` in [projection](../../src/_common/projection.cjc)
-can become GLSL `mix`, scalar C arithmetic or a vector helper. This is where
+can become GLSL `mix`, scalar C arithmetic or a vector helper. Preserve the
+original operation order where rounding matters. The [CPU vector blend](../../src/_common/projection_math.h.cjc)
+uses `(1-t)*a + t*b` while the scalar expansion uses `a + t*(b-a)`. This is where
 type information buys something. Calling an existing C function named
 `fminf` needs no such decision. Check known signatures and pass other
 host calls through. Expression checks never supply a missing declaration. For example,

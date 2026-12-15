@@ -79,8 +79,8 @@
       (when (or (targets :common) (targets :film))
         (projection-outputs targets))
       (when (targets :common)
-        [["src/_common/projection.h" "src/_common/projection.h.cjc"
-          (camera-code "src/_common/projection.h" {})]])
+        (for [header ["src/_common/projection_math.h" "src/_common/projection.h"]]
+          ["src/_common/projection.h" (str header ".cjc") (camera-code header {})]))
       (when (targets :manifold)
         [["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
           (header-code "src/manifold/Aim.h" {})]]))))
@@ -100,7 +100,7 @@
             :let [file (fs/file root "src/_common" source)]]
       (compile/compile! file (fs/path (fs/parent file) "_cjc") (if check? #{"--check"} #{})
                         {:include-paths {"resolution_table.h" "../resolution_table.h"}})))
-  ;; Always assemble from the tracked template, including both projection.h sections.
+  ;; Always assemble from the tracked template, including all projection.h sections.
   (doseq [[name sections] (group-by first (outputs targets))
           :let [file (fs/file root (output-path name))
                 template (slurp (fs/file root (str name ".in")))

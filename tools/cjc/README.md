@@ -411,16 +411,18 @@ files. Use the same debug setting as the build being checked.
 ## Shared projection
 
 [The projection module](../../src/_common/projection.cjc) uses the same
-declaration. Its host supplies vector helpers and stereographic functions.
+declaration. The [CPU vector helpers](../../src/_common/projection_math.h.cjc)
+implement vector construction, interpolation, normalization and both
+stereographic maps. GLSL retains its own rear-hemisphere handling.
 Use `bb tools/cjc/generate.clj` to regenerate the
 projection header and shader, plus the sphere function in the film vertex
 shader. Shared `vec2` components use `plane.x` and `plane.y` in both
 backends. The games read those generated files directly.
 
-[projection.h.cjc](../../src/_common/projection.h.cjc) supplies a second,
-native-only section of the same header. It evaluates the shared projection
+[projection.h.cjc](../../src/_common/projection.h.cjc) supplies the inverse search
+section of the same header. It evaluates the shared projection
 and searches for the screen coordinates of a direction. The generator
-combines both sections before writing the header. Use the generation
+combines all three sections before writing the header. Use the generation
 command above so the existing vector types are available. The comparison
 suite checks the viewport and extended search against the
 [previous C implementation](reference_inverse.h).
