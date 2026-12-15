@@ -355,6 +355,27 @@ static int boards(void) {
 
 #include "coverage.h"
 #include "reference_stock_fit.h"
+#include "quake.h"
+
+static int check_quake_views(void) {
+    const int axes[][3] = {{1,2,3},{2,-1,3},{-1,-2,3},{-2,1,3},{3,2,-1},{-3,2,1}};
+    const float base[][3] = {{.25f,-.8f,.5f},{-.75f,.6f,.1f},{.2f,.4f,-.9f}};
+    for (int face = -1; face <= 7; ++face) {
+        float out[3][3] = {{0}};
+        flex_quake_basis(face,base[0],base[1],base[2],out[0],out[1],out[2]);
+        for (int i = 0; i < 3; ++i) {
+            int n = face >= 0 && face < 6 ? axes[face][i] : 0;
+            for (int j = 0; j < 3; ++j)
+                if (out[i][j] != (n == 0 ? 0 : base[abs(n)-1][j] * (n < 0 ? -1 : 1))) return 1;
+        }
+    }
+    for (int mask = 0; mask < 128; ++mask)
+        for (int face = 0; face < 8; ++face)
+            if (flex_quake_pass(mask,face) != (face == 7 || (mask & (1<<face)))) return 1;
+    for (int side = 64; side <= 1024; ++side)
+        if (flex_quake_fov(side) != (float)(atanf((float)side/(side-2))*360/3.141592653589793)) return 1;
+    return 0;
+}
 
 typedef unsigned char byte;
 #include "../../src/q2/flex/_cjc/palette.h"
@@ -479,7 +500,7 @@ static int particles(void) {
 }
 
 static int coverage(void) {
-    if (check_palette() || table_test(0) != 3 || table_test(1) != 18) return 1;
+    if (check_quake_views() || check_palette() || table_test(0) != 3 || table_test(1) != 18) return 1;
     if (particles() || remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
     for (int mask=0; mask<64; ++mask) {
         if (detail_mask(mask,0) != mask || detail_mask(mask,1) != (mask|64)) return 1;

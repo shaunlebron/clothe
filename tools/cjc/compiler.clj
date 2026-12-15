@@ -144,6 +144,8 @@
                    float (when (= 1 n) 'float)
                    int (when (= 1 n) 'int)
                    unsigned (when (= 1 n) 'unsigned)
+                   (bit-and bit-or bit-xor bit-shift-left bit-shift-right)
+                   (when (and (= n 2) (every? #{:native 'int 'unsigned} types)) :native)
                    if (when (and (= 3 n) (#{'bool 'int :native} (first types)))
                         (let [[_ yes no] types]
                           (cond
