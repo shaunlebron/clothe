@@ -457,6 +457,15 @@ the named element type. Shader logs use `char` arrays and Clojure string
 escapes for tabs and line endings. Emit those as C escapes so each call
 still occupies one source line.
 
+## Asynchronous Metal readback
+
+[Film readback](../../film/capture/readback.h.cjc) records the same copy
+for one drawable or six cube slices. Use `size_t` for byte offsets and
+loop bounds. The [Objective-C host](../../film/capture/capture.m)
+captures the buffer and output path in the completion block so both
+survive until the GPU finishes. Write the rows and publish completion
+in CJC after checking the command status.
+
 ## Declaration-only headers
 
 [Mario’s public interface](../../src/sm64/src/game/flexfov.h.cjc) uses
