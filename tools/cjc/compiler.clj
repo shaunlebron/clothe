@@ -26,7 +26,7 @@
 (defn external-call? [{:keys [native? declared]} op]
   (and native? (simple-symbol? op)
        (not (or (builtins op)
-                (#{'ns 'include 'enum 'defn 'do 'let 'local 'var 'loop 'recur 'return
+                (#{'ns 'include 'enum 'defstruct 'defn 'do 'let 'local 'var 'static 'loop 'recur 'return
                    'when 'while 'dotimes 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
 
@@ -171,6 +171,9 @@
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
+    (and (:native? ctx) (string? form))
+    (do (check (re-matches #"[ -~]*" form) "Expected printable ASCII" form)
+        {:type :native :value (str/replace (pr-str form) "?" "\\?")})
     (and (:native? ctx) (boolean? form)) {:type 'bool :value (if form 1 0)}
     (and (int? form) (= target :c)) {:type 'int :value form}
     (instance? FloatLiteral form)
@@ -229,16 +232,32 @@
     (double? form) 'double
     (boolean? form) 'bool))
 
+(defn pointer-type [item]
+  (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
+        base (if readonly (second item) item)
+        alias (typedef-name base)]
+    (check (or alias (simple-symbol? base)) "Expected pointer target or (const type)" item)
+    (cond-> (cond alias {:pointer alias}
+                  (#{'char 'int 'unsigned 'float 'double} base) {:pointer base}
+                  :else {:record base})
+      readonly (assoc :readonly true))))
+
+(defn binding-type [t]
+  (or (when (simple-symbol? t) t)
+      (struct-type t)
+      (when (and (seq? t) (= '* (first t)) (= 2 (count t)))
+        (pointer-type (second t)))))
+
 (defn bindings [items form]
   (loop [xs (seq items) pairs []]
     (if-not xs
       pairs
       (let [[x sep t] xs
             typed? (= sep :-)
-            type (if typed? (or (struct-type t) t) (literal-type sep))
+            type (if typed? (binding-type t) (literal-type sep))
             values (if typed? (drop 3 xs) (next xs))]
         (check (and (simple-symbol? x) (not (tag x))
-                    (or (simple-symbol? type) (simple-symbol? (:struct type))) (seq values))
+                    type (seq values))
                "Expected name :- type value or name literal" (if (symbol? x) x form))
         (recur (next values) (conj pairs [(vary-meta x assoc :tag type) (first values)]))))))
 
@@ -251,10 +270,11 @@
   (check-fresh env x)
   (let [t (tag x)
         value (expression ctx env init)]
+    (check (or (:native? ctx) (not (or (:pointer t) (:record t)))) "Native pointer required" x)
     (check (and (compatible? t (:type value))
                 (or (not= :native (:type value))
                     (#{'int 'float 'double 'bool 'unsigned} t)
-                    (:struct t) (and (:native? ctx) (host-name? t))))
+                    (:struct t) (:pointer t) (:record t) (and (:native? ctx) (host-name? t))))
            "Initializer does not match declared type" x)
     [(assoc env x t) {:op :declare :name x :value value :source x}]))
 
@@ -369,12 +389,13 @@
         (let [result (analyze-result ctx env returning form)]
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
-        (and (= 'var op) (= 4 (count form)) (= :- (nth form 2)))
+        (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
         (let [x (second form)
-              t (array-type (last form))]
-          (check (and (:native? ctx) (not (:readonly t)) (not (tag x))) "Expected writable native array" form)
+              t (or (struct-type (last form)) (array-type (last form)))]
+          (check (and (:native? ctx) (not (:readonly t)) (not (tag x))) "Expected writable native array or struct declaration" form)
           (check-fresh env x)
-          (recur ctx (assoc env x t) more (conj nodes {:op :array :name x :type t :source form})))
+          (recur ctx (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
+                                                      :static? (= op 'static) :source form})))
         (#{'var 'local} op)
         (let [[x init] (single-binding (rest form) form)
               _ (check (= :c (:target ctx)) "Expected native local declaration" form)
@@ -383,34 +404,22 @@
                  scope more (conj nodes decl)))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
-(defn pointer-type [item]
-  (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
-        base (if readonly (second item) item)
-        alias (typedef-name base)]
-    (check (or alias (simple-symbol? base)) "Expected pointer target or (const type)" item)
-    (cond-> (cond alias {:pointer alias}
-                  (#{'int 'unsigned 'float 'double} base) {:pointer base}
-                  :else {:record base})
-      readonly (assoc :readonly true))))
+(defn typed-names [form args]
+  (check (zero? (mod (count args) 3)) "Expected name :- type" form)
+  (mapv (fn [[x sep t]]
+          (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
+          (let [type (or (binding-type t) (typedef-name t)
+                         (when (and (seq? t) (= 'array (first t))) (array-type t)))]
+            (check type "Invalid parameter or field type" t)
+            (vary-meta x assoc :tag type)))
+        (partition 3 args)))
 
 (defn signature-vector [f params]
   (let [[arrow result] (take-last 2 params)
         args (drop-last 2 params)]
-    (check (and (= :-> arrow) (or (simple-symbol? result) (struct-type result)) (not (tag f))
-                (zero? (mod (count args) 3))) "Expected [name :- type ... :-> result]" f)
+    (check (and (= :-> arrow) (or (simple-symbol? result) (struct-type result)) (not (tag f))) "Expected [name :- type ... :-> result]" f)
     [(vary-meta f assoc :tag (or (struct-type result) result))
-     (mapv (fn [[x sep t]]
-             (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
-             (cond
-               (simple-symbol? t) (vary-meta x assoc :tag t)
-               (struct-type t) (vary-meta x assoc :tag (struct-type t))
-               (typedef-name t) (vary-meta x assoc :tag (typedef-name t))
-               (and (seq? t) (= '* (first t)) (= 2 (count t)))
-               (vary-meta x assoc :tag (pointer-type (second t)))
-               (and (seq? t) (= 'array (first t)))
-               (vary-meta x assoc :tag (array-type t))
-               :else (check false "Invalid parameter type" t)))
-           (partition 3 args))]))
+     (typed-names f args)]))
 
 (defn analyze [{:keys [target scalar-only?] :as ctx} [op f params & body :as form]]
   (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
@@ -522,14 +531,19 @@
     (str "{" (str/join ", " (map #(emit-expr target %) (:args value))) "}")
     (emit-expr target value)))
 
+(defn declaration [target x]
+  (if (:element (tag x))
+    (array-declaration x (tag x))
+    (str (type-name target (tag x)) (when-not (or (:record (tag x)) (:pointer (tag x))) " ") (identifier x))))
+
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]
     (apply str
-      (for [{:keys [op name type lhs value test body otherwise source bound gnu89?]} nodes]
+      (for [{:keys [op name type lhs value test body otherwise source bound gnu89? static?]} nodes]
         (str (line-directive file source) indent
              (case op
-               :array (str (array-declaration name type) ";")
-               :declare (str (type-name target (tag name)) " " (identifier name) " = " (emit-initializer target value) ";")
+               :storage (str (when static? "static ") (declaration target name) ";")
+               :declare (str (declaration target name) " = " (emit-initializer target value) ";")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
@@ -560,12 +574,9 @@
              "\n")))))
 
 (defn emit-function [target linkage file {:keys [name params source body]}]
-  (let [decl (fn [x]
-               (if (:element (tag x))
-                 (array-declaration x (tag x))
-                 (str (type-name target (tag x)) (when-not (or (:record (tag x)) (:pointer (tag x))) " ") (identifier x))))]
+  (let [decl #(declaration target %)]
     (str (line-directive file source) linkage (decl name)
-         "(" (str/join ", " (map decl params)) ") {\n"
+         "(" (if (and (= target :c) (empty? params)) "void" (str/join ", " (map decl params))) ") {\n"
          (emit-block target file "    " body) "}\n")))
 
 ;; C++, Objective-C and Objective-C++ accept the same native subset.
@@ -632,6 +643,15 @@
         (do (check (and (empty? more) (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
                    "Expected a local header name" form)
             [globals (conj lines (str "#include \"" (get include-paths arg arg) "\"\n"))])
+        defstruct
+        (let [[fields] more]
+          (check (and (simple-symbol? arg) (= 1 (count more)) (vector? fields) (seq fields))
+                 "Expected (defstruct name [field :- type ...])" form)
+          (let [members (typed-names form fields)]
+            (check (apply distinct? (map identifier members)) "Duplicate struct field" form)
+            [globals (conj lines (str "struct " (identifier arg) " {\n"
+                                      (apply str (for [x members] (str "    " (declaration target x) ";\n")))
+                                      "};\n"))]))
         enum
         (let [names (rest form)]
           (check (seq names) "Expected enum constants" form)
@@ -642,7 +662,7 @@
 (defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?
                                     native-globals exports] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum} (first %))) forms)
+  (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum 'defstruct} (first %))) forms)
         [env lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))
         vars (when native? native-globals)
@@ -681,7 +701,7 @@
                (fs/strip-ext (fs/file-name filename)))]
     (mapv (fn [kind]
             (let [[target suffix] (formats kind)
-                  linkage (when (= kind :c-header) (if (:standalone options) "static inline " "static "))]
+                  linkage (when (= kind :c-header) (if (and (:standalone options) (not (:c89? options))) "static inline " "static "))]
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
                                 (assoc options :linkage linkage :shared? (boolean (some #{:glsl} outputs))))

@@ -16,8 +16,10 @@ automatically. Use `--common` for shared files, `--manifold` for shared files
 and `_cjc/Aim.h`, or `--film` for the film shader alone. With `--check`, the command
 checks all outputs without writing and reports missing or stale files.
 
-Commit the CJC sources and handwritten `.in` templates. The generator fills
-empty marked sections in memory and writes the results into an ignored
+Commit the CJC sources. For mixed files, commit a handwritten `.in` template
+with one `#include_cjc "src/_common/projection.clj"` or similar line per input.
+The generator expands registered, repository-relative `.cjc` and `.clj` includes
+and leaves ordinary C includes alone. It writes the results into an ignored
 `_cjc/` directory beside each module or template. For example,
 `src/_common/zoom.h.cjc` produces `src/_common/_cjc/zoom.h`. The film shader
 goes in `film/web/_cjc/vertex.glsl`. Identical outputs keep their timestamps.
@@ -133,7 +135,7 @@ to locate native compiler errors in the source.
 For generated sections in a C translation unit, the embedding script
 can provide sets of writable host variables (`:native-globals`) and functions needing external linkage
 (`:exports`). These options apply to native-only modules. The surrounding
-C owns the actual declarations and struct layouts.
+C supplies the foreign declarations and layouts.
 
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
 Write `p :- (* (const float))` for `const float *p`, or
@@ -175,13 +177,19 @@ and [zoom.h.cjc](../../src/_common/zoom.h.cjc) for magnification and zoom return
 [Billboard](../../src/_common/billboard.h.cjc) supplies sprite rotation.
 [Guide](../../src/_common/guide.h.cjc) supplies the slider and fade.
 [Visibility](../../src/_common/visibility.h.cjc) computes interval bounds
-and subdivides screen regions to find visible faces. Its C89 header owns
-the range layout and constructor.
+and subdivides screen regions to find visible faces.
 [Stock fit](../../src/_common/stock_fit.h.cjc) computes edge bounds, performs
-the FOV search and updates the lower blend. Its native wrapper owns the
-persistent cache.
-The public headers supply their own structs, environment handling and include guards.
-Use `bb tools/cjc/generate.clj` to update the marked sections. The camera
+the FOV search and updates the lower blend.
+
+Declare native structs before functions, for example
+`(defstruct flex-range [lo :- double, hi :- double])`. A block-local
+`(var r :- (struct flex-range))` needs its fields written before use.
+`(static last :- (struct flex-stock-cache))` starts zeroed and persists
+across calls within the translation unit. Both forms also accept arrays.
+Native calls accept printable ASCII strings. For example, guide reads
+`(local setting :- (* (const char)) (getenv "FLEX_STOCK_FRAME"))`.
+
+Use `bb tools/cjc/generate.clj` to refresh the headers. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
 The original C functions in
 [reference_endpoint.h](reference_endpoint.h) and [reference_zoom.h](reference_zoom.h)
@@ -308,8 +316,8 @@ files. Use the same debug setting as the build being checked.
 
 [The projection module](../../src/_common/projection.clj) uses the same
 declaration. Its host supplies vector helpers and stereographic functions.
-Use `bb tools/cjc/generate.clj` to refresh marked regions in the
-existing C header and shader, plus the sphere function in the film vertex
+Use `bb tools/cjc/generate.clj` to regenerate the
+projection header and shader, plus the sphere function in the film vertex
 shader. Shared `vec2` components use `plane.x` and `plane.y` in both
 backends. The games read those generated files directly.
 

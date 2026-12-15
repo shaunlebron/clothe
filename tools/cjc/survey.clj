@@ -36,7 +36,6 @@
 
 (defn clean [text]
   (-> text
-      (str/replace #"(?ms)^/(?:/|\*) BEGIN GENERATED from [^\n]+\n.*?^/(?:/|\*) END GENERATED from [^\n]+" blank)
       (str/replace #"(?s)/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'" blank)
       strip-embedded))
 

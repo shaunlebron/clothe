@@ -307,6 +307,7 @@ static int panini(void) {
 #include "reference_guide.h"
 
 static int guides(void) {
+    if (flex_keep_stock_frame() != reference_keep_stock_frame()) return 1;
     const float angles[] = {-1,0,1,60,90,179.99f,180,230,360};
     int count = 0;
     for (size_t i=0; i<sizeof angles/sizeof *angles; ++i)

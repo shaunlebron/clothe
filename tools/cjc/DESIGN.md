@@ -85,7 +85,9 @@ Use `foo.h.cjc` and a namespace ending in `.h` for a single header output.
 Use `foo.cjc` for multiple outputs. Existing embedded sources such as
 `projection.clj` retain their established paths. Track CJC inputs and handwritten
 `.in` templates. Write generated headers and shaders into the ignored
-`_cjc/` subdirectory of the module or template directory. Keep the marked slots empty in each template.
+`_cjc/` subdirectory of the module or template directory. Prefer one self-contained module. Use a template only when combining
+handwritten code and generated functions. Each `#include_cjc "src/_common/projection.clj"`
+names a registered input from the repository root. Expand it once during generation.
 
 ## How a proposal becomes a decision
 
@@ -169,7 +171,7 @@ before a shift or complement. See the [visibility implementation](../../src/_com
 | Decision | Evidence |
 | --- | --- |
 | Keep the inverse search in a native module alongside the shared forward map | [HUD projection](../../src/_common/projection.h.cjc) and [forward projection](../../src/_common/projection.clj) |
-| Pass persistent storage into generated functions and keep its lifetime in C | [Stock fit](../../src/_common/stock_fit.h.cjc) and its [wrapper](../../src/_common/stock_fit.h.in) |
+| Keep the static cache in a small wrapper and pass it explicitly to the update function | [Stock fit](../../src/_common/stock_fit.h.cjc) |
 | Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.cjc) and [visibility](../../src/_common/visibility.h.cjc) |
 | Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.cjc) and [resolution sampler](../../src/_common/bake_sample.h.cjc) |
 | Build in Babashka and share only the portable core | [Projection experiments](../../goals/replace-c-with-lightweight-clojure.md) |

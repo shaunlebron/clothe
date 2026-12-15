@@ -389,6 +389,10 @@ int main(void) {
                "(defn f [:-> int] (dotimes [i 1] (var sampled :- int 0)) sampled)"
                "(defn f [:-> int] (dotimes [i 2] (continue)) i)"
                "(defn f [:-> int] (dotimes [i 2] (set! i 1)) 1)"
+               "(defstruct point []) (defn f [:-> int] 0)"
+               "(defstruct point [a-b :- float, a_b :- int]) (defn f [:-> int] 0)"
+               "(defstruct point [x :-]) (defn f [:-> int] 0)"
+               "(defn f [:-> int] (static x :- int) 0)"
                "(enum A A) (defn f [:-> int] A)"
                "(include \"../other.h\") (defn f [:-> int] 1)"]]
     (let [input (str "(ns test.h {:outputs [:c-header]}) (include \"table.h\") " bad)]
@@ -441,6 +445,7 @@ int main(void) {
         targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"]
+                                  (map #(str % ".cjc") cjc.generate/camera-headers)
                                   (map #(str (first %) ".in") targets) (map second targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
@@ -455,11 +460,19 @@ int main(void) {
       (generate)
       (assert (= (common "_cjc/resolution.h") (slurp header)))
       (assert (empty? (:out (generate)))))
+    (doseq [header cjc.generate/camera-headers
+            :let [output (cjc.generate/output-path header)]]
+      (assert (= (slurp (path output)) (slurp (fs/file dir output)))))
+    (let [directive "#include_cjc \"a.cjc\""]
+      (assert (= (str "#include \"a.h\"\n" cjc.generate/banner "a.cjc\nbody\n")
+                 (cjc.generate/assemble (str "#include \"a.h\"\n" directive "\n") [["a.h" "a.cjc" "body"]])))
+      (doseq [bad ["" (str directive "\n#include_cjc bad") "#include_cjc \"other.cjc\"" (str directive "\n" directive) (str directive "\n#include_cjc \"extra.clj\"")]]
+        (assert (try (cjc.generate/assemble bad [["a.h" "a.cjc" "body"]]) false
+                     (catch clojure.lang.ExceptionInfo _ true)))))
     ;; Both sections must be restored from source in one pass.
     (let [f (fs/file dir "src/_common/_cjc/projection.h")
           original (slurp f)]
-      (spit f (reduce #(cjc.generate/replace-block %2 %1 "stale\n") original
-                      ["src/_common/projection.clj" "src/_common/projection.h.cjc"]))
+      (spit f (str cjc.generate/banner "stale\n"))
       (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script)
       (assert (= original (slurp f))))
     (doseq [name (distinct (map first targets))]
@@ -498,13 +511,18 @@ int main(void) {
       (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common/_cjc") "-I" (path "src/_common")
            (path "src/_common/tests/test_resolution.c")))
     (aim-tests dir)
-    (doseq [header cjc.generate/camera-headers
+    (doseq [header (conj cjc.generate/camera-headers "src/_common/projection.h")
             :let [source (str header ".cjc")
                   code (cjc.generate/camera-code header {:debug-file source})
                   debug (out (str "debug/" (fs/file-name header)))]]
       (assert (str/includes? code "#line "))
       (assert (str/includes? code (pr-str source)))
-      (spit debug (cjc.generate/replace-block source (slurp (path (cjc.generate/output-path header))) code))
+      (spit debug (if (= header "src/_common/projection.h")
+                    (cjc.generate/assemble (slurp (path (str header ".in")))
+                                           (for [[name input original] (cjc.generate/outputs #{:common})
+                                                 :when (= header name)]
+                                             [name input (if (= input source) code original)]))
+                    (str "#include <math.h>\n" code)))
       (when (= header "src/_common/projection.h")
         (run {} "clang++" "-x" "c++" "-std=c++17" "-pedantic-errors" "-fsyntax-only" debug))
       ;; OpenCE uses GNU89 on the web and on desktop.
