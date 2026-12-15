@@ -16,7 +16,8 @@
                      "src/_common/stock_fit.h" "src/_common/visibility.h"])
 
 (def port-sources
-  {:q1 ["src/q1/WinQuake/flex/particle.h.cjc"]
+  {:doom ["src/doom/flex/angles.h.cjc"]
+   :q1 ["src/q1/WinQuake/flex/particle.h.cjc"]
    :q2 ["src/q2/flex/particle.h.cjc" "src/q2/flex/palette.h.cjc"
         "src/q2/flex/capture.h.cjc"]
    :marathon ["src/marathon/flex/mercator.h.cjc"]})
@@ -115,10 +116,11 @@
     ["--common"] (refresh false #{:common})
     ["--marathon"] (refresh false #{:common :marathon})
     ["--q1"] (refresh false #{:common :q1})
+    ["--doom"] (refresh false #{:common :doom})
     ["--q2"] (refresh false #{:common :q2})
     ["--film"] (refresh false #{:film})
     ["--manifold"] (refresh false #{:common :aim})
-    (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check|--common|--film|--manifold|--marathon|--q1|--q2]" {}))))
+    (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check|--common|--doom|--film|--manifold|--marathon|--q1|--q2]" {}))))
 
 (when (= *file* (System/getProperty "babashka.file"))
   (compile/run-cli main))

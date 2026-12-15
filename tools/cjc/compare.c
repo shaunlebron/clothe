@@ -356,6 +356,30 @@ static int boards(void) {
 #include "coverage.h"
 #include "reference_stock_fit.h"
 #include "quake.h"
+#include "../../src/doom/flex/_cjc/angles.h"
+
+static int check_doom_angles(void) {
+    for (int face = 0; face < 6; ++face)
+        for (int y = -360; y <= 360; y += 45)
+            for (int p = -180; p <= 180; ++p) {
+                double yaw = y, pitch = p * .5, roll = 0;
+                struct doom_face_angles a = doom_face_view(face, yaw, pitch);
+                switch (face) {
+                    case 1: yaw -= 90; roll = -pitch; pitch = 0; break;
+                    case 2: yaw += 180; pitch = -pitch; break;
+                    case 3: yaw += 90; roll = pitch; pitch = 0; break;
+                    case 4: pitch -= 90; break;
+                    case 5: pitch += 90; break;
+                }
+                if (fabs(pitch) > 90) {
+                    pitch = copysign(180, pitch) - pitch;
+                    yaw += 180;
+                    roll += 180;
+                }
+                if (a.yaw != yaw || a.pitch != pitch || a.roll != roll) return 1;
+            }
+    return 0;
+}
 
 static int check_quake_views(void) {
     const int axes[][3] = {{1,2,3},{2,-1,3},{-1,-2,3},{-2,1,3},{3,2,-1},{-3,2,1}};
@@ -500,7 +524,8 @@ static int particles(void) {
 }
 
 static int coverage(void) {
-    if (check_quake_views() || check_palette() || table_test(0) != 3 || table_test(1) != 18) return 1;
+    if (check_doom_angles() || check_quake_views() || check_palette()) return 1;
+    if (table_test(0) != 3 || table_test(1) != 18) return 1;
     if (particles() || remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
     for (int mask=0; mask<64; ++mask) {
         if (detail_mask(mask,0) != mask || detail_mask(mask,1) != (mask|64)) return 1;
