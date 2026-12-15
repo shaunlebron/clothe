@@ -27,7 +27,7 @@
         "src/q1/WinQuake/flex/state.h.cjc" "src/q1/WinQuake/flex/capture.h.cjc"]
    :q2 ["src/q2/flex/particle.h.cjc" "src/q2/flex/palette.h.cjc"
         "src/q2/flex/capture.h.cjc" "src/q2/flex/software.h.cjc"]
-   :sm64 ["src/sm64/src/game/flexfov.h.cjc"
+   :sm64 ["src/sm64/src/game/flexfov.h.cjc" "src/sm64/src/game/state.h.cjc"
           "src/sm64/src/game/web_controls.h.cjc" "src/sm64/src/game/controls.h.cjc"
           "src/sm64/src/game/capture.h.cjc"
           "src/sm64/src/game/display_list.h.cjc" "src/sm64/src/game/quad.h.cjc"

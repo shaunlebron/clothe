@@ -393,7 +393,7 @@ static int boards(void) {
 #include "quake.h"
 struct GraphNodePerspective { float near, far; };
 static int captureDepthBits, captureActive, flexEnabled;
-static float radialFogWeight, fogNear, fogFar;
+static float radialFogWeight;
 static int flexfov_is_on(void) { return flexEnabled; }
 #include "../../src/sm64/src/game/_cjc/fog.h"
 
