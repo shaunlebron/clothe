@@ -14,7 +14,7 @@
 
 (defn tag [x] (:tag (meta x)))
 
-;; Signatures put the result first. Only earlier functions are callable.
+;; Signatures put the result first. CJC functions must precede their callers.
 (def builtins
   '{vec2 [vec2 double double] vec3 [vec3 double double double]
     .x [double vec2] .y [double vec2]
@@ -23,7 +23,16 @@
     atan [double double] sinh [double double]
     normalize [vec3 vec3]})
 
-(defn signature [{:keys [target functions]} op [a b c :as types]]
+;; Fallback belongs only in the default arm of signature. An invalid
+;; intrinsic or a forward reference must never become an external call.
+(defn external-call? [{:keys [native? declared]} op]
+  (and native? (simple-symbol? op)
+       (not (or (builtins op)
+                (#{'ns 'include 'enum 'defn 'let 'local 'var 'loop 'recur 'return
+                   'when 'while 'dotimes 'break 'continue 'aset 'get} op)))
+       (not (declared (identifier op)))))
+
+(defn signature [{:keys [target functions] :as ctx} op [a b c :as types]]
   (let [scalar? (#{'double 'float} a)
         integer? (and (= target :c) (= a 'int))]
     (case op
@@ -39,7 +48,7 @@
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
                       ['bool a b]
                       scalar? ['bool a a])
-      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #{'bool} types))
+      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #{'bool :native} types))
                  (cons 'bool types))
       (tanf atanf fabsf fminf fmaxf copysignf)
       (when (and (= target :c)
@@ -55,9 +64,9 @@
       float (when (and (= target :c) (#{'double 'int} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
       if (when (and (#{'int 'bool} a) b (= b c)) [b a b b])
-      (functions op))))
+      (or (functions op) (when (external-call? ctx op) (cons :native types))))))
 
-;; Native members have no CJC schema. Keep their type unknown until a
+;; Native members and unregistered calls have no CJC schema. Keep their type unknown until a
 ;; declaration or a call with a known result gives us a concrete type.
 (defn compatible? [expected actual]
   (or (= expected actual) (= :native actual)))
@@ -67,17 +76,18 @@
     (check field "Expected .field or ->field" selector)
     {:owner owner :access access :field (symbol field) :type :native}))
 
-(defn variable [target locals form]
+(defn variable [{:keys [target native?]} locals form]
   (let [[root & path] (str/split (str form) #"(?=->|\.)")
-        x (symbol root)]
-    (check (locals x) "Unknown variable" form)
+        x (symbol root)
+        t (or (locals x) (when (and native? (re-matches #"[A-Z][A-Z0-9_]*" root)) :native))]
+    (check t "Unknown variable" form)
     (reduce (fn [owner selector]
               (cond
                 (and (= 'vec2 (:type owner)) (#{".x" ".y"} selector))
                 (assoc (member owner selector) :type 'double)
                 (and (= target :c) (not (#{'vec2 'vec3} (:type owner)))) (member owner selector)
                 :else (check false "Invalid shader selector" form)))
-            {:type (locals x) :name x} path)))
+            {:type t :name x} path)))
 
 (defn native-signature [op types]
   (when (some #{:native} types)
@@ -95,6 +105,8 @@
 
 (defrecord FloatLiteral [text])
 
+(declare analyze-call)
+
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
@@ -104,25 +116,29 @@
     (do (check (= target :c) "Float suffixes require a native target" form)
         {:type 'float :value (:text form)})
     (double? form) {:type 'double :value form}
-    (symbol? form) (variable target locals form)
+    (symbol? form) (variable ctx locals form)
     (and (= target :c) (seq? form) (= 'get (first form)))
     (do (check (and (= 3 (count form)) (simple-symbol? (last form))) "Expected (get value selector)" form)
         (member (expression ctx locals (second form)) (last form)))
-    (seq? form)
-    (let [[op & args] form
-          nodes (mapv #(expression ctx locals %) args)
-          types (mapv :type nodes)
-          [result & params] (or (native-signature op types) (signature ctx op types))]
-      (check (and result (not= 'void result) (= (count types) (count params))
-                  (every? true? (map compatible? params types))
-                  (not (and (some #{:native} types) (#{'min 'max 'mix} op))))
-             (str "Invalid call " op " " types) form)
-      ;; The native integer conditional reads the selected operand twice.
-      (when (and (= result 'int) (#{'min 'max} op))
-        (check (every? #(or (:name %) (:value %)) nodes)
-               "Bind integer min/max arguments to locals first" form))
-      {:type result :op op :args nodes})
-    :else (check false "Expected a floating-point number, variable or call" form)))
+    (seq? form) (analyze-call ctx locals form false)
+    :else (check false "Expected a number, variable or call" form)))
+
+(defn analyze-call [ctx locals [op & args :as form] statement?]
+  (let [nodes (mapv #(expression ctx locals %) args)
+        types (mapv :type nodes)
+        [result & params] (or (native-signature op types) (signature ctx op types))]
+    (check (and result (or statement? (not= 'void result)) (= (count types) (count params))
+                (every? true? (map compatible? params types))
+                (not (and (some #{:native} types) (#{'min 'max 'mix} op))))
+           (str "Invalid call " op " " types) form)
+    (when statement?
+      (check (or (get (:functions ctx) op) (external-call? ctx op))
+             "Expected a function call" form))
+    ;; The native integer conditional reads the selected operand twice.
+    (when (and (= result 'int) (#{'min 'max} op))
+      (check (every? #(or (:name %) (:value %)) nodes)
+             "Bind integer min/max arguments to locals first" form))
+    {:type result :op op :args nodes}))
 
 (defn check-fresh [env x]
   (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
@@ -182,7 +198,7 @@
         {:op :return :value value})
       if
       (let [test (expression ctx env arg)]
-        (check (and (= 'bool (:type test)) (= 2 (count body))) "Expected condition and two statements" form)
+        (check (and (compatible? 'bool (:type test)) (= 2 (count body))) "Expected condition and two statements" form)
         {:op :when :test test
          :body (analyze-block ctx env [(first body)])
          :otherwise (analyze-block ctx env [(second body)])})
@@ -210,13 +226,13 @@
              :body (analyze-block (assoc ctx :in-loop true) (assoc env i 'int) body)}))
       (when while)
       (let [test (expression ctx env arg)]
-        (check (and (= 'bool (:type test)) (seq body)) "Expected condition and body" form)
+        (check (and (compatible? 'bool (:type test)) (seq body)) "Expected condition and body" form)
         {:op (if (= op 'while) :while :when) :test test
          :body (analyze-block (assoc ctx :in-loop (or in-loop (= op 'while))) env body)})
       (break continue)
       (do (check (and in-loop (= 1 (count form))) "Expected loop control inside a loop" form)
           {:op (keyword op)})
-      (check false "Unknown statement" form))))
+      {:op :call :value (analyze-call ctx env form true)})))
 
 ;; A binding consumes either name/value or name/:-/type/value.
 (defn bindings [items form]
@@ -333,7 +349,7 @@
       :else (name t))))
 
 (def c-names
-  '{vec2 "flex_make2" vec3 "flex_make3" normalize "flex_normalize" abs "fabsf" copysign "copysignf"})
+  '{vec2 "flex_make2" vec3 "flex_make3" normalize "flex_normalize" abs "fabsf"})
 
 (defn emit-expr [target {:keys [name value op args type field owner access]}]
   (cond
@@ -393,6 +409,7 @@
         (str (line-directive file source) indent
              (case op
                :declare (str (type-name target (:type value)) " " (identifier name) " = " (expr value) ";")
+               :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
                :dotimes (let [i (identifier name)]
@@ -502,7 +519,7 @@
            (conj lines (str "enum { " (str/join ", " (map identifier names)) " };\n"))])))
     [{} []] forms))
 
-(defn emit [target forms {:keys [externs only linkage standalone debug-file]}]
+(defn emit [target forms {:keys [externs only linkage standalone debug-file shared?]}]
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum} (first %))) forms)
         [globals lines] (preamble target decls)]
     (check (seq forms) "Expected a function" forms)
@@ -510,6 +527,9 @@
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals globals
                   :scalar-only? scalar-only?
+                  :native? (and (= target :c) (not shared?))
+                  :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
+                                                (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)
                                scalar-only? (dissoc 'vec2 'vec3))})
            output lines]
@@ -537,7 +557,7 @@
                   linkage (when (= kind :c-header) (if (:standalone options) "static inline " "static "))]
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
-                                (assoc options :linkage linkage))
+                                (assoc options :linkage linkage :shared? (boolean (some #{:glsl} outputs))))
                           (catch clojure.lang.ExceptionInfo e
                             (throw (ex-info (str (when-not (:standalone options) (str filename " "))
                                                  kind " " (ex-message e))

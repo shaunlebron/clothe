@@ -68,6 +68,26 @@ This declares a float without inserting a cast. The same optional `:- type`
 works in `var` and grouped `let` bindings. Bind a field to a typed
 local before using it in type-dependent operations such as `min` or `mix`.
 
+## Calling native code
+
+A native-only module may call external functions by name in expressions
+and as statements. Provide declarations through an included header or the
+enclosing source file. The native compiler checks external names and arguments.
+CJC still validates its own operators, intrinsic signatures and calls to
+earlier definitions. Modules with a GLSL output require known functions
+on both targets.
+
+```clojure
+(local distance :- float (sqrtf squared))
+(when (ready) (update-camera state distance))
+```
+
+This calls `sqrtf`, `ready` and `update_camera` directly. Use `:-` when an
+unknown result supplies the type of a local. You can pass a result straight
+to another call or return it without a hint. Bare uppercase identifiers
+such as `GL_TEXTURE_2D` pass through as native constants. Other variables
+must be bound. Use `--debug` to locate native compiler errors in the source.
+
 ## Float literals and native math
 
 Use `0.5f` for a native float and `0.5` for a double. Decimal exponents

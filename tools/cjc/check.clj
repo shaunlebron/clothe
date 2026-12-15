@@ -147,8 +147,7 @@
           (spit source (str "(ns fields.h {:outputs [:c-header]})\n"
                             "(defn update-sample [p :- (* sample) :-> int]\n" body ")"))
           (let [module (compiler/read-module (slurp source))
-                options {:standalone true :debug-file source
-                         :externs '{fetch [{:record sample} {:record sample}]}}
+                options {:standalone true :debug-file source}
                 code (:code (first (compiler/compile-module module source options)))]
             (spit client (str "struct sample { struct { int last_ms; } pos; const int fixed; };\n"
                               "static int calls;\n"
@@ -160,11 +159,41 @@
         (compile-body "(local old :- int p->pos.last-ms)\n(set! p->pos.last-ms (+ old 1))\n(get (get (fetch p) ->pos) .last-ms)")
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)
-        (doseq [bad ["p->missing" "p.pos.last-ms" "(set! p->fixed 1)\n0"]]
+        (doseq [bad ["p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"]]
           (compile-body bad)
           (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
                                            "clang" "-x" lang "-fsyntax-only" (str client))]
             (assert (and (pos? exit) (str/includes? err "fields.h.cjc:3:")) err)))))))
+
+(defn native-call-tests [dir]
+  (let [source (fs/file dir "calls.h.cjc")
+        client (fs/file dir "calls.c")
+        header (fs/file dir "native.h")
+        exe (str (fs/path dir "calls"))]
+    (spit header "#define OFFSET 2
+static int count;
+static int next_value(void) { return ++count; }
+static int active(void) { return count == 1; }
+static void increment(int x) { count += x; }
+static int current(void) { return count; }")
+    (spit source "(ns calls.h {:outputs [:c-header]})
+(include \"native.h\")
+(defn update-camera [i :- int :-> void] (increment i))
+(defn run-test [:-> int]
+  (local distance :- float (sqrtf 9f))
+  (local first :- int (next-value))
+  (when (and (active) (= first 1)) (update-camera (+ first OFFSET)))
+  (increment (int distance))
+  (current))")
+    (run {} "bb" (str (file "compile.clj")) (str source) dir)
+    (spit client "#include \"calls.h\"\nint main(void) { return run_test() != 7; }")
+    (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
+      (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe))
+    (let [module (compiler/read-module
+                   "(ns calls {:outputs [:c-header :glsl]}) (defn f [:-> double] (unknown))")]
+      (assert (try (compiler/compile-module module "calls.cjc" {:standalone true}) false
+                   (catch clojure.lang.ExceptionInfo e (= :c-header (:output (ex-data e)))))))))
 
 (defn float-tests []
   (let [forms (compiler/read-forms
@@ -190,6 +219,13 @@
                "(defn f [out :- (array float 4) :-> void] (aset out 0 1))"
                "(defn f [out :- (array int n) :-> void] (aset out 0 1))"
                "(defn f [x :- float] x)"
+               "(defn f [:-> int] (local x (external)) x)"
+               "(defn f [:-> int] (unknown bad-argument))"
+               "(defn f [:-> int] (invalid/name))"
+               "(defn f [:-> int] (later)) (defn later [:-> int] 1)"
+               "(defn f [:-> int] 1) (defn g [:-> int] (f 1))"
+               "(defn f [:-> void] (log-value 1)) (defn g [:-> int] (f))"
+               "(defn f [:-> int] (min (external) 1))"
                "(defn f [x :- (typedef A B) :-> float] x.a)"
                "(defn f [x :- int :-> int] (local y 1) (set! y x) y)"
                "(defn f [p :- (* sample) :-> int] (local y p->field) y)"
@@ -319,6 +355,7 @@
         (float-tests)
         (negative-tests)
         (member-tests (str dir))
+        (native-call-tests (str dir))
         (native-block-tests (str dir))
         (module-tests (str dir))
         (regeneration-test (str dir))
