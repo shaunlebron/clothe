@@ -254,6 +254,14 @@ an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
 appears once in the emitted call. Native evaluation order applies.
 
+## C++ vector ownership
+
+[Marathon’s mesh](../../src/marathon/flex/mesh.h.cjc) calls
+`(arc->points.push_back x)` directly. The C++ [owner](../../src/marathon/flex/arcboard.h)
+keeps both vectors alive through the draw. The vertex helper takes a pointer
+to the surface parameters that the original lambda captured. No allocation
+or copying of the vectors crosses that call.
+
 ## OpenGL buffers and strings
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
