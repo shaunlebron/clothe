@@ -527,9 +527,10 @@ whole gravity turn in CJC. Its [template](../../src/manifold/Aim.h.in) keeps
 the foreign declarations, storage and build-specific address helpers in C.
 Functions marked `^:export` have external linkage. Use the generator to assemble them with the template.
 
-`bb tools/cjc/manifold.clj` compares sixteen optimized Win64 camera builds
+`bb tools/cjc/manifold.clj` compares 19 optimized Win64 camera builds
 with the [aim](manifold/reference.h), [face](manifold/reference_face.h), [channel](manifold/reference_channel.h),
-[HUD](manifold/reference_hud.h) and [camera](manifold/reference_camera.h)
+[HUD](manifold/reference_hud.h), [camera](manifold/reference_camera.h) and
+[player](manifold/reference_player.c)
 references using the installed Clang.
 It runs as part of the suite without launching the game. This is a strict
 migration check. If the compiler changes register allocation or you change

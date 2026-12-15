@@ -271,6 +271,13 @@ The earlier `#pp (...)` tag added four columns at each level. Use the
 compact spelling for `include`, `when` and `if` only. The template marker
 `#include_cjc` belongs to the generator and disappears during assembly.
 
+When native declarations have to appear between groups of functions, use
+a template with one insertion per group. Manifold Garden’s [Win64 player](../../src/manifold/camera.c.in)
+puts the mode-specific headers after Unity declarations and before render
+callbacks. Keep the gameplay frame counter inside the branch that decides
+when to advance it. The checks poll title and camera state in different
+orders, and a common early return changed the optimized code.
+
 ## Native macros
 
 Write a function-like C macro as a native call. The host preprocessor

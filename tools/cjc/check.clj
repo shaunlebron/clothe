@@ -712,6 +712,7 @@ using Rows = std::array<Row,2>;
     (doseq [[flag input] [["--marathon" (first (cjc.generate/port-sources :marathon))]
                           ["--manifold" "src/manifold/Aim.h.cjc"]
                           ["--manifold" "src/manifold/Camera.h.cjc"]
+                          ["--manifold" "src/manifold/Render.h.cjc"]
                           ["--common" "src/_common/projection_math.h.cjc"]
                           ["--film" cjc.generate/projection]]]
       (let [source (fs/file dir input)
@@ -758,7 +759,7 @@ using Rows = std::array<Row,2>;
 (defn aim-tests [dir]
   (run {} "bb" (str (file "manifold.clj")))
   (let [rotation (re-find #"(?m)^typedef struct \{[^}]+\} Rotation;"
-                          (slurp (path "src/manifold/camera.c")))
+                          (slurp (path "src/manifold/camera.c.in")))
         similarity #(re-find #"(?ms)^static float similarity\(.*?^\}" (slurp %))
         original (similarity (file "manifold/reference.h"))
         generated (similarity (path "src/manifold/_cjc/Aim.h"))]

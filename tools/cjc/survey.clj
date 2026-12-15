@@ -13,7 +13,7 @@
     (str/split files #"\u0000")))
 
 (defn native-path? [path]
-  (re-find #"(?i)\.(c|h|h\.in|mm\.in|cc|cpp|cxx|hh|hpp|hxx|m|mm|inc|inl)$" path))
+  (re-find #"(?i)\.(c|h|c\.in|h\.in|mm\.in|cc|cpp|cxx|hh|hpp|hxx|m|mm|inc|inl)$" path))
 
 (defn native-paths [] (filter native-path? (tracked-paths)))
 
@@ -21,7 +21,7 @@
   (cond
     (fs/sym-link? (fs/path root path)) :alias
     (= "src/_common/resolution_table.h" path) :generated
-    (re-find #"^tools/cjc/(?:manifold/)?reference(?:_\w+)?\.h$" path) :reference))
+    (re-find #"^tools/cjc/(?:manifold/)?reference(?:_\w+)?\.[ch]$" path) :reference))
 
 ;; Count each native output once, even when several modules feed one template.
 (defn progress []
