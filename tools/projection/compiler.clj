@@ -1,6 +1,7 @@
 (ns projection.compiler
   "A small, explicitly typed subset of Clojure for projection math."
-  (:require [clojure.string :as str]))
+  (:require [babashka.fs :as fs]
+            [clojure.string :as str]))
 
 (defn check [ok message form]
   (when-not ok (throw (ex-info (str message " in " (pr-str form)) {:form form}))))
@@ -62,13 +63,13 @@
     (check (and (:field field) (= (:type field) (:type value))) "Invalid field assignment" form)
     [field value]))
 
-(defn analyze [{:keys [target fields] :as ctx} [op f params body :as form]]
+(defn analyze [{:keys [target fields scalar-only?] :as ctx} [op f params body :as form]]
   (check (and (= op 'defn) (= 4 (count form)) (vector? params)) "Expected defn" form)
   (let [[bindings & statements] (if (and (seq? body) (= 'let (first body)))
                                  (rest body) [[] body])
-        valid? (if (= target :c)
-                 (into '#{double vec2 vec3 bool int float} (keys fields))
-                 '#{double vec2 vec3 bool})]
+        valid? (cond-> '#{double bool}
+                 (not scalar-only?) (into '#{vec2 vec3})
+                 (= target :c) (into (concat '[int float] (keys fields))))]
     (check (and (vector? bindings) (even? (count bindings)) (seq statements)) "Invalid let" body)
     (check (every? #(valid? (tag %)) (cons f params)) "Missing or invalid type" form)
     (let [ids (map identifier (concat params (take-nth 2 bindings)))]
@@ -123,9 +124,9 @@
         atan2 (call (if c? "atan2" "atan"))
         (call (or (and c? (c-names op)) (identifier op)))))))
 
-(defn emit-function [target {:keys [name params decls writes result]}]
+(defn emit-function [target linkage {:keys [name params decls writes result]}]
   (let [decl (fn [t x] (str (type-name target t) " " (identifier x)))]
-    (str (when (= target :c) "static ") (decl (:type result) name)
+    (str linkage (decl (:type result) name)
          "(" (str/join ", " (map #(decl (tag %) %) params)) ") {\n"
          (apply str (for [[x node] decls]
                       (str "    " (decl (:type node) x) " = " (emit-expr target node) ";\n")))
@@ -133,17 +134,73 @@
                       (str "    " (emit-expr target field) " = " (emit-expr target value) ";\n")))
          "    return " (emit-expr target result) ";\n}\n")))
 
-(defn generate [target source {:keys [externs fields only]}]
-  (check (#{:c :glsl} target) "Unknown target" target)
-  (binding [*read-eval* false]
-    (loop [forms (read-string (str "[" source "\n]"))
-           ctx {:target target :fields (when (= target :c) fields)
-                :functions (merge builtins externs)}
-           output []]
-      (if (seq forms)
-        (let [{:keys [name params] :as fn-node} (analyze ctx (first forms))]
-          (check (not (some #(= (identifier name) (identifier %))
-                            (remove #{'.x '.y} (keys (:functions ctx))))) "Duplicate function" name)
-          (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
-                 (cond-> output (or (nil? only) (only name)) (conj (emit-function target fn-node)))))
-        (str/join "\n" output)))))
+;; C++, Objective-C and Objective-C++ accept the same native subset.
+(def formats
+  {:c-header [:c ".h"]
+   :c        [:c ".c"]
+   :cpp      [:c ".cpp"]
+   :objc     [:c ".m"]
+   :objcpp   [:c ".mm"]
+   :glsl     [:glsl ".glsl"]})
+
+(defn read-module [source]
+  (let [reader (java.io.PushbackReader. (java.io.StringReader. source))
+        eof (Object.)
+        [decl & forms] (binding [*read-eval* false]
+                         (vec (take-while #(not (identical? eof %))
+                                          (repeatedly #(read {:eof eof} reader)))))
+        outputs (when (seq? decl) (:outputs (nth decl 2 nil)))]
+    (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
+                (= 3 (count decl)) (map? (nth decl 2)) (= #{:outputs} (set (keys (nth decl 2)))))
+           "Expected (ns name {:outputs [...]})" decl)
+    (check (and (vector? outputs) (seq outputs) (every? formats outputs)
+                (= (count outputs) (count (set outputs))))
+           "Expected distinct supported outputs" outputs)
+    (check (seq forms) "Empty module" decl)
+    {:namespace (second decl) :outputs outputs :forms forms}))
+
+(defn module-stem [{:keys [namespace outputs]} filename]
+  (let [stem (fs/strip-ext (fs/file-name filename))
+        suffix (when (= 1 (count outputs)) (second (formats (first outputs))))
+        target-suffix (fn [s] (some (fn [[_ ext]] (when (str/ends-with? s ext) ext))
+                                    (vals formats)))]
+    (doseq [[label s] [["filename" stem] ["namespace" (str namespace)]]]
+      (check (= suffix (target-suffix s))
+             (if suffix
+               (str "Expected " label " ending in " suffix (when (= label "filename") ".cjc"))
+               (str "Omit the target extension from the " label " for multiple outputs"))
+             s))
+    (if suffix (fs/strip-ext stem) stem)))
+
+(defn emit [target forms {:keys [externs fields only linkage standalone]}]
+  (loop [forms forms
+         ctx (let [scalar-only? (and standalone (= :c target))]
+               {:target target :fields (when (= target :c) fields)
+                :scalar-only? scalar-only?
+                :functions (cond-> (merge builtins externs)
+                             scalar-only? (dissoc 'vec2 'vec3))})
+         output []]
+    (if (seq forms)
+      (let [{:keys [name params] :as fn-node} (analyze ctx (first forms))]
+        (check (not (some #(= (identifier name) (identifier %))
+                          (remove #{'.x '.y} (keys (:functions ctx))))) "Duplicate function" name)
+        (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
+               (cond-> output
+                 (or (nil? only) (only name)) (conj (emit-function target linkage fn-node)))))
+      (str/join "\n" output))))
+
+(defn compile-module
+  "Validate all requested outputs before the caller writes any files."
+  [{:keys [outputs forms] :as module} filename options]
+  (let [stem (if (:standalone options)
+               (module-stem module filename)
+               (fs/strip-ext (fs/file-name filename)))]
+    (mapv (fn [kind]
+            (let [[target suffix] (formats kind)
+                  linkage (when (= kind :c-header) (if (:standalone options) "static inline " "static "))]
+              {:kind kind :filename (str stem suffix)
+               :code (try (emit target forms (assoc options :linkage linkage))
+                          (catch clojure.lang.ExceptionInfo e
+                            (throw (ex-info (str filename " " kind " " (ex-message e))
+                                            (assoc (ex-data e) :output kind) e))))}))
+          outputs)))

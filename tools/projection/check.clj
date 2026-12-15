@@ -18,15 +18,73 @@
    :fields '{flex-endpoint* {.last-ms double .progress float .initialized int .target int}}})
 
 (defn transition []
-  (compiler/generate :c (slurp (file "endpoint.clj")) endpoint))
+  (let [input (file "endpoint.clj")
+        module (compiler/read-module (slurp input))]
+    (assert (= [:c-header] (:outputs module)))
+    (:code (first (compiler/compile-module module input endpoint)))))
+
+(defn module-tests [dir]
+  (let [source (fs/file dir "camera.cjc")
+        out (fs/path dir "generated")
+        compile-file #(p/shell {:continue true :shutdown p/destroy :out :string :err :string}
+                               "bb" (str (file "compile.clj")) (str %) (str out))
+        invoke #(compile-file source)
+        function "(defn ^double half-angle [^double x] (* x 0.5))"
+        module (str "(ns flex.camera {:outputs [:c-header :c :cpp :objc :objcpp :glsl]})\n" function)]
+    (doseq [bad [""
+                 "(ns flex.camera {:outputs []})"
+                 "(ns flex.camera {:outputs [:c :c]})"
+                 "(ns flex.camera {:outputs [:unknown]})"
+                 "(ns flex.camera {:outputs [:c :glsl]}) (defn ^int f [^int x] x)"
+                 "(ns flex.camera {:outputs [:c]})"
+                 "(ns flex.camera.c {:outputs [:c :glsl]})"]]
+      (spit source (str bad "\n" function))
+      (assert (not (zero? (:exit (invoke)))))
+      (assert (not (fs/exists? out))))
+    (let [single (fs/file dir "camera.c.cjc")]
+      (doseq [bad ["(ns flex.camera {:outputs [:c]})"
+                   "(ns flex.camera.cpp {:outputs [:c]})"
+                   "(ns flex.camera.cpp {:outputs [:cpp]})"
+                   "(ns flex.camera {:outputs [:c :glsl]})"
+                   "(ns flex.camera.c {:outputs [:c]}) (defn ^vec2 f [^double x] (vec2 x x))"]]
+        (spit single (str bad "\n" function))
+        (assert (not (zero? (:exit (compile-file single)))))
+        (assert (not (fs/exists? out)))))
+    (spit source module)
+    (fs/create-dirs out)
+    (let [existing (fs/file out "camera.glsl")]
+      (spit existing "// handwritten")
+      (assert (str/includes? (:err (invoke)) "Refusing to replace"))
+      (assert (= "// handwritten" (slurp existing)))
+      (assert (not (fs/exists? (fs/path out "camera.h"))))
+      (fs/delete existing))
+    (let [result (invoke)] (assert (zero? (:exit result)) (:err result)))
+    ;; Each single-output module must find the identical file already generated above.
+    (doseq [[kind [_ suffix]] compiler/formats]
+      (let [single (fs/file dir (str "camera" suffix ".cjc"))]
+        (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n" function))
+        (let [result (compile-file single)]
+          (assert (and (zero? (:exit result)) (empty? (:out result))) (str result)))))
+    (doseq [ext ["c" "cpp" "m" "mm"]]
+      (run {} "clang" "-Wall" "-Werror" "-c" (str (fs/path out (str "camera." ext)))
+           "-o" (str (fs/path out (str ext ".o")))))
+    (let [client (fs/file dir "client.c")]
+      (spit client "#include \"generated/camera.h\"\nint main(void) {return half_angle(6.0) != 3.0;}\n")
+      (run {} "cc" (str client) "-o" (str (fs/path dir "client")))
+      (run {} (str (fs/path dir "client"))))
+    (assert (str/includes? (slurp (fs/file out "camera.glsl")) "float half_angle(float x)"))
+    (let [result (invoke)]
+      (assert (and (zero? (:exit result)) (empty? (:out result)))))
+    (println "Verified module output selection, native compilation and unchanged rebuilds")))
 
 (defn negative-tests []
-  (doseq [[target input options] [[:glsl (slurp (file "endpoint.clj")) endpoint]
+  (doseq [[target input options] [[:glsl "(defn ^float f [^flex-endpoint* state] (.progress state))" endpoint]
                                   [:glsl "(defn ^double f [^double x] (mix x (vec2 x x) x))" {}]
                                   [:c "(defn ^double f [^double x] y)" {}]
                                   [:c "(defn ^double f [^double x] (let [a-b x a_b x] x))" {}]
                                   [:c "(defn ^double f [^double x] (set! x 0.0) x)" {}]]]
-    (assert (try (compiler/generate target input options) false
+    (assert (try (compiler/emit target [(read-string input)] options)
+                 false
                  (catch clojure.lang.ExceptionInfo _ true))
             (str "Accepted invalid source " input))))
 
@@ -76,6 +134,7 @@
   nil (fs/with-temp-dir [dir {}]
         (assert (= (projection.generate/outputs) (projection.generate/outputs)))
         (negative-tests)
+        (module-tests (str dir))
         (regeneration-test (str dir))
         (native (str dir))
         (webgl (str dir)))

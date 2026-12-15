@@ -47,12 +47,16 @@ vec4 evaluate(vec2 plane, float endpoint) {
           (str projection (evaluate "flex_sphere(lon,lat)"))
           (for [scale [0.5 1 2] mode [0 1]] [scale mode 0 0]))))
 
-(defn shader-tests []
+(defn shader-tests [dir]
   (let [original reference
         lat (second (re-find #"float lat = (mix\(atan.*);" original))
         evaluate #(str "vec4 evaluate(vec2 plane, float endpoint) { return vec4(" % "); }")]
     (assert lat)
-    [(grid "latitude" (evaluate lat)
+    [(grid "standalone module"
+           (evaluate "plane.y * 0.5")
+           (str (slurp (fs/file dir "generated/camera.glsl")) (evaluate "half_angle(plane.y)"))
+           [[0 0 0 0]])
+     (grid "latitude" (evaluate lat)
            (str projection (evaluate "flex_latitude(plane.y, endpoint)"))
            (for [i (range -8 9)] [(/ i 8.0) 0 0 0]))
      (for-grid "forward" "vec2 p = flex_panini_forward(plane.x, plane.y * 0.5); return vec4(p,p);")
@@ -73,7 +77,7 @@ vec4 evaluate(vec2 plane, float endpoint) {
 (defn webgl [dir]
   (let [browser (:browser (edn/read-string (slurp (path "tools/config/defaults.edn"))))
         exe (str "/Applications/" browser ".app/Contents/MacOS/" browser)
-        page (str "<!doctype html><body><script>window.tests=" (json/generate-string (shader-tests))
+        page (str "<!doctype html><body><script>window.tests=" (json/generate-string (shader-tests dir))
                   ";window.programs=" (json/generate-string (programs)) ";</script><script src='/test.js'></script></body>")
         js (squint/bundle [(file "webgl.cljs")] {})
         done (promise)

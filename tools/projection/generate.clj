@@ -21,15 +21,17 @@
     (str (subs text 0 i) begin "\n" code (subs text j))))
 
 (defn outputs []
-  (let [input (slurp source)]
-    (mapv (fn [[name target only]]
-            (let [original (slurp (fs/file root name))
-                  code (compiler/generate target input (assoc options :only only))]
+  (let [module (compiler/read-module (slurp source))
+        shared (compiler/compile-module module source options)
+        film (compiler/emit :glsl (:forms module) (assoc options :only '#{flex-sphere}))]
+    (when-not (= #{:c-header :glsl} (set (:outputs module)))
+      (throw (ex-info "Projection requires both :c-header and :glsl" {})))
+    (mapv (fn [[name code]]
+            (let [original (slurp (fs/file root name))]
               (assert (seq code) name)
               [name original (replace-block original code)]))
-          [["src/_common/projection.h" :c]
-           ["src/_common/projection.glsl" :glsl]
-           ["film/web/vertex.glsl" :glsl '#{flex-sphere}]])))
+          (conj (mapv (fn [{:keys [filename code]}] [(str "src/_common/" filename) code]) shared)
+                ["film/web/vertex.glsl" film]))))
 
 (defn refresh [check?]
   (doseq [[name original updated] (outputs) :when (not= original updated)]
