@@ -1,7 +1,7 @@
 # CJC native and shader modules
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
-shared projection files and `check.clj` to test both from the repository root.
+shared projection and resolution files and `check.clj` to test both from the repository root.
 
 For one output, include its file extension in both the source filename and
 the namespace. For example, `camera.cpp.cjc` starts with
@@ -40,19 +40,19 @@ identical files and refuses to overwrite handwritten files. Use a separate
 build directory for modules with the same filename. Removing a format from
 `:outputs` leaves any old file in the build directory.
 
-Standalone native modules support scalar math. The language includes typed
+Standalone native modules support scalar math, read-only integer tables and integer array outputs. The language includes typed
 `defn`, scoped `let`, `if`, `->`, arithmetic and math intrinsics.
 Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. Selecting a native extension does not enable
 C++ classes or Objective-C messages.
 
-## Native loop trial
+## Native resolution module
 
-[resolution.h.cjc](resolution.h.cjc) tests the tier selection loop. Inspect
-its output in a scratch directory with
-`bb tools/cjc/compile.clj tools/cjc/resolution.h.cjc build/trial`.
-This header defines only the tier helper. Games use the full handwritten
-[resolution.h](../../src/_common/resolution.h).
+Edit [resolution.h.cjc](../../src/_common/resolution.h.cjc) and run
+`bb tools/cjc/generate.clj` from the repository root. Commit the CJC source
+and [generated header](../../src/_common/resolution.h) together. The game
+builds include the checked-in header. The [original functions](reference_resolution.h)
+are a test reference only.
 
 - Function parameters and `let` bindings are immutable. Declare a mutable
   local with `(var size 64)` and assign with `(set! size (* size 2))`.
@@ -65,9 +65,23 @@ This header defines only the tier helper. Games use the full handwritten
   `recur` assigns a value of the same type and continues the C loop.
   A value in that position returns from the function.
 - Loop branches support boolean `if` conditions and single-binding `let`.
-  Binary `and` short-circuits. Use `float` for explicit int-to-float conversions.
+  Boolean `and` and `or` short-circuit. Use `float` for explicit int-to-float conversions.
 - For native integers, binary `+`, `*` and `quot` follow C `int` arithmetic.
   Division truncates toward zero. Inputs must avoid overflow and zero divisors.
+
+### Tables and output arrays
+
+- `(include "resolution_table.h" [^int flex-density 4])` includes a local
+  header and declares a read-only table with four indices. The C compiler
+  resolves the header. `aget` checks the number and type of the indices.
+  Elements must be usable as C integers.
+- `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
+- `(dotimes [group 4] ...)` introduces a scoped integer index with a positive
+  literal bound. Loops can nest.
+- A `^void` function consists of statements. `^{:tag ints :length 4} sizes`
+  declares an output parameter `int sizes[4]`. Write an integer with
+  `(aset sizes group value)`. The caller supplies storage. CJC does not add
+  runtime bounds checks.
 
 ## Diagnostics and freshness
 
@@ -78,8 +92,8 @@ Keep these builds local because they contain absolute paths. The debugger
 uses C names and columns. GLSL output is unchanged.
 
 ```sh
-bb tools/cjc/compile.clj --debug tools/cjc/resolution.h.cjc build/trial
-bb tools/cjc/compile.clj --debug --check tools/cjc/resolution.h.cjc build/trial
+bb tools/cjc/compile.clj --debug src/_common/resolution.h.cjc build/trial
+bb tools/cjc/compile.clj --debug --check src/_common/resolution.h.cjc build/trial
 ```
 
 `--check` exits unsuccessfully for missing or stale outputs without writing

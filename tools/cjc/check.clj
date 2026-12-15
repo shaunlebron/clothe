@@ -133,6 +133,20 @@
           (run {} exe))))))
 
 (defn negative-tests []
+  (doseq [bad ["(defn ^int f [] (aget table 1))"
+               "(defn ^int f [] (aget table 0 1.0))"
+               "(defn ^void f [] (aset table 0 1))"
+               "(defn ^void f [^ints out] (aset out 0 1))"
+               "(defn ^void f [^{:tag ints :length 4} out] (aset out 0 1.0))"
+               "(defn ^void f [] (dotimes [i -1] (break)))"
+               "(defn ^int f [] (dotimes [i 2] (continue)) i)"
+               "(defn ^int f [] (dotimes [i 2] (set! i 1)) 1)"
+               "(enum A A) (defn ^int f [] A)"
+               "(include \"../other.h\") (defn ^int f [] 1)"]]
+    (let [input (str "(ns test.h {:outputs [:c-header]}) (include \"table.h\" [^int table 2]) " bad)]
+      (assert (try (compiler/compile-module (compiler/read-module input) "test.h.cjc" {:standalone true})
+                   false
+                   (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(break) 0" "(continue) 0" "(var i 0) (set! i 1.0) i"
                 "(let [i 0] (set! i 1) i)" "(var i 0) (var i 2) i"
                 "(while 1 (break)) 0" "(while (< 0 1) (var i 0) (break)) i"
@@ -165,9 +179,21 @@
                          "bb" script %)
         source "src/_common/projection.clj"
         targets (map first (cjc.generate/outputs))]
-    (doseq [name (concat [source script "tools/cjc/compiler.clj"] targets)]
+    (doseq [name (concat [source script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
+                          "src/_common/resolution.h.cjc"] targets)]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
+    (let [header (fs/file dir "src/_common/resolution.h")
+          generate #(p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script)]
+      (assert (pos? (:exit (invoke "--check"))))
+      (assert (not (fs/exists? header)))
+      (generate)
+      (assert (= (common "resolution.h") (slurp header)))
+      (spit header "// stale\n" :append true)
+      (assert (pos? (:exit (invoke "--check"))))
+      (generate)
+      (assert (= (common "resolution.h") (slurp header)))
+      (assert (empty? (:out (generate)))))
     (doseq [name targets]
       (let [f (fs/file dir name)
             original (slurp f)]
@@ -181,7 +207,10 @@
 (defn native [dir]
   (let [out #(str (fs/path dir %))
         code (transition)]
-    (run {} "bb" (str (file "compile.clj")) (str (file "resolution.h.cjc")) (out "trial"))
+    (run {} "bb" (str (file "compile.clj")) "--debug" (path "src/_common/resolution.h.cjc") (out "debug"))
+    (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
+      (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common")
+           (path "src/_common/tests/test_resolution.c")))
     (assert (= code (transition)))
     (spit (out "transition.h") code)
     (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]

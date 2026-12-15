@@ -10,10 +10,6 @@
 #undef flex_face_sizes
 #undef flex_resolution_tier
 
-#define flex_resolution_tier candidate_tier
-#include "trial/resolution.h"
-#undef flex_resolution_tier
-
 static int tiers(void) {
     int count = 0;
     for (int size = 64; size <= 16384; size *= 2) {
@@ -26,7 +22,7 @@ static int tiers(void) {
             for (size_t i = 0; i < sizeof samples / sizeof *samples; ++i) {
                 for (size_t j = 0; j < sizeof caps / sizeof *caps; ++j) {
                     int expected = reference_tier(samples[i], caps[j]);
-                    int actual = candidate_tier(samples[i], caps[j]);
+                    int actual = flex_resolution_tier(samples[i], caps[j]);
                     if (actual != expected) {
                         fprintf(stderr, "tier pixels=%.9g cap=%d original=%d generated=%d\n",
                                 samples[i], caps[j], expected, actual);

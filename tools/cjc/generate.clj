@@ -1,12 +1,13 @@
 (ns cjc.generate
-  "Refresh only the marked math in the checked-in C and shader sources."
+  "Refresh the generated resolution header and marked projection math."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]))
 
 (def here (fs/parent (fs/canonicalize *file*)))
 (def root (fs/parent (fs/parent here)))
-(load-file (str (fs/path here "compiler.clj")))
-(require '[cjc.compiler :as compiler])
+(load-file (str (fs/path here "compile.clj")))
+(require '[cjc.compile :as compile]
+         '[cjc.compiler :as compiler])
 
 (def options {:externs '{flex-stereo-forward [vec2 vec3] flex-stereo-inverse [vec3 vec2]}})
 (def source (fs/file root "src/_common/projection.clj"))
@@ -34,6 +35,8 @@
                 ["film/web/vertex.glsl" film]))))
 
 (defn refresh [check?]
+  (let [dir (fs/path root "src/_common")]
+    (compile/compile! (fs/file dir "resolution.h.cjc") dir (if check? #{"--check"} #{})))
   (doseq [[name original updated] (outputs) :when (not= original updated)]
     (when check?
       (throw (ex-info (str "Stale " name ". Run bb tools/cjc/generate.clj") {})))

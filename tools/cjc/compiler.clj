@@ -28,16 +28,24 @@
         integer? (and (= target :c) (= a 'int))]
     (case op
       (+ * - /) (cond
+                  (and (= target :c) (= 2 (count types)) (#{'[int float] '[float int]} types))
+                  (cons 'float types)
                   (and integer? (#{'+ '*} op)) '[int int int]
                   (and (= op '*) (= types '[vec2 double])) '[vec2 vec2 double]
                   (and (= op '-) scalar? (= 1 (count types))) [a a]
                   (and scalar? (<= 2 (count types)) (every? #{a} types)) (cons a types))
       quot (when integer? '[int int int])
-      (< > <=) (cond
-                 (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
-                 ['bool a b]
-                 scalar? ['bool a a])
-      and (when (= target :c) '[bool bool bool])
+      (< > <= >= =) (cond
+                      (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
+                      ['bool a b]
+                      scalar? ['bool a a])
+      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #{'bool} types))
+                 (cons 'bool types))
+      int (when (and (= target :c) scalar?) ['int a])
+      abs (when (and (= target :c) (= a 'float)) '[float float])
+      aget (when (and (= target :c) (vector? a) (= :array (first a))
+                      (= (second a) (dec (count types))) (every? #{'int} (rest types)))
+             (cons 'int types))
       (min max) (when (or scalar? integer?) [a a a])
       float (when (and (= target :c) (#{'double 'int} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
@@ -58,7 +66,7 @@
           types (mapv :type nodes)
           field (get-in fields [(first types) op])
           [result & params] (if field [field (first types)] (signature ctx op types))]
-      (check (and result (= types (vec params))) (str "Invalid call " op " " types) form)
+      (check (and result (not= 'void result) (= types (vec params))) (str "Invalid call " op " " types) form)
       ;; The native integer conditional reads the selected operand twice.
       (when (and (= result 'int) (#{'min 'max} op))
         (check (every? #(or (:name %) (:value %)) nodes)
@@ -105,6 +113,7 @@
                   (vector? bindings) (= 2 (count bindings))) "Expected a native loop with one binding" form)
       (let [[x init] bindings
             value (expression ctx env init)]
+        (check (not (or (= 'ints (:type value)) (vector? (:type value)))) "Invalid loop accumulator" init)
         (check-fresh env x)
         {:type (tag f) :binding x :value value
          :body (loop-tail ctx (assoc env x (:type value)) x (tag f) body)}))
@@ -123,19 +132,33 @@
              (let [rhs (expression ctx env (first body))]
                (check (= (:type lhs) (:type rhs)) "Assignment type mismatch" form)
                {:op :assign :lhs lhs :value rhs}))
+      aset (let [[index rhs] body]
+             (check (and (= 'ints (env arg)) (= 2 (count body))) "Expected (aset output index value)" form)
+             (let [i (expression ctx env index)
+                   value (expression ctx env rhs)]
+               (check (= 'int (:type i) (:type value)) "Expected integer index and value" form)
+               {:op :assign :lhs {:op 'aget :args [{:name arg} i]} :value value}))
+      dotimes
+      (do (check (and (vector? arg) (= 2 (count arg)) (pos-int? (second arg)) (seq body))
+                 "Expected (dotimes [index positive-literal] body...)" form)
+          (let [[i bound] arg]
+            (check-fresh env i)
+            {:op :dotimes :name i :bound bound
+             :body (analyze-block (assoc ctx :in-loop true) (assoc env i 'int) body)}))
       (when while)
       (let [test (expression ctx env arg)]
         (check (and (= 'bool (:type test)) (seq body)) "Expected condition and body" form)
         {:op (if (= op 'while) :while :when) :test test
          :body (analyze-block (assoc ctx :in-loop (or in-loop (= op 'while))) env body)})
       (break continue)
-      (do (check (and in-loop (= 1 (count form))) "Expected loop control inside while" form)
+      (do (check (and in-loop (= 1 (count form))) "Expected loop control inside a loop" form)
           {:op (keyword op)})
       (check false "Unknown statement" form))))
 
 (defn bind-local [ctx env x init]
   (check-fresh env x)
   (let [value (expression ctx env init)]
+    (check (not (or (= 'ints (:type value)) (vector? (:type value)))) "Expected a scalar or vector value" init)
     (check (or (nil? (tag x)) (= (tag x) (:type value))) "Binding type mismatch" x)
     [(assoc env x (:type value)) {:op :declare :name x :value value :source x}]))
 
@@ -175,10 +198,15 @@
                  (not scalar-only?) (into '#{vec2 vec3})
                  (= target :c) (into (concat '[int float] (keys fields))))
         ids (map identifier params)]
-    (check (every? #(valid? (tag %)) (cons f params)) "Missing or invalid type" form)
+    (check (or (valid? (tag f)) (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
+    (doseq [p params]
+      (check (or (valid? (tag p)) (and (= target :c) (= 'ints (tag p)) (pos-int? (:length (meta p)))))
+             "Invalid parameter type or missing array length" p)
+      (check-fresh (:globals ctx) p))
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
     {:name f :params params :source form
-     :body (analyze-block ctx (zipmap params (map tag params)) body f)}))
+     :body (analyze-block ctx (merge (:globals ctx) (zipmap params (map tag params)))
+                          body (when-not (= 'void (tag f)) f))}))
 
 (defn type-name [target t]
   (case [target t]
@@ -205,12 +233,15 @@
       (case op
         if (str "(" a " ? " b " : " t ")")
         quot (str "(" a " / " b ")")
-        and (str "(" a " && " b ")")
+        (and or) (str "(" (str/join (if (= op 'and) " && " " || ") xs) ")")
+        = (str "(" a " == " b ")")
+        int (str "(int)" a)
+        aget (str a "[" (str/join "][" (rest xs)) "]")
         float (str "(float)" a)
         (min max) (if (= type 'int)
                     (str "(" a (if (= op 'min) " < " " > ") b " ? " a " : " b ")")
                     (call (if c? (str "f" op (when (= type 'float) "f")) (str op))))
-        (+ * - / > < <=) (cond
+        (+ * - / > < <= >=) (cond
                         (and c? (= type 'vec2)) (call "flex_scale2")
                         (nil? b) (str "(-" a ")")
                         :else (str "(" (str/join (str " " op " ") xs) ")"))
@@ -243,17 +274,20 @@
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]
     (apply str
-      (for [{:keys [op name lhs value test body source]} nodes]
+      (for [{:keys [op name lhs value test body source bound]} nodes]
         (str (line-directive file source) indent
              (case op
                :declare (str (type-name target (:type value)) " " (identifier name) " = " (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
+               :dotimes (let [i (identifier name)]
+                          (str "for (int " i " = 0; " i " < " bound "; ++" i ") {\n"
+                               (emit-block target file (str indent "    ") body) indent "}"))
                (:while :when :scope)
                (str (when test
                       (let [condition (expr test)]
                         (str (if (= :while op) "while " "if ")
-                             (if (#{'< '> '<= 'and 'if} (:op test)) condition (str "(" condition ")")) " ")))
+                             (if (#{'< '> '<= '>= '= 'and 'or 'if} (:op test)) condition (str "(" condition ")")) " ")))
                     "{\n" (emit-block target file (str indent "    ") body) indent "}")
                :return
                (if-let [x (:binding value)]
@@ -263,7 +297,10 @@
              "\n")))))
 
 (defn emit-function [target linkage file {:keys [name params source body]}]
-  (let [decl (fn [x] (str (type-name target (tag x)) " " (identifier x)))]
+  (let [decl (fn [x]
+               (if (= 'ints (tag x))
+                 (str "int " (identifier x) "[" (:length (meta x)) "]")
+                 (str (type-name target (tag x)) " " (identifier x))))]
     (str (line-directive file source) linkage (decl name)
          "(" (str/join ", " (map decl params)) ") {\n"
          (emit-block target file "    " body) "}\n")))
@@ -302,24 +339,54 @@
              s))
     (if suffix (fs/strip-ext stem) stem)))
 
+;; A native preamble names existing read-only tables and public enum values.
+;; The C compiler resolves the include and checks the actual declarations.
+(defn preamble [target forms]
+  (reduce
+    (fn [[globals lines] [op arg & more :as form]]
+      (check (= :c target) "Native declaration in shader" form)
+      (case op
+        include
+        (do (check (and (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
+                   "Expected a local header name" form)
+            [(reduce (fn [env binding]
+                       (check (and (vector? binding) (= 2 (count binding))
+                                   (= 'int (tag (first binding))) (pos-int? (second binding)))
+                              "Expected [^int table rank]" binding)
+                       (check-fresh env (first binding))
+                       (assoc env (first binding) [:array (second binding)]))
+                     globals more)
+             (conj lines (str "#include \"" arg "\"\n"))])
+        enum
+        (let [names (rest form)]
+          (check (seq names) "Expected enum constants" form)
+          [(reduce (fn [env x] (check-fresh env x) (assoc env x 'int)) globals names)
+           (conj lines (str "enum { " (str/join ", " (map identifier names)) " };\n"))])))
+    [{} []] forms))
+
 (defn emit [target forms {:keys [externs fields only linkage standalone debug-file]}]
-  (loop [forms forms
-         ctx (let [scalar-only? (and standalone (= :c target))]
-               {:target target :fields (when (= target :c) fields)
-                :scalar-only? scalar-only?
-                :functions (cond-> (merge builtins externs)
-                             scalar-only? (dissoc 'vec2 'vec3))})
-         output []]
-    (if (seq forms)
-      (let [form (first forms)
-            _ (check (seq? form) "Expected defn" form)
-            {:keys [name params] :as fn-node} (analyze ctx form)]
-        (check (not (some #(= (identifier name) (identifier %))
-                          (remove #{'.x '.y} (keys (:functions ctx))))) "Duplicate function" name)
-        (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
-               (cond-> output
-                 (or (nil? only) (only name)) (conj (emit-function target linkage (when (= target :c) debug-file) fn-node)))))
-      (str/join "\n" output))))
+  (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum} (first %))) forms)
+        [globals lines] (preamble target decls)]
+    (check (seq forms) "Expected a function" forms)
+    (loop [forms forms
+           ctx (let [scalar-only? (and standalone (= :c target))]
+                 {:target target :globals globals :fields (when (= target :c) fields)
+                  :scalar-only? scalar-only?
+                  :functions (cond-> (merge builtins externs)
+                               scalar-only? (dissoc 'vec2 'vec3))})
+           output lines]
+      (if (seq forms)
+        (let [form (first forms)
+              _ (check (seq? form) "Expected defn" form)
+              {:keys [name params] :as fn-node} (analyze ctx form)]
+          (check-fresh globals name)
+          (check (not (some #(= (identifier name) (identifier %))
+                            (remove #{'.x '.y} (keys (:functions ctx))))) "Duplicate function" name)
+          (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
+                 (cond-> output
+                   (or (nil? only) (only name))
+                   (conj (emit-function target linkage (when (= target :c) debug-file) fn-node)))))
+        (str/join "\n" output)))))
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."
