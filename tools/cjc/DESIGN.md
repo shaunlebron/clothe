@@ -306,6 +306,12 @@ to retain the inside polygon and saves outside triangles only when a
 caller needs them. The C++ host still selects the initializer-list overload
 for appending a triangle.
 
+The [Doom outline map](../../src/doom/flex/outline.h.cjc) uses a scoped
+C++ lock guard. The host names the template specializations. A CJC local
+constructs the guard in place under C++17 and releases it on every return,
+including a duplicate actor. The render thread consumes the map after
+the workers finish.
+
 ## OpenGL buffers and strings
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)

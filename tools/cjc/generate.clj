@@ -18,6 +18,7 @@
 
 (def port-sources
   {:doom ["src/doom/flex/angles.h.cjc" "src/doom/flex/sprite_edge.h.cjc" "src/doom/flex/scene.h.cjc"
+          "src/doom/flex/outline.h.cjc"
           "src/doom/flex/sprite_mask.h.cjc" "src/doom/flex/sprite_mesh.h.cjc"
           "src/doom/flex/wall_clip.h.cjc" "src/doom/flex/wall_split.h.cjc"]
    :halo ["src/halo/port/linux/src/capture_plan.h.cjc" "src/halo/port/linux/src/scope_view.h.cjc"
