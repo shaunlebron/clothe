@@ -739,6 +739,8 @@ using Rows = std::array<Row,2>;
          (str (file "capture_debug.c")) "-o" (out "capture-debug.js"))
     (run {} "node" (out "capture-debug.js"))
     (println "Freeze generation, capture serial and skipped faces passed")
+    (run {} "clang" "-std=c99" (path "tools/checks/sm64/display_list.c") "-lm" "-o" (out "display-list"))
+    (println (run {} (out "display-list")))
     (doseq [test ["software" "present"]]
       (run {} "cc" "-std=c99" "-O2" "-I" (path "src/_common")
            (path (str "tools/checks/quake/" test ".c")) "-o" (out test))

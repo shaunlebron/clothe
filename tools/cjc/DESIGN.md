@@ -78,6 +78,7 @@ what the pointer can access.
 | `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Preserve a named reference parameter so a callback operates on the caller’s state. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
+| `(array (* (typedef Gfx)) 7)` | CJC composes the jank-inspired array and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* (array float 4))` for the opposite nesting. |
 | `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
 | `(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
@@ -317,6 +318,14 @@ struct tag. Wrapping the name in `typedef` emits an anonymous struct with
 that alias. Keep explicit enum values as expressions so `GradeOffset`
 follows both packet sizes. Let the host check constant expressions.
 Check sizes and field offsets against the independent protocol layout.
+
+## Display-list addresses
+
+[Mario’s callbacks](../../src/sm64/src/game/display_list.h.cjc) compare
+command pointers by address. Keep the pointer to each reserved command
+before advancing the display-list head, then pass that address to the
+native macro. This retains the original increment order even if the macro
+expands the argument more than once.
 
 ## Native storage
 

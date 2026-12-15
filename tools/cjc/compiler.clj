@@ -43,6 +43,8 @@
   (when (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (host-name? (second t)))
     (second t)))
 
+(declare pointer-type)
+
 (defn array-type [t & [static?]]
   (check (and (seq? t) (= 'array (first t)) (<= 3 (count t))
               (every? #(or (pos-int? %) (and static? (simple-symbol? %))) (drop 2 t)))
@@ -50,8 +52,10 @@
   (let [[_ element & lengths] t
         readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
-        base (or (struct-type item) (typedef-name item) item)]
-    (check (or (#{'char 'int 'unsigned 'float 'double} base) (typedef-name item)
+        pointer (when (and (not readonly) (seq? item) (= '* (first item)) (= 2 (count item)))
+                  (pointer-type (second item)))
+        base (or pointer (struct-type item) (typedef-name item) item)]
+    (check (or pointer (#{'char 'int 'unsigned 'float 'double} base) (typedef-name item)
                (simple-symbol? (:struct base))) "Invalid array element" element)
     (reduce (fn [item n] {:element item :length n :readonly (boolean readonly)})
             base (reverse lengths))))
@@ -86,6 +90,7 @@
         [(if (or (#{'bit-shift-left 'bit-shift-right} op) (= a b)) a 'unsigned) a b])
       (quot rem) (when integer? '[int int int])
       (< > <= >= = not=) (cond
+                      (and native? (#{'= 'not=} op) (= a b) (or (:pointer a) (:record a))) ['bool a b]
                       (and (#{'= 'not=} op) (= a b 'bool)) ['bool a b]
                       (and native? (or (host-name? a) (host-name? b))) ['bool a b]
                       (and native? (= a b 'unsigned)) ['bool a b]
@@ -629,7 +634,8 @@
     (if (:element item)
       (let [n (:length item)]
         (recur (:element item) (str suffix "[" (if (symbol? n) (identifier n) n) "]")))
-      (str (when (:readonly t) "const ") (type-name :c item) " " name suffix))))
+      (str (when (:readonly t) "const ") (type-name :c item)
+           (when-not (or (:pointer item) (:record item)) " ") name suffix))))
 
 ;; A declaration can use a brace initializer in both C and C++. Keep the
 ;; compound literal for an init expression passed as an argument.

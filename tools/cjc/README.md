@@ -387,6 +387,9 @@ The native compiler checks the declarations.
 
 ### Tables and fixed arrays
 
+- `(array (* (typedef Gfx)) 7)` stores seven pointers to native commands.
+  Use `=` and `not=` to compare pointer addresses.
+
 - Use `(array char 4096)` for a log buffer. For an array of a native alias,
   `(array (typedef GLboolean) 4)` preserves the API’s element width.
 
