@@ -223,6 +223,12 @@ source modules so the state has one owner. Putting it in a header would
 give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
+In [Unity](../../src/_common/unity/FlexNative.h.in), the C++ host owns the
+map and exposes a pointer to its existing entry with `viewFor(id)`.
+[Frame preparation](../../src/_common/unity/prepare.h.cjc) updates it
+directly. Put the generated exports inside the host’s `extern "C"` block
+to preserve the plug-in ABI without adding C++ linkage syntax to CJC.
+
 A native header can own private `static` state even when all its functions
 are private. Each translation unit gets its own copy. The [AppKit controls](../../src/_common/controls.h.cjc)
 use one copy per plug-in. Keep locks and event hookup in the host. Choose
