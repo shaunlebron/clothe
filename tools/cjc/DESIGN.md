@@ -11,6 +11,13 @@ and evidence in [goals](../../goals), and rendering behavior in the
 
 ## Philosophy
 
+Beautiful Clojure source is a project goal. Prefer CJC for new native logic
+when a reader can follow a whole operation in one place. A conversion can
+earn its place through consistent vocabulary, clear data layout and readable
+control flow even when it saves no lines and shares no math. Keep a direct
+connection to native operations so a reader can predict the emitted code.
+See the [adoption plan and progress table](../../goals/broaden-cjc-adoption.md).
+
 1. **Choose the form by what it does.** A loop that fills four output
    slots is `dotimes`. Calling it `for` would suggest a sequence of results.
    A group of names with a lexical body is `let`. Use `local` when the

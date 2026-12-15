@@ -5,17 +5,57 @@
             [clojure.string :as str]))
 
 (def root (-> *file* fs/canonicalize fs/parent fs/parent fs/parent))
-(defn native-paths []
+(load-file (str (fs/path root "tools/patcher/ports.clj")))
+
+(defn tracked-paths []
   (let [files (:out (p/shell {:dir root :out :string :shutdown p/destroy}
                              "git" "ls-files" "-z"))]
-    (filter #(re-find #"(?i)\.(c|h|h\.in|cc|cpp|cxx|hh|hpp|hxx|m|mm|inc|inl)$" %)
-            (str/split files #"\u0000"))))
+    (str/split files #"\u0000")))
+
+(defn native-path? [path]
+  (re-find #"(?i)\.(c|h|h\.in|cc|cpp|cxx|hh|hpp|hxx|m|mm|inc|inl)$" path))
+
+(defn native-paths [] (filter native-path? (tracked-paths)))
 
 (defn exclusion [path]
   (cond
     (fs/sym-link? (fs/path root path)) :alias
     (= "src/_common/resolution_table.h" path) :generated
     (re-find #"^tools/cjc/(?:manifold/)?reference(?:_\w+)?\.h$" path) :reference))
+
+;; Count each native output once, even when several modules feed one template.
+(defn progress []
+  (let [paths (filter #(str/starts-with? % "src/") (tracked-paths))
+        templates (filter #(str/ends-with? % ".h.in") paths)
+        embedded (into #{} (for [file templates
+                                 [_ input] (re-seq #"(?m)^#include_cjc \"([^\"]+)\""
+                                                   (slurp (fs/file root file)))]
+                             input))
+        checks (set (map second (re-seq #"(?m)^\| \[`(src/[^`]+)`\].*?\| Check \|"
+                                        (slurp (fs/file root "goals/survey-cjc-native-coverage.md")))))
+        games (assoc (update-vals (ports/catalog root) :title) "_common" "Shared")
+        group #(if (#{"portal" "portal2" "hl2"} %) "portal" %)
+        rows (for [file paths
+                   :when (and (or (native-path? file) (str/ends-with? file ".cjc"))
+                              (not (or (exclusion file) (embedded file))))
+                   :let [id (group (second (str/split file #"/")))]]
+               [id (cond
+                     (or (checks file) (str/includes? file "/tests/")) :check
+                     (str/ends-with? file ".h.in") :mixed
+                     (str/ends-with? file ".cjc") :cjc
+                     :else :native)])
+        counts (frequencies rows)
+        totals (frequencies (map second rows))
+        ids (sort (into (set (map group (keys games))) (map first rows)))
+        columns [:cjc :mixed :native :check]
+        row (fn [label values]
+              (println (str "| " label " | " (str/join " | " values) " |")))]
+    (println "| Game | CJC | Mixed | Native | Tests |")
+    (println "| --- | ---: | ---: | ---: | ---: |")
+    (doseq [id ids]
+      (row (if (= id "portal") "Portal / Portal 2 / Half-Life 2" (get games id id))
+           (map #(get counts [id %] 0) columns)))
+    (row "**Total**" (map #(get totals % 0) columns))))
 
 ;; Preserve line numbers so each hit can be checked against the source.
 (defn blank [s] (str/replace s #"[^\n]" " "))
@@ -110,4 +150,5 @@
         (doseq [[path found] rows :let [line (found (keyword key))] :when line]
           (println key (str path ":" line)))))))
 
-(when (= *file* (System/getProperty "babashka.file")) (survey))
+(when (= *file* (System/getProperty "babashka.file"))
+  (if (= ["--progress"] *command-line-args*) (progress) (survey)))
