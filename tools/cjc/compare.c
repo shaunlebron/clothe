@@ -290,6 +290,33 @@ static int boards(void) {
     return 0;
 }
 
+#include "coverage.h"
+
+static int coverage(void) {
+    if (remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
+    for (int width=1; width<2720; ++width) {
+        float depth = 1 + width%251;
+        int pixels = (int)(32768/depth) >> (8-(int)(width/320.f+.5f));
+        if (particle_pixels(depth,width) != pixels) return 1;
+    }
+    for (int mask=0; mask<64; ++mask) {
+        if (detail_mask(mask,0) != mask || detail_mask(mask,1) != (mask|64)) return 1;
+        for (int j=0; j<=16; ++j) {
+            double x = 3.141592653589793*j/16, y = x*0.75, k = (mask%5)/4.;
+            double m = 0.5 + (mask%7)*0.25;
+            int depth = j==16 ? 14 : j%9;
+            unsigned known = mask | (j%2 ? 0x80000000u : 0);
+            unsigned expected = flex_visibility_box(0,x,0,y,m,k,j==16,0.01,depth,known);
+            if (visibility_box(0,x,0,y,m,k,j==16,0.01,depth,known) != expected) return 1;
+            for (int axis=0; axis<2; ++axis)
+                if (edge_covers(axis,x,0,y,0.8,m,k,8) != flex_edge_covers(axis,x,0,y,0.8,m,k,8))
+                    return 1;
+        }
+    }
+    puts("Masks, pixel shifts, 1088 visibility boxes and 2176 edge tests identical");
+    return 0;
+}
+
 int main(void) {
     double worst = -1, at_y = 0, at_blend = 0;
     for (int i = -2048; i <= 2048; ++i) {
@@ -304,5 +331,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || boards() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
+    return worst > 1e-15 || boards() || coverage() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
 }

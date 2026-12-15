@@ -14,7 +14,7 @@
 
 (defn tag [x] (:tag (meta x)))
 
-;; Signatures put the result first. CJC functions must precede their callers.
+;; Signatures put the result first. Native functions can also call themselves.
 (def builtins
   '{vec2 [vec2 double double] vec3 [vec3 double double double]
     .x [double vec2] .y [double vec2]
@@ -37,9 +37,14 @@
          "Expected (array type positive-length)" t)
   (let [[_ element length] t
         readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
-        base (if readonly (second element) element)]
-    (check (#{'int 'float 'double} base) "Invalid array element" element)
+        item (if readonly (second element) element)
+        base (if (and (seq? item) (= 'struct (first item)) (= 2 (count item)))
+               {:struct (second item)} item)]
+    (check (or (#{'int 'float 'double} base) (simple-symbol? (:struct base))) "Invalid array element" element)
     {:element base :rank 1 :length length :readonly (boolean readonly)}))
+
+(def bit-operators
+  '{bit-and "&" bit-or "|" bit-xor "^" bit-shift-left "<<" bit-shift-right ">>"})
 
 (defn signature [{:keys [target functions native? native-types] :as ctx} op [a b c :as types]]
   (let [scalar? (#{'double 'float} a)
@@ -48,16 +53,22 @@
       (+ * - /) (cond
                   (and (= target :c) (= 2 (count types)) (#{'[int float] '[float int]} types))
                   (cons 'float types)
-                  (and integer? (#{'+ '*} op)) '[int int int]
+                  (and integer? (#{'+ '* '-} op)) '[int int int]
                   (and (= op '*) (= types '[vec2 double])) '[vec2 vec2 double]
                   (and (= op '-) scalar? (= 1 (count types))) [a a]
                   (and scalar? (<= 2 (count types)) (every? #{a} types)) (cons a types))
       (addr deref) (when (and native? (= 1 (count types))) [:native a])
       not (when (and native? (= 1 (count types))) ['bool a])
+      unsigned (when (and native? (= types '[int])) '[unsigned int])
+      bit-not (when (and native? (#{'int 'unsigned} a)) [a a])
+      (bit-and bit-or bit-xor bit-shift-left bit-shift-right)
+      (when (and native? (= 2 (count types)) (every? #{'int 'unsigned} types))
+        [(if (or (#{'bit-shift-left 'bit-shift-right} op) (= a b)) a 'unsigned) a b])
       (quot rem) (when integer? '[int int int])
       atan2 (if (and native? (= types '[float float])) [:native 'float 'float] (builtins op))
       (< > <= >= = not=) (cond
                       (and native? (#{'= 'not=} op) (or (native-types a) (native-types b))) ['bool a b]
+                      (and native? (= a b 'unsigned)) ['bool a b]
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
                       ['bool a b]
                       scalar? ['bool a a])
@@ -126,6 +137,7 @@
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
+    (and (:native? ctx) (boolean? form)) {:type 'bool :value (if form 1 0)}
     (and (int? form) (= target :c)) {:type 'int :value form}
     (instance? FloatLiteral form)
     (do (check (= target :c) "Float suffixes require a native target" form)
@@ -284,7 +296,7 @@
       (check (and (not= :native t)
                   (or (= t (:type value))
                       (and (= :native (:type value))
-                           (or (#{'int 'float 'double 'bool} t) ((:native-types ctx) t)))))
+                           (or (#{'int 'float 'double 'bool 'unsigned} t) ((:native-types ctx) t)))))
              "Expected a matching type or explicit native local type" x)
       [(assoc env x t) {:op :declare :name x :value (assoc value :type t) :source x}])))
 
@@ -357,6 +369,7 @@
         valid? (cond-> '#{double bool}
                  (not scalar-only?) (into '#{vec2 vec3})
                  (= target :c) (into '[int float])
+                 (:native? ctx) (conj 'unsigned)
                  (:native? ctx) (into (:native-types ctx)))
         ids (map identifier params)]
     (check (or (valid? (tag f)) (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
@@ -370,7 +383,9 @@
       (check-fresh (:globals ctx) p))
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
     {:name f :params params :source form
-     :body (analyze-block (assoc ctx :return-type (tag f)) (merge (:globals ctx) (zipmap params (map tag params)))
+     :body (analyze-block (cond-> (assoc ctx :return-type (tag f))
+                            (:native? ctx) (assoc-in [:functions f] (mapv tag (cons f params))))
+                          (merge (:globals ctx) (zipmap params (map tag params)))
                           body (when-not (= 'void (tag f)) f))}))
 
 (defn type-name [target t]
@@ -380,6 +395,7 @@
     [:c vec2] "flex_vec2"
     [:c vec3] "flex_vec3"
     (cond
+      (:struct t) (str "struct " (identifier (:struct t)))
       (:pointer t) (str (identifier (:pointer t)) " *")
       (:record t) (str "struct " (identifier (:record t)) " *")
       (:typedef t) (identifier (:typedef t))
@@ -403,6 +419,10 @@
         not (str "(!" a ")")
         init (str "(" (identifier type) "){" (str/join ", " xs) "}")
         if (str "(" a " ? " b " : " t ")")
+        unsigned (str "(unsigned)" a)
+        bit-not (str "(~" a ")")
+        (bit-and bit-or bit-xor bit-shift-left bit-shift-right)
+        (str "(" a " " (bit-operators op) " " b ")")
         rem (str "(" a " % " b ")")
         quot (str "(" a " / " b ")")
         (and or) (str "(" (str/join (if (= op 'and) " && " " || ") xs) ")")
@@ -445,7 +465,7 @@
     (str "#line " row " " (pr-str (str file)) "\n")))
 
 (defn array-declaration [x {:keys [element length readonly]}]
-  (str (when readonly "const ") (identifier element) " " (identifier x) "[" length "]"))
+  (str (when readonly "const ") (type-name :c element) " " (identifier x) "[" length "]"))
 
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]

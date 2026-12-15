@@ -47,7 +47,9 @@ build directory for modules with the same filename. Removing a format from
 Standalone native modules support scalar math, read-only integer tables and fixed arrays. The language includes typed
 `defn`, scoped `let`, `if`, `->`, arithmetic and math intrinsics.
 Use floating-point literals such as `0.5` for shared math. Calls may reference
-earlier functions in the file. Selecting a native extension does not enable
+earlier functions in the file. A native-only function can also call itself
+with its declared signature. This emits an ordinary recursive call.
+Use `loop` and `recur` when iteration is required. Selecting a native extension does not enable
 C++ classes or Objective-C messages.
 
 ## Signatures and native fields
@@ -161,8 +163,16 @@ are a test reference only.
   A value in that position returns from the function.
 - Loop branches support boolean `if` conditions and single-binding `let`.
   Boolean `and` and `or` short-circuit. Use `float` to convert native integers, doubles or booleans to float.
-- For native integers, binary `+`, `*`, `rem` and `quot` follow C `int` arithmetic.
+- For native integers, binary `+`, `-`, `*`, `rem` and `quot` follow C `int` arithmetic.
   Division truncates toward zero. `rem` emits `%` and follows the dividend’s sign. Inputs must avoid overflow and zero divisors.
+
+Native-only code accepts `true` and `false` as boolean values and
+`unsigned` as a type or conversion from `int`. Use `bit-not`, binary
+`bit-and`, `bit-or`, `bit-xor`, `bit-shift-left` and `bit-shift-right`.
+The operands must be known `int` or `unsigned` values. Mixed bitwise
+operations produce unsigned results. Shifts retain the left operand's
+type. Use valid C shift counts and unsigned operands for high bits.
+See [coverage](coverage.h.cjc) for recursive subdivision and mask updates.
 
 ### Tables and fixed arrays
 
@@ -185,7 +195,8 @@ are a test reference only.
   between known functions. Native callers remain responsible for capacity.
 - `(var normal :- (array float 3))` declares uninitialized local storage.
   Fill every element before reading it. CJC does no initialization analysis.
-  The supported element types are `int`, `float` and `double`.
+  Elements can be `int`, `float`, `double` or a host record such as
+  `(array (struct flex-range) 3)`. Include its native definition first.
   See the [billboard comparison](billboard.h.cjc) for a complete example.
 
 ## Diagnostics and freshness

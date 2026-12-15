@@ -1,0 +1,55 @@
+(ns test.coverage.h {:outputs [:c-header]})
+
+(include "stock_fit.h")
+
+(defn remainder-test [x :- int :-> int] (rem x 3))
+(defn toggle [mask :- unsigned i :- int :-> unsigned]
+  (bit-xor mask (bit-shift-left (unsigned 1) i)))
+
+(defn detail-mask [mask :- int detail :- float :-> int]
+  (bit-or mask (if (> detail 0) 64 0)))
+
+(defn particle-pixels [depth :- float width :- int :-> int]
+  (bit-shift-right (int (/ 32768 depth)) (- 8 (int (+ (/ width 320f) 0.5f)))))
+
+(defn visibility-box
+  [x0 :- double x1 :- double y0 :- double y1 :- double
+   m :- double k :- double equirect :- int margin :- double depth :- int known :- unsigned
+   :-> unsigned]
+  (var bounds :- (array (struct flex-range) 3))
+  (var mask (unsigned 0))
+  (if (flex-ray-bounds x0 x1 y0 y1 m k equirect bounds)
+    (let [x (aget bounds 0) y (aget bounds 1) z (aget bounds 2)
+          zmin :- double (fmax 0 (fmax z.lo (- z.hi)))]
+      (when (>= (+ z.hi margin) (fmax x.lo y.lo)) (set! mask (bit-or mask 1)))
+      (when (>= (+ (- z.lo) margin) (fmax x.lo y.lo)) (set! mask (bit-or mask 4)))
+      (when (>= (+ x.hi margin) (fmax y.lo zmin)) (set! mask (bit-or mask 10)))
+      (when (>= (+ y.hi margin) (fmax x.lo zmin)) (set! mask (bit-or mask 48))))
+    (set! mask (unsigned 63)))
+  (when (not (bit-and mask (bit-not known))) (return known))
+  (when (or (= depth 0) (= mask (unsigned 1)) (= mask (unsigned 4))
+            (= mask (unsigned 10)) (= mask (unsigned 48)))
+    (return (bit-or known mask)))
+  (when (>= (- x1 x0) (- y1 y0))
+    (let [mid (* (+ x0 x1) 0.5)
+          left (visibility-box x0 mid y0 y1 m k equirect margin (- depth 1) known)]
+      (return (visibility-box mid x1 y0 y1 m k equirect margin (- depth 1) left))))
+  (let [mid (* (+ y0 y1) 0.5)
+        bottom (visibility-box x0 x1 y0 mid m k equirect margin (- depth 1) known)]
+    (visibility-box x0 x1 mid y1 m k equirect margin (- depth 1) bottom)))
+
+(defn edge-covers
+  [axis :- int fixed :- double lo :- double hi :- double slope :- double
+   m :- double tilt :- double depth :- int :-> bool]
+  (var r :- (array (struct flex-range) 3))
+  (local valid :- int (if (= axis 0)
+                        (flex-ray-bounds fixed fixed lo hi m tilt 0 r)
+                        (flex-ray-bounds lo hi fixed fixed m tilt 0 r)))
+  (when (and (not (= valid 0)) (>= (get (aget r axis) .lo) (* slope (get (aget r 2) .hi))))
+    (return true))
+  (when (or (= depth 0)
+            (and (not (= valid 0)) (< (get (aget r axis) .hi) (* slope (get (aget r 2) .lo)))))
+    (return false))
+  (local mid (* (+ lo hi) 0.5))
+  (and (edge-covers axis fixed lo mid slope m tilt (- depth 1))
+       (edge-covers axis fixed mid hi slope m tilt (- depth 1))))

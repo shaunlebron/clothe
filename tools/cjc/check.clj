@@ -246,6 +246,10 @@ static int current(void) { return count; }")
                "(defn f [a :- (array int 3) :-> int] (aget a 0))
                 (defn g [x :- (array int 2) :-> int] (f x))"
                "(defn f [out :- (array int n) :-> void] (aset out 0 1))"
+               "(defn f [:-> int] (bit-or 1 1.0))"
+               "(defn f [:-> int] (bit-not (unsigned 1)))"
+               "(defn f [:-> int] (bit-shift-left 2))"
+               "(defn f [:-> int] (f 1))"
                "(defn f [x :- float] x)"
                "(defn f [:-> int] (local x (external)) x)"
                "(defn f [:-> int] (unknown bad-argument))"
@@ -291,6 +295,8 @@ static int current(void) { return count; }")
                  (catch clojure.lang.ExceptionInfo _ true)) body))
   (doseq [[target input options] [[:c "(defn ^int f [] (recur 1))" {}]
                                   [:glsl "(defn f [p :- (typedef Rotation) :-> double] p.x)" {}]
+                                  [:glsl "(defn ^double f [] (f))" {}]
+                                  [:c "(defn ^double f [] (f))" {:shared? true}]
                                   [:glsl "(defn ^double f [] (var x 1.0) x)" {}]
                                   [:glsl "(defn ^double f [] (while (< 0.0 1.0) (break)) 1.0)" {}]
                                   [:c "(defn ^int f [] (loop [i 1] (recur 1.0)))" {}]
@@ -354,7 +360,7 @@ static int current(void) { return count; }")
     (spit (fs/file dir "generated_aim.h") generated)))
 
 (defn array-tests [dir]
-  (doseq [source ["billboard.h.cjc" "baker.h.cjc"]]
+  (doseq [source ["billboard.h.cjc" "baker.h.cjc" "coverage.h.cjc"]]
     (cjc.compile/compile! (file source) dir #{}))
   ;; Substitute only the UV calculation in a temporary copy of the actual baker.
   (let [baker (common "bake_resolution.c")
