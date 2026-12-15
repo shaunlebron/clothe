@@ -152,7 +152,7 @@
     (expression ctx env receiver)))
 
 (defn selection [ctx env [op receiver selector :as form]]
-  (let [path (if (#{'get-in 'set-in!} op) selector [selector])]
+  (let [path (if (#{'get-in 'set-in! 'call-in} op) selector [selector])]
     (check (and (vector? path) (seq path)) "Expected a nonempty selector vector" form)
     (reduce
       (fn [{t :type :as owner} step]
@@ -189,7 +189,7 @@
     (seq? form) (analyze-call ctx locals form false)
     :else (check false "Expected a number, variable or call" form)))
 
-(defn analyze-call [ctx locals [op & args :as form] statement?]
+(defn named-call [ctx locals [op & args :as form] statement?]
   (let [nodes (mapv #(expression ctx locals %) args)
         types (mapv :type nodes)
         [result & params] (or (native-signature op types) (signature ctx op types))]
@@ -206,6 +206,19 @@
              "Bind integer min/max arguments to locals first" form))
     (cond-> {:type result :op op :args nodes}
       (= op 'deref) (assoc :readonly (:readonly (first types))))))
+
+(defn analyze-call [ctx locals [op & args :as form] statement?]
+  (check (simple-symbol? op) "Expected a function name, member, call or call-in" form)
+  (let [explicit? (#{'call 'call-in} op)]
+    (if (or explicit? (re-find #"->|\." (name op)))
+      (do
+        (check (:native? ctx) "Selected calls require a native-only module" form)
+        (when explicit?
+          (check (<= 2 (count args)) "Expected a receiver and selector or path" form))
+        {:op :invoke :type :native
+         :callee (if explicit? (selection ctx locals form) (variable ctx locals op))
+         :args (mapv #(expression ctx locals %) (if explicit? (drop 2 args) args))})
+      (named-call ctx locals form statement?))))
 
 ;; Inspect the source token before expansion. A call or variable always needs a
 ;; declared type, even when its result is known to the expression checker.
@@ -401,6 +414,7 @@
 
 (defn analyze [{:keys [target scalar-only?] :as ctx} [op f params & body :as form]]
   (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
+  (check (not (#{'call 'call-in} f)) "Reserved call form" f)
   (let [[f params] (signature-vector f params)
         built-in (cond-> '#{double bool}
                  (not scalar-only?) (into '#{vec2 vec3})
@@ -437,7 +451,7 @@
 (def c-names
   '{vec2 "flex_make2" vec3 "flex_make3" normalize "flex_normalize" abs "fabsf"})
 
-(defn emit-expr [target {:keys [name value op args type field owner access index]}]
+(defn emit-expr [target {:keys [name value op args type field owner access index callee]}]
   (cond
     index (str (emit-expr target owner) "[" (emit-expr target index) "]")
     field (str (emit-expr target owner) access (identifier field))
@@ -448,6 +462,7 @@
           call (fn [f] (str f "(" (str/join ", " xs) ")"))
           c? (= target :c)]
       (case op
+        :invoke (call (emit-expr target callee))
         addr (str "(&" a ")")
         deref (str "(*" a ")")
         not (str "(!" a ")")

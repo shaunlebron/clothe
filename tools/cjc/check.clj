@@ -186,7 +186,15 @@ static int results[1];
 static int next_value(void) { return ++count; }
 static int active(void) { return count == 1; }
 static void increment(int x) { count += x; }
-static int current(void) { return count; }")
+static int current(void) { return count; }
+struct callbacks { void (*update)(int); int (*read_count)(void); };
+struct options { struct callbacks *hooks; void (*complete)(int); };
+static struct callbacks items[] = {{increment, current}};
+static void (*handlers[])(int) = {increment};
+static int receivers, indices, arguments;
+static struct callbacks *fetch(void) { ++receivers; return items; }
+static int next_index(void) { ++indices; return 0; }
+static int argument(void) { ++arguments; return 16; }")
     (spit source "(ns calls.h {:outputs [:c-header]})
 (include \"native.h\")
 (defn update-camera [i :- int, :-> void] (increment i))
@@ -196,17 +204,33 @@ static int current(void) { return count; }")
   (when (and (active) (= first 1)) (update-camera (+ first OFFSET)))
   (increment (int distance))
   (set! results 0 (get-in sample-table [0 1]))
-  (+ (current) (get results 0)))")
+  (+ (current) (get results 0)))
+(defn callbacks [options :- (struct options), cam :- (* callbacks), :-> int]
+  (options.complete 1)
+  (cam->update 2)
+  (call handlers (next-index) 4)
+  (call-in items [0 .update] 8)
+  (call-in (fetch) [(next-index) .update] (argument))
+  (call (fetch) ->update 32)
+  (local before :- int (options.hooks->read-count))
+  (+ before (call-in items [0 .read-count]) (call (fetch) ->read-count)))")
     (run {} "bb" (str (file "compile.clj")) (str source) dir)
-    (spit client "#include \"calls.h\"\nint main(void) { return run_test() != 9; }")
+    (spit client "#include \"calls.h\"
+int main(void) {
+  struct options options = {items, increment};
+  if (run_test() != 9) return 1;
+  count = 0;
+  if (callbacks(options, items) != 3 * 63) return 2;
+  return receivers != 3 || indices != 2 || arguments != 1;
+}")
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     ;; math.h owns the signatures of direct native calls.
-    (doseq [bad ["(fabsf 1f 2f)" "(fminf 1f)" "(atan2 1f)"]]
+    (doseq [bad ["(fabsf 1f 2f)" "(fminf 1f)" "(atan2 1f)" "(call handlers 0 1 2)"]]
       (let [forms (compiler/read-forms (str "(defn f [:-> float] " bad ")"))
             code (compiler/emit :c forms {})]
-        (spit client (str "#include <math.h>\n" code))
+        (spit client (str "#include <math.h>\n#include \"native.h\"\n" code))
         (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
                                          "clang" "-fsyntax-only" (str client))]
           (assert (and (pos? exit) (str/includes? err "arguments")) err))))
@@ -290,6 +314,15 @@ static int current(void) { return count; }")
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
   (doseq [bad ["(defn ^int f [^int x] x)"
+               "(defn f [:-> int] (call handlers))"
+               "(defn f [:-> int] (call handlers [0]))"
+               "(defn f [:-> int] (call-in handlers []))"
+               "(defn f [:-> int] (call-in handlers 0))"
+               "(defn f [:-> void] (call-in handlers [0.5 .update]))"
+               "(defn f [:-> int] ((get handlers 0) 1))"
+               "(defn f [:-> int] (missing.update 1))"
+               "(defn f [:-> int] (call handlers 0 missing))"
+               "(defn call-in [:-> int] 0)"
                "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1))"
                "(defn f [:-> int] (local ^int x 1) x)"
                "(include \"extra.h\" [other 2]) (defn f [:-> int] 0)"
@@ -373,6 +406,9 @@ static int current(void) { return count; }")
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
+                                  [:glsl "(defn f [v :- vec2, :-> double] (v.x))" {}]
+                                  [:glsl "(defn f [:-> double] (call-in handlers [0]))" {}]
+                                  [:c "(defn f [:-> double] (call handlers 0))" {:shared? true}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (.x v))" {}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (.y v))" {}]
                                   [:glsl "(defn f [p :- (typedef Rotation), :-> double] p.x)" {}]

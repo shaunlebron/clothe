@@ -123,7 +123,7 @@ on both targets.
 This calls `sqrtf`, `ready` and `update_camera` directly. You can pass a
 result straight to another call or return it without a local. Bare uppercase identifiers
 such as `GL_TEXTURE_2D` pass through as native constants. A simple name in
-receiver position in `get`, `get-in`, `set!` with a selector or `set-in!`
+receiver position in an explicit [selector form](#native-selectors)
 can refer to native storage. Other variables must be bound. Use `--debug`
 to locate native compiler errors in the source.
 
@@ -233,8 +233,8 @@ and mask updates, and [coverage](coverage.h.cjc) for shift examples.
 ### Native selectors
 
 Prefer [direct member access](../../FORMATTING.md#cjc-member-access) for
-field-only chains. For indexing or a computed receiver, use `get` and
-`set!` for one selector. Use `get-in` and `set-in!` for a
+field-only chains. For indexing or a computed receiver, use `get`,
+`set!` or `call` for one selector. Use `get-in`, `set-in!` or `call-in` for a
 nonempty vector of selectors. A leading dot selects a value field,
 `->` selects a pointer field, and an expression supplies an index.
 
@@ -246,6 +246,16 @@ nonempty vector of selectors. A leading dot selects a value field,
 | `(get-in r [axis .lo])` | `r[axis].lo` |
 | `(get-in table [i j k])` | `table[i][j][k]` |
 | `(set-in! cam->points [i .x] v)` | `cam->points[i].x = v` |
+| `(options.complete mask)` | `options.complete(mask)` |
+| `(cam->update dt)` | `cam->update(dt)` |
+| `(call handlers i x)` | `handlers[i](x)` |
+| `(call (fetch state) ->refresh)` | `fetch(state)->refresh()` |
+| `(call-in handlers [i .update] dt)` | `handlers[i].update(dt)` |
+
+Member calls, `call` and `call-in` work in native-only modules as statements
+or expressions. They invoke the final selection with zero or more arguments.
+The native compiler checks the callable and its arguments. Bind the result
+with an explicit type when storing it in a local.
 
 The receiver and each index appear once in the access. Native evaluation
 order applies. A path is compile-time syntax and creates no collection.

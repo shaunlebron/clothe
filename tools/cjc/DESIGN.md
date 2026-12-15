@@ -107,8 +107,8 @@ for the file-by-file assessment and proposed experiments.
 
 Prefer [direct member access](../../FORMATTING.md#cjc-member-access) when
 one symbol can express the whole chain. For indexing and computed receivers,
-follow Sqwift's single-step and path forms. Use `get` or `set!` for one
-index or field and `get-in` or `set-in!` for a literal path. For example,
+follow Sqwift's single-step and path forms. Use `get`, `set!` or `call` for one
+index or field and `get-in`, `set-in!` or `call-in` for a literal path. For example,
 `(get-in r [axis .lo])` emits `r[axis].lo`. The author writes `->points`
 when the receiver is a pointer. CJC checks arrays it declares, including
 element types and read-only inputs. For a native table, include its header
@@ -143,13 +143,13 @@ protect a CJC guarantee, or repeat something the host already checks?
 ## Calling a selected function
 
 [Sqwift](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md)
-uses `call` and `call-in` to invoke the last selection in a path. Current CJC
-modules only need calls by name. When porting a real callback, try allowing
-a selector in function position first. For example, the
+uses `call` and `call-in` to invoke the last selection in a path. CJC uses
+the same distinction for native calls. For example, the
 [Unreal camera](../../src/_common/unreal/Camera.h) calls `options.complete(mask)`.
-Try `(options.complete mask)` for that case and `((get handlers i) x)` for
-an indexed callback. These are proposals. Check that the receiver and index
-are evaluated once before adopting either form.
+Write `(options.complete mask)` for that case and `(call handlers i x)` for
+an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
+separates selectors from arguments. Each receiver, index and argument
+appears once in the emitted call. Native evaluation order applies.
 
 ## Native storage
 
