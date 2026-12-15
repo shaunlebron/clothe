@@ -13,14 +13,15 @@ comparison suite. Run these commands from the repository root.
 Run `bb tools/cjc/generate.clj` before building directly in an engine tree.
 The launcher, patcher, film editor and CJC checks generate their inputs
 automatically. Use `--common` for shared files, `--manifold` for shared files
-and Aim.h, or `--film` for the film shader alone. With `--check`, the command
+and `_cjc/Aim.h`, or `--film` for the film shader alone. With `--check`, the command
 checks all outputs without writing and reports missing or stale files.
 
 Commit the CJC sources and handwritten `.in` templates. The generator fills
-empty marked sections in memory, then writes the finished files beside the
-templates. Editing those ignored outputs directly loses changes on the next
-build. Identical files keep their timestamps. The separately baked resolution
-table stays in Git.
+empty marked sections in memory and writes the results into an ignored
+`_cjc/` directory beside each module or template. For example,
+`src/_common/zoom.h.cjc` produces `src/_common/_cjc/zoom.h`. The film shader
+goes in `film/web/_cjc/vertex.glsl`. Identical outputs keep their timestamps.
+The separately baked `resolution_table.h` stays in Git in `src/_common/`.
 
 ## Standalone modules
 
@@ -190,10 +191,10 @@ are test references.
 
 Edit [resolution.h.cjc](../../src/_common/resolution.h.cjc) and run
 `bb tools/cjc/generate.clj` from the repository root. Game builds include the
-generated `resolution.h`. The [original functions](reference_resolution.h)
+generated `_cjc/resolution.h`. The [original functions](reference_resolution.h)
 are a test reference only.
 
-The same generator updates `bake_sample.h`
+The same generator updates `_cjc/bake_sample.h`
 from [bake_sample.h.cjc](../../src/_common/bake_sample.h.cjc). This is
 the offline sampler. Run the [baking instructions](../../src/_common/README.md)
 to refresh the density table after changing the math. The CJC suite

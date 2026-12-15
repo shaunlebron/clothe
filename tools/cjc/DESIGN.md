@@ -84,8 +84,8 @@ edits reviewers see and keeps patch replay independent of the CJC reader.
 Use `foo.h.cjc` and a namespace ending in `.h` for a single header output.
 Use `foo.cjc` for multiple outputs. Existing embedded sources such as
 `projection.clj` retain their established paths. Track CJC inputs and handwritten
-`.in` templates. Generate ignored headers and shaders where existing
-consumers read them. Keep the marked slots empty in each template.
+`.in` templates. Write generated headers and shaders into the ignored
+`_cjc/` subdirectory of the module or template directory. Keep the marked slots empty in each template.
 
 ## How a proposal becomes a decision
 

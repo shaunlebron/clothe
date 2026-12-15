@@ -68,14 +68,18 @@
           [["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
             (header-code "src/manifold/Aim.h" aim-options)]])))))
 
+(defn output-path [name]
+  (fs/path (fs/parent name) "_cjc" (fs/file-name name)))
+
 (defn refresh [check? targets]
   (when (targets :common)
     (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc"]
             :let [dir (fs/path root "src/_common")]]
-      (compile/compile! (fs/file dir source) dir (if check? #{"--check"} #{}))))
+      (compile/compile! (fs/file dir source) (fs/path dir "_cjc") (if check? #{"--check"} #{})
+                        {"resolution_table.h" "../resolution_table.h"})))
   ;; Always assemble from the tracked template, including both projection.h sections.
   (doseq [[name sections] (group-by first (outputs targets))
-          :let [file (fs/file root name)
+          :let [file (fs/file root (output-path name))
                 template (slurp (fs/file root (str name ".in")))
                 updated (reduce (fn [text [_ input code]]
                                   (assert (seq code) name)
@@ -84,7 +88,7 @@
                 old (when (fs/exists? file) (slurp file))]
           :when (not= old updated)]
     (when check?
-      (throw (ex-info (str "Stale or missing " name ". Run bb tools/cjc/generate.clj") {})))
+      (throw (ex-info (str "Stale or missing " file ". Run bb tools/cjc/generate.clj") {})))
     (when (or (fs/sym-link? file) (and old (not (str/includes? old "BEGIN GENERATED from "))))
       (throw (ex-info (str "Refusing to replace " file) {})))
     (compile/publish! file updated)))

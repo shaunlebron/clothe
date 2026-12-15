@@ -11,14 +11,15 @@
 
 (defn publish! [file text]
   ;; Concurrent launches must never read a partially written header or shader.
-  (fs/with-temp-dir [tmp {:dir (fs/parent (fs/absolutize file))}]
+  (fs/with-temp-dir [tmp {:dir (fs/create-dirs (fs/parent (fs/absolutize file)))}]
     (let [out (fs/file tmp (fs/file-name file))]
       (spit out text)
       (fs/move out file {:replace-existing true :atomic-move true})))
   (println "Updated" (str file)))
 
-(defn compile! [source dir flags]
-  (let [options {:standalone true :debug-file (when (flags "--debug") (fs/absolutize source))}
+(defn compile! [source dir flags & [include-paths]]
+  (let [options {:standalone true :include-paths include-paths
+                 :debug-file (when (flags "--debug") (fs/absolutize source))}
         outputs (compiler/compile-module (compiler/read-module (slurp source)) source options)
         changes (for [{:keys [kind filename code]} outputs
                       :let [file (fs/file dir filename)
@@ -36,10 +37,8 @@
     (if (flags "--check")
       (when (seq changes)
         (throw (ex-info (str "Stale or missing output: " (str/join ", " (map first changes))) {})))
-      (do
-        (fs/create-dirs dir)
-        (doseq [[file _ text] changes]
-          (publish! file text))))))
+      (doseq [[file _ text] changes]
+        (publish! file text)))))
 
 (defn diagnostic [source error]
   (let [{:keys [form] :as data} (ex-data error)

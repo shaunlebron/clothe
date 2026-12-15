@@ -18,7 +18,8 @@
   (fs/with-temp-dir [dir {}]
     (doseq [file (concat (fs/glob src "*.h") [(fs/path src "camera.c")])]
       (fs/copy file (fs/path dir (fs/file-name file))))
-    (spit (fs/file dir "Aim.h") (slurp (fs/file here "manifold/reference.h")))
+    (fs/create-dirs (fs/path dir "_cjc"))
+    (spit (fs/file dir "_cjc/Aim.h") (slurp (fs/file here "manifold/reference.h")))
     (doseq [mode ["PLAY" "GRAVITY"] aim [0 1] oversized [0 1]]
       (let [reference (camera dir mode aim oversized)
             actual (camera src mode aim oversized)]

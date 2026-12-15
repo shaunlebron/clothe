@@ -444,28 +444,30 @@ int main(void) {
                                   (map #(str (first %) ".in") targets) (map second targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
-    (let [header (fs/file dir "src/_common/resolution.h")
+    (let [header (fs/file dir "src/_common/_cjc/resolution.h")
           generate #(p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script)]
       (assert (pos? (:exit (invoke "--check"))))
       (assert (not (fs/exists? header)))
       (generate)
-      (assert (= (common "resolution.h") (slurp header)))
+      (assert (= (common "_cjc/resolution.h") (slurp header)))
       (spit header "// stale\n" :append true)
       (assert (pos? (:exit (invoke "--check"))))
       (generate)
-      (assert (= (common "resolution.h") (slurp header)))
+      (assert (= (common "_cjc/resolution.h") (slurp header)))
       (assert (empty? (:out (generate)))))
     ;; Both sections must be restored from source in one pass.
-    (let [f (fs/file dir "src/_common/projection.h")
+    (let [f (fs/file dir "src/_common/_cjc/projection.h")
           original (slurp f)]
       (spit f (reduce #(cjc.generate/replace-block %2 %1 "stale\n") original
                       ["src/_common/projection.clj" "src/_common/projection.h.cjc"]))
       (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script)
       (assert (= original (slurp f))))
     (doseq [name (distinct (map first targets))]
-      (let [f (fs/file dir name)
+      (let [output (cjc.generate/output-path name)
+            f (fs/file dir output)
             template (fs/file dir (str name ".in"))
-            original (slurp (path name))]
+            original (slurp (path output))]
+        (assert (not (fs/exists? (fs/path dir name))))
         (assert (= original (slurp f)))
         (spit template "\n// keep" :append true)
         (let [result (invoke "--check")]
@@ -483,7 +485,7 @@ int main(void) {
                           (slurp (path "src/manifold/camera.c")))
         similarity #(re-find #"(?ms)^static float similarity\(.*?^\}" (slurp %))
         original (similarity (file "manifold/reference.h"))
-        generated (similarity (path "src/manifold/Aim.h"))]
+        generated (similarity (path "src/manifold/_cjc/Aim.h"))]
     (assert (and rotation original generated) "Review Manifold Garden's Rotation and similarity")
     (spit (fs/file dir "reference_aim.h") (str rotation "\n" original "\n"))
     (spit (fs/file dir "generated_aim.h") generated)))
@@ -493,7 +495,7 @@ int main(void) {
   (let [out #(str (fs/path dir %))]
     (run {} "bb" (str (file "compile.clj")) "--debug" (path "src/_common/resolution.h.cjc") (out "debug"))
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
-      (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common")
+      (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common/_cjc") "-I" (path "src/_common")
            (path "src/_common/tests/test_resolution.c")))
     (aim-tests dir)
     (doseq [header cjc.generate/camera-headers
@@ -502,14 +504,14 @@ int main(void) {
                   debug (out (str "debug/" (fs/file-name header)))]]
       (assert (str/includes? code "#line "))
       (assert (str/includes? code (pr-str source)))
-      (spit debug (cjc.generate/replace-block source (slurp (path header)) code))
+      (spit debug (cjc.generate/replace-block source (slurp (path (cjc.generate/output-path header))) code))
       (when (= header "src/_common/projection.h")
         (run {} "clang++" "-x" "c++" "-std=c++17" "-pedantic-errors" "-fsyntax-only" debug))
       ;; OpenCE uses GNU89 on the web and on desktop.
-      (run {} "clang" "-x" "c" "-std=gnu89" "-Werror" "-fsyntax-only" "-I" (path "src/_common") debug)
+      (run {} "clang" "-x" "c" "-std=gnu89" "-Werror" "-fsyntax-only" "-I" (path "src/_common/_cjc") "-I" (path "src/_common") debug)
       (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
-        (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (path "src/_common") debug)))
-    (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]
+        (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (path "src/_common/_cjc") "-I" (path "src/_common") debug)))
+    (let [flags ["-O2" "-I" dir "-I" (path "src/_common/_cjc") "-I" (path "src/_common") (str (file "compare.c")) "-o"]]
       (apply run {} "cc" "-std=c99" (concat flags [(out "compare")]))
       (println "C" (run {} (out "compare")))
       (apply run {} "c++" "-x" "c++" "-std=c++17" (concat flags [(out "cpp")]))
@@ -524,9 +526,9 @@ int main(void) {
 (binding [*out* *err*] (cjc.generate/refresh false cjc.generate/all-targets))
 (load-file (str (file "shader.clj")))
 (case (first *command-line-args*)
-  "c" (print (common "projection.h"))
-  "glsl" (print (common "projection.glsl"))
-  "native" (print (common "endpoint.h"))
+  "c" (print (common "_cjc/projection.h"))
+  "glsl" (print (common "_cjc/projection.glsl"))
+  "native" (print (common "_cjc/endpoint.h"))
   nil (fs/with-temp-dir [dir {}]
         (assert (= (cjc.generate/outputs cjc.generate/all-targets) (cjc.generate/outputs cjc.generate/all-targets)))
         (host-tests (str dir))

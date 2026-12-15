@@ -623,7 +623,7 @@
     (if suffix (fs/strip-ext stem) stem)))
 
 ;; The native compiler resolves includes and checks their declarations.
-(defn preamble [target forms]
+(defn preamble [target forms include-paths]
   (reduce
     (fn [[globals lines] [op arg & more :as form]]
       (check (= :c target) "Native declaration in shader" form)
@@ -631,7 +631,7 @@
         include
         (do (check (and (empty? more) (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
                    "Expected a local header name" form)
-            [globals (conj lines (str "#include \"" arg "\"\n"))])
+            [globals (conj lines (str "#include \"" (get include-paths arg arg) "\"\n"))])
         enum
         (let [names (rest form)]
           (check (seq names) "Expected enum constants" form)
@@ -643,7 +643,7 @@
                                     native-globals exports] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum} (first %))) forms)
-        [env lines] (preamble target decls)
+        [env lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))
         vars (when native? native-globals)
         globals (reduce (fn [scope x] (check-fresh scope x) (assoc scope x :native)) env vars)]

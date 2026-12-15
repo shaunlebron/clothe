@@ -12,7 +12,7 @@
     {:name name :reference (wrap original) :candidate (wrap generated) :cases cases :limit 0.0}))
 
 (def reference (slurp (file "reference.glsl")))
-(def projection (common "projection.glsl"))
+(def projection (common "_cjc/projection.glsl"))
 
 (defn for-grid [label body]
   (let [evaluate (str "\nvec4 evaluate(vec2 plane, float endpoint) { " body " }")]
@@ -32,7 +32,7 @@ vec4 evaluate(vec2 plane, float endpoint) {
                 pitch [-1.570796 -0.8 0 0.4 1.570796] blend blends]
             [blend angle pitch scale]))))
 
-(def film-vertex (slurp (path "film/web/vertex.glsl")))
+(def film-vertex (slurp (path "film/web/_cjc/vertex.glsl")))
 
 (defn film-grid []
   (let [zoom (re-find #"(?s)vec3 sourceRay\(.*?\n\}" film-vertex)
