@@ -34,6 +34,15 @@
   (when (and (seq? t) (= 'struct (first t)) (= 2 (count t)) (simple-symbol? (second t)))
     {:struct (second t)}))
 
+;; Native type names come from the translation unit. Keep CJC's own types
+;; distinct, especially the vectors with target-specific operations.
+(defn host-name? [t]
+  (and (simple-symbol? t) (not (#{'void 'bool 'int 'unsigned 'float 'double 'vec2 'vec3} t))))
+
+(defn typedef-name [t]
+  (when (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (host-name? (second t)))
+    (second t)))
+
 (defn array-type [t]
   (check (and (seq? t) (= 'array (first t)) (= 3 (count t)) (pos-int? (last t)))
          "Expected (array type positive-length)" t)
@@ -47,7 +56,7 @@
 (def bit-operators
   '{bit-and "&" bit-or "|" bit-xor "^" bit-shift-left "<<" bit-shift-right ">>"})
 
-(defn signature [{:keys [target functions native? native-types] :as ctx} op [a b c :as types]]
+(defn signature [{:keys [target functions native?] :as ctx} op [a b c :as types]]
   (let [scalar? (#{'double 'float} a)
         integer? (and (= target :c) (= a 'int))]
     (case op
@@ -69,12 +78,12 @@
         [(if (or (#{'bit-shift-left 'bit-shift-right} op) (= a b)) a 'unsigned) a b])
       (quot rem) (when integer? '[int int int])
       (< > <= >= = not=) (cond
-                      (and native? (#{'= 'not=} op) (or (native-types a) (native-types b))) ['bool a b]
+                      (and native? (#{'= 'not=} op) (or (host-name? a) (host-name? b))) ['bool a b]
                       (and native? (= a b 'unsigned)) ['bool a b]
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
                       ['bool a b]
                       scalar? ['bool a a])
-      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #(or (#{'bool :native} %) (native-types %)) types))
+      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #(or (#{'bool :native} %) (host-name? %)) types))
                  (cons 'bool types))
       double (when (and native? (#{'float 'int} a)) ['double a])
       int (when (and (= target :c) scalar?) ['int a])
@@ -150,7 +159,7 @@
         (if (and (simple-symbol? step) (re-find #"^(?:\.|->)" (name step)))
           (member owner step)
           (let [index (expression ctx env step)]
-            (check (or (:element t) (= :native t) (:pointer t) (:record t) (:typedef t))
+            (check (or (:element t) (= :native t) (:pointer t) (:record t) (host-name? t))
                    "Expected an array or native receiver" form)
             (check (#{'int 'unsigned :native} (:type index)) "Expected an integer index" form)
             {:owner owner :index index
@@ -174,7 +183,7 @@
         (selection ctx locals form))
     (and (:native? ctx) (seq? form) (= 'init (first form)))
     (let [[_ item & args] form
-          t (or (struct-type item) ((:native-types ctx) item))]
+          t (or (struct-type item) (when (host-name? item) item))]
       (check (and t (seq args)) "Expected (init Type fields...)" form)
       {:type t :op 'init :args (mapv #(expression ctx locals %) args)})
     (seq? form) (analyze-call ctx locals form false)
@@ -232,7 +241,7 @@
     (check (and (compatible? t (:type value))
                 (or (not= :native (:type value))
                     (#{'int 'float 'double 'bool 'unsigned} t)
-                    (:struct t) ((:native-types ctx) t)))
+                    (:struct t) (and (:native? ctx) (host-name? t))))
            "Initializer does not match declared type" x)
     [(assoc env x t) {:op :declare :name x :value value :source x}]))
 
@@ -361,17 +370,17 @@
                  scope more (conj nodes decl)))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
-(defn pointer-base? [native-types t]
-  (or (#{'int 'unsigned 'float 'double} t) (native-types t)))
-
-(defn pointer-type [native-types item]
+(defn pointer-type [item]
   (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
-        base (if readonly (second item) item)]
-    (check (simple-symbol? base) "Expected pointer target or (const type)" item)
-    (cond-> (if (pointer-base? native-types base) {:pointer base} {:record base})
+        base (if readonly (second item) item)
+        alias (typedef-name base)]
+    (check (or alias (simple-symbol? base)) "Expected pointer target or (const type)" item)
+    (cond-> (cond alias {:pointer alias}
+                  (#{'int 'unsigned 'float 'double} base) {:pointer base}
+                  :else {:record base})
       readonly (assoc :readonly true))))
 
-(defn signature-vector [f params native-types]
+(defn signature-vector [f params]
   (let [[arrow result] (take-last 2 params)
         args (drop-last 2 params)]
     (check (and (= :-> arrow) (or (simple-symbol? result) (struct-type result)) (not (tag f))
@@ -382,10 +391,9 @@
              (cond
                (simple-symbol? t) (vary-meta x assoc :tag t)
                (struct-type t) (vary-meta x assoc :tag (struct-type t))
-               (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (simple-symbol? (second t)))
-               (vary-meta x assoc :tag {:typedef (second t)})
+               (typedef-name t) (vary-meta x assoc :tag (typedef-name t))
                (and (seq? t) (= '* (first t)) (= 2 (count t)))
-               (vary-meta x assoc :tag (pointer-type native-types (second t)))
+               (vary-meta x assoc :tag (pointer-type (second t)))
                (and (seq? t) (= 'array (first t)))
                (vary-meta x assoc :tag (array-type t))
                :else (check false "Invalid parameter type" t)))
@@ -393,21 +401,18 @@
 
 (defn analyze [{:keys [target scalar-only?] :as ctx} [op f params & body :as form]]
   (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
-  (let [[f params] (signature-vector f params (:native-types ctx))
-        valid? (cond-> '#{double bool}
+  (let [[f params] (signature-vector f params)
+        built-in (cond-> '#{double bool}
                  (not scalar-only?) (into '#{vec2 vec3})
                  (= target :c) (into '[int float])
-                 (:native? ctx) (conj 'unsigned)
-                 (:native? ctx) (into (:native-types ctx)))
+                 (:native? ctx) (conj 'unsigned))
+        valid? #(or (built-in %) (and (:native? ctx) (or (:struct %) (host-name? %))))
         ids (map identifier params)]
-    (check (or (valid? (tag f)) (and (:native? ctx) (:struct (tag f)))
+    (check (or (valid? (tag f))
                (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
     (doseq [p params]
       (check (or (valid? (tag p))
-                 (and (= target :c) (or (simple-symbol? (:record (tag p)))
-                                        (simple-symbol? (:typedef (tag p)))
-                                        (pointer-base? (:native-types ctx) (:pointer (tag p)))))
-                 (and (:native? ctx) (or (:element (tag p)) (:struct (tag p)))))
+                 (and (:native? ctx) (or (:record (tag p)) (:pointer (tag p)) (:element (tag p)))))
              "Invalid parameter type or missing array length" p)
       (check-fresh (:globals ctx) p))
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
@@ -427,7 +432,6 @@
       (:struct t) (str "struct " (identifier (:struct t)))
       (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t)) " *")
       (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
-      (:typedef t) (identifier (:typedef t))
       :else (identifier t))))
 
 (def c-names
@@ -621,20 +625,19 @@
     [{} []] forms))
 
 (defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?
-                                    native-types native-globals exports]}]
+                                    native-globals exports] :as options}]
+  (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum} (first %))) forms)
         [env lines] (preamble target decls)
         native? (and (= target :c) (not shared?))
-        types (if native? (set native-types) #{})
         vars (when native? native-globals)
         globals (reduce (fn [scope x] (check-fresh scope x) (assoc scope x :native)) env vars)]
-    (doseq [t types] (identifier t))
     (check (seq forms) "Expected a function" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals globals
                   :scalar-only? scalar-only? :gnu89? gnu89?
-                  :native? native? :native-types types :mutable (set vars)
+                  :native? native? :mutable (set vars)
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)

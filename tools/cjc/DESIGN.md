@@ -131,11 +131,25 @@ protect a CJC guarantee, or repeat something the host already checks?
   `(array int n)` for typed arrays and `v.x` or `v.y` for vector components.
   The reader keeps source locations for diagnostics. Type annotations in
   metadata and the old selector calls are no longer part of the language.
-- **Host registrations.** Keep the writable globals list while direct
-  `set!` checks rebinding. Registered typedefs currently decide whether
-  `(* View)` emits `View *` or `struct View *`. An explicit pointer to a
-  typedef could remove that dependency. Keep shared vector signatures
-  where they select a C helper or a GLSL operation.
+- **Host types.** Native value declarations name the type directly. Write
+  `(* (typedef View))` for `View *` and `(* camera)` for `struct camera *`.
+  Generating either spelling requires no knowledge of host headers. Keep
+  shared vector signatures where they choose a C helper or GLSL operation.
+- **Writable globals.** Keep `:native-globals` for embedded code. Manifold
+  assigns directly to `wallTurn` and `changing`. Listing those names makes
+  them valid assignment targets and prevents a parameter from shadowing
+  them. The list contains no C types or layouts.
+
+## Calling a selected function
+
+[Sqwift](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md)
+uses `call` and `call-in` to invoke the last selection in a path. Current CJC
+modules only need calls by name. When porting a real callback, try allowing
+a selector in function position first. For example, the
+[Unreal camera](../../src/_common/unreal/Camera.h) calls `options.complete(mask)`.
+Try `(options.complete mask)` for that case and `((get handlers i) x)` for
+an indexed callback. These are proposals. Check that the receiver and index
+are evaluated once before adopting either form.
 
 ## Native storage
 

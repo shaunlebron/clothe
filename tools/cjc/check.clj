@@ -216,27 +216,34 @@ static int current(void) { return count; }")
                    (catch clojure.lang.ExceptionInfo e (= :c-header (:output (ex-data e)))))))))
 
 (defn host-tests [dir]
-  (let [options {:native-types '#{Pair} :native-globals '#{saved} :exports '#{store}
+  (let [options {:native-globals '#{saved} :exports '#{store}
                  :linkage "static "}
         emit #(compiler/emit :c (compiler/read-forms %) options)
         code (emit "(defn make-pair [x :- int, :-> Pair] (init Pair x 2))
-                    (defn store [p :- (* Pair) :-> void]
+                    (defn read-x [p :- (* (const (typedef Pair))), :-> int] p->x)
+                    (defn read-y [p :- (* Pair), :-> int] p->y)
+                    (defn store [p :- (* (typedef Pair)), :-> void]
                       (when (not p) (return))
                       (set! (deref p) (make-pair 3))
                       (set! saved (deref p)))
                     (defn test [:-> int]
                       (var pair :- Pair (make-pair 1))
                       (store (addr pair))
-                      (+ pair.x saved.y))")
+                      (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
     (assert (str/includes? code "\nvoid store(Pair *p)"))
-    (spit source (str "typedef struct { int x, y; } Pair; static Pair saved;\n" code
+    (assert (str/includes? code "read_x(const Pair *p)"))
+    (assert (str/includes? code "read_y(struct Pair *p)"))
+    (spit source (str "typedef struct Pair { int x, y; } Pair; static Pair saved;\n" code
                       "int main(void) { store(0); return test() != 5; }"))
     (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
     (run {} exe)
     (doseq [bad ["(defn f [:-> void] (return 1))"
                  "(defn f [:-> void] (set! (deref) 1))"
+                 "(defn f [:-> int] (set! missing 1) 1)"
+                 "(defn f [saved :- int, :-> int] saved)"
+                 "(defn f [x :- Pair, :-> void] (set! x saved))"
                  "(defn f [:-> Pair] (init Other 0))"
                  "(defn f [:-> Pair] (init Pair))"]]
       (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
@@ -291,7 +298,9 @@ static int current(void) { return count; }")
                "(defn f [p :- (* (const float)) :-> void] (set! (deref p) 1f))"
                "(defn f [p :- (* (const float)) :-> void] (set! p 0 1f))"
                "(defn f [p :- (* (const camera)) :-> void] (set! p->x 1f))"
-               "(defn f [p :- (* (const camera extra)) :-> int] 1)"
+               "(defn f [p :- (* (const camera extra)), :-> int] 1)"
+               "(defn f [p :- (* (const (typedef Pair))), :-> void] (set! p->x 1))"
+               "(defn f [p :- (* (typedef Pair extra)), :-> void] (return))"
                "(defn f [a :- (array int 3) :-> int] (aget a 0))"
                "(defn f [a :- (array int 3) :-> void] (aset a 0 1))"
                "(defn f [a :- (array int 3) :-> int] (get a [0]))"
@@ -366,7 +375,8 @@ static int current(void) { return count; }")
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (.x v))" {}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (.y v))" {}]
-                                  [:glsl "(defn f [p :- (typedef Rotation) :-> double] p.x)" {}]
+                                  [:glsl "(defn f [p :- (typedef Rotation), :-> double] p.x)" {}]
+                                  [:c "(defn f [p :- Rotation, :-> double] p.x)" {:shared? true}]
                                   [:glsl "(defn f [x :- (struct point) :-> (struct point)] x)" {}]
                                   [:glsl "(defn f [:-> double] (f))" {}]
                                   [:c "(defn f [:-> double] (f))" {:shared? true}]

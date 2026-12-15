@@ -74,9 +74,9 @@ C++ classes or Objective-C messages.
 Use `[name :- type, ... :-> result]` for signatures. Keywords are reserved
 for grammar. In native modules,
 `state :- (* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
-For an existing typedef passed by value, use `a :- (typedef Rotation)`,
-which emits `Rotation a`. Embedded modules can register the typedef once
-and write `a :- Rotation`.
+Use native names directly in value declarations and return types.
+For example, `a :- Rotation` emits `Rotation a`. The host compiler resolves
+the name. A parameter can also spell the type `(typedef Rotation)`.
 Use `(struct flex-range)` for a named struct passed or returned by value.
 Supply the declaration with an `include` or in the enclosing translation unit.
 
@@ -130,8 +130,7 @@ to locate native compiler errors in the source.
 ### Embedding functions in a native host
 
 For generated sections in a C translation unit, the embedding script
-can provide sets of existing typedef names (`:native-types`), writable
-host variables (`:native-globals`) and functions needing external linkage
+can provide sets of writable host variables (`:native-globals`) and functions needing external linkage
 (`:exports`). These options apply to native-only modules. The surrounding
 C owns the actual declarations and struct layouts.
 
@@ -139,7 +138,10 @@ For a scalar pointer, `blend :- (* float)` emits `float *blend`.
 Write `p :- (* (const float))` for `const float *p`, or
 `p :- (* (const camera))` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
-For a registered typedef `View`, use `p :- (* View)` for `View *p`.
+For a typedef, write `p :- (* (typedef View))` for `View *p` or
+`p :- (* (const (typedef View)))` for `const View *p`. A bare `(* View)`
+selects `struct View *`. The old `:native-types` option is rejected so a
+previously registered pointer cannot silently change meaning.
 `(addr view)` and `(deref p)` take an address and read through a pointer.
 `(set! (deref p) view)` writes through it. `(init View eye pose)` emits a
 C99 compound literal in field order. In a local declaration the compiler

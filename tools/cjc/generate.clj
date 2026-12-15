@@ -17,8 +17,7 @@
 
 ;; Aim.h supplies these declarations, state variables and external entry points.
 (def aim-options
-  {:native-types '#{Position Rotation Object View _Bool}
-   :native-globals '#{changing wallTurn extendedLook originalMin originalMax lastRay tracked
+  {:native-globals '#{changing wallTurn extendedLook originalMin originalMax lastRay tracked
                       finalView keepAim spring departure flexActive}
    :exports '#{GravityHeld AimJump CompareTurn TurnDelta}})
 
@@ -42,9 +41,7 @@
     (:code (first (compiler/compile-module module source options)))))
 
 (defn camera-code [header options]
-  (header-code header (cond-> (assoc options :standalone true :gnu89? true)
-                        (= header "src/_common/projection.h")
-                        (assoc :native-types '#{flex-vec2 flex-vec3}))))
+  (header-code header (assoc options :standalone true :gnu89? true)))
 
 (def all-targets #{:common :film :aim})
 
