@@ -346,6 +346,31 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
                                      "(defn f [:-> int] (run (objc/block [:-> int] 1)))")
                                   {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
+    ;; A saved block must not extend the lifetime of the window or layer.
+    (let [forms (compiler/read-forms
+                  "(static observed :- (objc/weak id))
+                   (defn ^:export watch [owner :- (* (typedef NSObject)), :-> void]
+                     (set! observed (cast id owner))
+                     (local weak-owner :- (objc/weak (* (typedef NSObject))) owner)
+                     (save (objc/block [:-> id] (cast id weak-owner))))")
+          code (compiler/emit :c forms {})]
+      (spit client (str "#import <Foundation/Foundation.h>
+static id (^saved)(void);
+static void save(id (^callback)(void)) { saved = callback; }
+" code "
+int main(void) {
+    @autoreleasepool {
+        NSObject *owner = [NSObject new];
+        watch(owner);
+        if (saved() != owner || observed != owner) return 1;
+    }
+    return saved() != nil || observed != nil;
+}
+"))
+      (doseq [[compiler lang] [["clang" "objective-c"] ["clang++" "objective-c++"]]]
+        (run {} compiler "-x" lang "-fobjc-arc" "-framework" "Foundation"
+             "-Wall" "-Werror" (str client) "-o" exe)
+        (run {} exe)))
     (let [forms (compiler/read-forms
                   "(defn ^:export countMethod [:-> SEL] (objc/selector count))
                    (defn ^:export bindMethod [:-> SEL] (objc/selector :bind :atIndex))
@@ -596,6 +621,8 @@ int main(void) {
                  "(defn f [:-> void] (while true (run (objc/block [:-> void] (break)))))"
                  "(defn f [:-> void] (var x 0) (run (objc/block [:-> void] (set! x 1))))"
                  "(defn f [:-> void] (run (objc/block [:-> int] 1.5)))"
+                 "(defn f [:-> void] (local x :- (objc/weak int) 1))"
+                 "(defn f [:-> void] (local x :- (objc/weak id id) obj))"
                  "(typedef Bad)"
                  "(typedef Bad (* (fn void [void])))"
                  "(typedef Bad int float)"

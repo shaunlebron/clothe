@@ -59,7 +59,7 @@
 ;; Reserve built-in constructors before interpreting a list as a template.
 (defn template-type [t]
   (when (and (seq? t) (symbol? (first t))
-             (not (or (pointer-op? (first t)) (#{'const 'struct 'typedef 'fn '&} (first t)))))
+             (not (or (pointer-op? (first t)) (#{'const 'struct 'typedef 'fn '& 'objc/weak} (first t)))))
     {:template (first t) :arguments (rest t)}))
 
 (declare pointer-type)
@@ -378,12 +378,23 @@
 
 (declare reference-type)
 
+;; ARC ownership qualifies the storage. Reads use the underlying object type.
+(defn storage-type [x t]
+  (if (and (seq? t) (= 'objc/weak (first t)))
+    (let [object (second t)]
+      (check (and (simple-symbol? x) (= 2 (count t))
+                  (or (host-name? object) (pointer-form? object) (template-type object)))
+             "Expected (objc/weak object-type)" t)
+      [(vary-meta x assoc :weak true) object])
+    [x t]))
+
 (defn bindings [items form]
   (loop [xs (seq items) pairs []]
     (if-not xs
       pairs
       (let [[x sep t] xs
             typed? (= sep :-)
+            [x t] (if typed? (storage-type x t) [x t])
             type (if typed?
                    (or (binding-type t) (when (= 'local (first form)) (reference-type t)))
                    (literal-type sep))
@@ -402,7 +413,7 @@
   (check-fresh env x)
   (let [t (tag x)
         value (expression ctx env init)]
-    (check (or (:native? ctx) (not (or (:template t) (:pointer t) (:record t) (:reference t))))
+    (check (or (:native? ctx) (not (or (:weak (meta x)) (:template t) (:pointer t) (:record t) (:reference t))))
            "Expected a native-only module" x)
     (check (and (compatible? t (:type value))
                 (or (not= :native (:type value))
@@ -646,7 +657,8 @@
   (check (zero? (mod (count args) 3)) "Expected name :- type" form)
   (mapv (fn [[x sep t]]
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
-          (let [type (or (callback-type t) (binding-type t) (typedef-name t)
+          (let [[x t] (storage-type x t)
+                type (or (callback-type t) (binding-type t) (typedef-name t)
                          (when (symbol? form) (reference-type t))
                          (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
                            {:qualified (second t) :readonly true})
@@ -846,7 +858,8 @@
       (:callback t) (callback-declaration target t (identifier x))
       (:element t) (array-declaration (identifier x) t)
       (:element (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
-      :else (str (type-name target t) (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
+      :else (str (when (:weak (meta x)) "__weak ") (type-name target t)
+                 (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
 
 (defn emit-block [target file indent nodes]
   (let [expr #(binding [*block-indent* indent] (emit-expr target %))]

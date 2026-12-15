@@ -565,7 +565,12 @@ ordinary argument with its target's label, including `:handler` in an AppKit
 message. CJC reuses the explicit `defn` signature for `objc/block`. The
 function and block share parameter and result checks. A block starts a new
 return and loop scope. Clang emits the native capture and ARC operations.
-The weak session window stays in the Objective-C++ host.
+
+[Wine](../../src/_common/unreal/Wine.h.cjc) schedules a repeating timer.
+A strong capture would keep a detached Metal layer alive. The spelling
+`(objc/weak T)` follows CJC's type constructors and maps directly to ARC's
+`__weak` storage qualifier. ARC clears the reference on deallocation.
+A strong local holds the layer only while the callback uses it.
 
 ## Objective-C selectors
 

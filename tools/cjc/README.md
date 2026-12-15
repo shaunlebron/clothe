@@ -403,6 +403,10 @@ Clang handles capture and ownership. Keep captured local bindings read-only.
 Use this form in translation units with native block support. See
 [Manifold Garden's controls](../../src/manifold/Controls.h.cjc).
 
+Use `(objc/weak T)` for Objective-C weak storage under ARC. For example,
+[Wine](../../src/_common/unreal/Wine.h.cjc) captures a weak layer in a timer
+and reads it into a strong local for the duration of each tick.
+
 `(objc/autoreleasepool ...)` wraps statements in an Objective-C autorelease
 pool. `(objc/bridge CFDataRef rows)` emits a non-transferring `__bridge`
 cast. Keep the owning object alive while its borrowed pointer is in use.
