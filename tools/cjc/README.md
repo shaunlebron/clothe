@@ -337,6 +337,11 @@ part for the value that follows it.
 The second form emits `[enc setFragmentTexture:detail atIndex:6]`.
 Preserve the label spelling and order. Clang checks the method and types.
 Use this syntax only in native modules compiled as Objective-C or Objective-C++.
+A header takes its language from the file that includes it. For example,
+[hdr-walk.m](../../src/witness/hdr-walk.m) includes `cubemap.inc`, which
+includes the generated `capture.h`. Clang therefore reads the Metal messages
+in [capture.h.cjc](../../src/witness/capture.h.cjc) as Objective-C.
+Keep messages out of headers shared with plain C or C++ callers.
 
 For C++ reference parameters and initialized `local` bindings, `state :- (& FRenderState)` emits
 `FRenderState &state`. Use a dot to call methods on the reference.

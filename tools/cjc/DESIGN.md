@@ -508,6 +508,15 @@ portable `bool` emits C `int` and the engine passes a native C `bool`.
 The host extracts borrowed Metal objects. CJC owns the textures and
 shares one centered blit between color and compatible depth formats.
 
+[Witness composition](../../src/witness/composite.h.cjc) keeps the
+pass setup and texture bindings together. The Objective-C host owns
+the strong slot type, native string constants and calling convention of
+the sun callbacks. [Display](../../src/witness/display.h.cjc) takes
+the forwarding object explicitly so its first-draw scissor and restoration
+are visible together. Class declarations and selector forwarding methods
+belong in the Objective-C implementation file. The generated headers
+inherit that file’s language mode.
+
 ## Asynchronous Metal readback
 
 [Film readback](../../film/capture/readback.h.cjc) records the same copy
