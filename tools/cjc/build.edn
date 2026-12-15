@@ -18,6 +18,8 @@
  {:roots ["film/web"]
   :modules {"src/_common/projection.cjc" {:only #{flex-sphere}}}}
 
+ :abzu     {:roots ["src/abzu"]     :depends [:common]}
+ :vholume  {:roots ["src/vholume"]  :depends [:common]}
  :doom     {:roots ["src/doom"]     :depends [:common]}
  :manifold {:roots ["src/manifold"] :depends [:common]}
  :marathon {:roots ["src/marathon"] :depends [:common]}

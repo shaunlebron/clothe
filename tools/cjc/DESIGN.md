@@ -380,6 +380,11 @@ itself be a call, such as `(metal->buffer)`. Clang checks the selector
 and ARC ownership rules. Keep ownership conversions like `__bridge` explicit
 in the host.
 
+[VHOLUME](../../src/vholume/Render.h.cjc) also sends class messages to build
+texture descriptors and copies the stock view with a blit encoder. The host
+passes the original render selector to the saved method implementation so
+the projection does not re-enter its own hook.
+
 ## OpenGL buffers and strings
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
