@@ -117,6 +117,8 @@ host variables (`:native-globals`) and functions needing external linkage
 (`:exports`). These options apply to native-only modules. The surrounding
 C owns the actual declarations and struct layouts.
 
+For a scalar pointer, `blend :- (* float)` emits `float *blend`.
+Use `(double aspect)` when widening a float for double arithmetic.
 For a registered typedef `View`, use `p :- (* View)` for `View *p`.
 `(addr view)` and `(deref p)` take an address and read through a pointer.
 `(set! (deref p) view)` writes through it. `(init View eye pose)` emits a
@@ -151,6 +153,9 @@ and [zoom.h.cjc](../../src/_common/zoom.h.cjc) for magnification and zoom return
 [Visibility](../../src/_common/visibility.h.cjc) computes interval bounds
 and subdivides screen regions to find visible faces. Its C89 header owns
 the range layout and constructor.
+[Stock fit](../../src/_common/stock_fit.h.cjc) computes edge bounds, performs
+the FOV search and updates the lower blend. Its native wrapper owns the
+persistent cache.
 The public headers supply their own structs, environment handling and include guards.
 Use `bb tools/cjc/generate.clj` to update the marked sections. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
@@ -200,7 +205,8 @@ Native-only code accepts `true` and `false` as boolean values and
 The operands must be known `int` or `unsigned` values. Mixed bitwise
 operations produce unsigned results. Shifts retain the left operand's
 type. Use valid C shift counts and unsigned operands for high bits.
-See [coverage](coverage.h.cjc) for recursive subdivision and mask updates.
+See [visibility](../../src/_common/visibility.h.cjc) for recursive subdivision
+and mask updates, and [coverage](coverage.h.cjc) for shift examples.
 
 ### Native selectors
 

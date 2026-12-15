@@ -11,19 +11,3 @@
 
 (defn particle-pixels [depth :- float width :- int :-> int]
   (bit-shift-right (int (/ 32768 depth)) (- 8 (int (+ (/ width 320f) 0.5f)))))
-
-(defn edge-covers
-  [axis :- int fixed :- double lo :- double hi :- double slope :- double
-   m :- double tilt :- double depth :- int :-> bool]
-  (var r :- (array (struct flex-range) 3))
-  (local valid :- int (if (= axis 0)
-                        (flex-ray-bounds fixed fixed lo hi m tilt 0 r)
-                        (flex-ray-bounds lo hi fixed fixed m tilt 0 r)))
-  (when (and (not (= valid 0)) (>= (get-in r [axis .lo]) (* slope (get-in r [2 .hi]))))
-    (return true))
-  (when (or (= depth 0)
-            (and (not (= valid 0)) (< (get-in r [axis .hi]) (* slope (get-in r [2 .lo])))))
-    (return false))
-  (local mid :- double (* (+ lo hi) 0.5))
-  (and (edge-covers axis fixed lo mid slope m tilt (- depth 1))
-       (edge-covers axis fixed mid hi slope m tilt (- depth 1))))

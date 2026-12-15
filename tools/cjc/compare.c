@@ -309,7 +309,40 @@ static int boards(void) {
 }
 
 #include "coverage.h"
-#include "reference_visibility.h"
+#include "reference_stock_fit.h"
+
+static int stock_fits(void) {
+    const float zooms[] = {-2,-1,-0.5f,0,0.5f,1};
+    const float homes[] = {0,60,90,110,180};
+    int count = 0;
+    for (size_t i=0; i<sizeof homes/sizeof *homes; ++i)
+        for (int j=0; j<=3; ++j)
+            for (int k=-3; k<=3; ++k)
+                for (size_t z=0; z<sizeof zooms/sizeof *zooms; ++z) {
+                    float home=homes[i], aspect=j*0.8f, pitch=k*0.5f, zoom=zooms[z];
+                    float x=tanf(home*0.00872664626f), y=aspect ? x/aspect : 0;
+                    float end=home;
+                    if (aspect>0 && home>0 && home<180) {
+                        float fit=reference_stock_fit(pitch,aspect,x,y,zoom);
+                        if (fit != flex_stock_fit(pitch,aspect,x,y,zoom)) return 1;
+                        end=fmaxf(fit,1.1f*home);
+                    }
+                    float positions[] = {0,home-1,home,home+1,nextafterf(end,0),end,nextafterf(end,360),360};
+                    for (size_t s=0; s<sizeof positions/sizeof *positions; ++s) {
+                        float a=0.25f, b=a, selected=positions[s];
+                        float expected=reference_stock_transition(selected,home,pitch,aspect,x,y,zoom,&a);
+                        float actual=flex_stock_transition(selected,home,pitch,aspect,x,y,zoom,&b);
+                        if (expected!=actual || a!=b) {
+                            fprintf(stderr,"stock mismatch selected=%g home=%g pitch=%g aspect=%g zoom=%g\n",
+                                    selected,home,pitch,aspect,zoom);
+                            return 1;
+                        }
+                        ++count;
+                    }
+                }
+    printf("%d stock transitions identical\n",count);
+    return 0;
+}
 
 static int face_masks(void) {
     const double fovs[] = {-1,0,1,60,90,125,179.99,180,200,270,359.99,360,361};
@@ -349,7 +382,7 @@ static int coverage(void) {
             unsigned expected = reference_visibility_box(0,x,0,y,m,k,j==16,0.01,depth,known);
             if (flex_visibility_box(0,x,0,y,m,k,j==16,0.01,depth,known) != expected) return 1;
             for (int axis=0; axis<2; ++axis)
-                if (edge_covers(axis,x,0,y,0.8,m,k,8) != flex_edge_covers(axis,x,0,y,0.8,m,k,8))
+                if (reference_edge_covers(axis,x,0,y,0.8,m,k,8) != flex_edge_covers(axis,x,0,y,0.8,m,k,8))
                     return 1;
         }
     }
@@ -371,5 +404,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || guides() || boards() || coverage() || face_masks() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
+    return worst > 1e-15 || guides() || boards() || coverage() || face_masks() || stock_fits() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
 }

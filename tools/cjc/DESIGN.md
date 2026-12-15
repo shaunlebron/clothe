@@ -129,7 +129,8 @@ before a shift or complement. See the [visibility implementation](../../src/_com
 
 | Decision | Evidence |
 | --- | --- |
-| Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.cjc) and [visibility](coverage.h.cjc) |
+| Pass persistent storage into generated functions and keep its lifetime in C | [Stock fit](../../src/_common/stock_fit.h.cjc) and its [wrapper](../../src/_common/stock_fit.h) |
+| Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.cjc) and [visibility](../../src/_common/visibility.h.cjc) |
 | Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.cjc) and [resolution sampler](../../src/_common/bake_sample.h.cjc) |
 | Build in Babashka and share only the portable core | [Projection experiments](../../goals/replace-c-with-lightweight-clojure.md) |
 | Support explicit mutation and ordinary native control flow | [Resolution adoption](../../goals/adopt-cjc-resolution.md) |

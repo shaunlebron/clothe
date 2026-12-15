@@ -84,6 +84,7 @@
                  (= (count types) (if (#{'tanf 'atanf 'fabsf 'sinf 'cosf} op) 1 2))
                  (every? #{'float 'double 'int :native} types))
         (cons 'float types))
+      double (when (and native? (#{'float 'int} a)) ['double a])
       int (when (and (= target :c) scalar?) ['int a])
       abs (when (and (= target :c) (= a 'float)) '[float float])
       (min max) (when (or scalar? integer?) [a a a])
@@ -365,6 +366,9 @@
                  scope more (conj nodes decl)))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
+(defn pointer-base? [native-types t]
+  (or (#{'int 'unsigned 'float 'double} t) (native-types t)))
+
 ;; Normalize signature vectors into the same annotated symbols as legacy forms.
 (defn signature-vector [f params native-types]
   (if-not (some keyword? params)
@@ -384,7 +388,7 @@
                  (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (simple-symbol? (second t)))
                  (vary-meta x assoc :tag {:typedef (second t)})
                  (and (seq? t) (= '* (first t)) (= 2 (count t)) (simple-symbol? (second t)))
-                 (vary-meta x assoc :tag (if (native-types (second t))
+                 (vary-meta x assoc :tag (if (pointer-base? native-types (second t))
                                           {:pointer (second t)}
                                           {:record (second t)}))
                  (and (seq? t) (= 'array (first t)))
@@ -407,7 +411,7 @@
       (check (or (valid? (tag p))
                  (and (= target :c) (or (simple-symbol? (:record (tag p)))
                                         (simple-symbol? (:typedef (tag p)))
-                                        ((:native-types ctx) (:pointer (tag p)))))
+                                        (pointer-base? (:native-types ctx) (:pointer (tag p)))))
                  (and (:native? ctx) (or (:element (tag p)) (:struct (tag p)))))
              "Invalid parameter type or missing array length" p)
       (check-fresh (:globals ctx) p))
@@ -459,6 +463,7 @@
         (and or) (str "(" (str/join (if (= op 'and) " && " " || ") xs) ")")
         = (str "(" a " == " b ")")
         not= (str "(" a " != " b ")")
+        double (str "(double)" a)
         int (str "(int)" a)
         float (str "(float)" a)
         (min max) (if (= type 'int)

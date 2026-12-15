@@ -415,9 +415,9 @@ static int current(void) { return count; }")
       (assert (str/includes? code (pr-str source)))
       (spit debug (cjc.generate/replace-block source (slurp (path header)) code))
       ;; OpenCE uses GNU89 on the web and on desktop.
-      (run {} "clang" "-x" "c" "-std=gnu89" "-Werror" "-fsyntax-only" debug)
+      (run {} "clang" "-x" "c" "-std=gnu89" "-Werror" "-fsyntax-only" "-I" (path "src/_common") debug)
       (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
-        (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" debug)))
+        (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (path "src/_common") debug)))
     (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]
       (apply run {} "cc" "-std=c99" (concat flags [(out "compare")]))
       (println "C" (run {} (out "compare")))
