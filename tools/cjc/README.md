@@ -48,7 +48,8 @@ C++ classes or Objective-C messages.
 
 ## Signatures and native fields
 
-Use `[name :- type ... :-> result]` for signatures. Earlier `^type`
+Use `[name :- type ... :-> result]` for signatures. Keywords are reserved
+for grammar. Earlier `^type`
 signatures still work. Use one style per function. In native modules,
 `state :- (* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
 Supply the declaration with an `include` or in the enclosing translation unit.
@@ -60,8 +61,9 @@ evaluated once per access. Use `set!` for writes. The native compiler
 checks member names, access operators and const restrictions.
 
 CJC does not inspect headers. Use a type hint when a field determines
-a declaration, for example `(local ^float progress state->progress)`.
-This declares a float without inserting a cast. Bind a field to a typed
+a declaration, for example `(local progress :- float state->progress)`.
+This declares a float without inserting a cast. The same optional `:- type`
+works in `var` and grouped `let` bindings. Bind a field to a typed
 local before using it in type-dependent operations such as `min` or `mix`.
 
 ## Native resolution module
@@ -94,7 +96,7 @@ are a test reference only.
 
 ### Tables and output arrays
 
-- `(include "resolution_table.h" [^int flex-density 4])` includes a local
+- `(include "resolution_table.h" [flex-density :- int 4])` includes a local
   header and declares a read-only table with four indices. The C compiler
   resolves the header. `aget` checks the number and type of the indices.
   Elements must be usable as C integers.

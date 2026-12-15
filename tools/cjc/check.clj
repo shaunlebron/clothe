@@ -102,11 +102,11 @@
                       (while (< i limit)
                         (set! i (+ i 1))
                         (when (< i 2) (continue))
-                        (let [step 1] (set! seen (+ seen step)))
+                        (let [step :- int 1] (set! seen (+ seen step)))
                         (when (< 4 seen) (break)))
                       (min seen limit))
                     (defn grid [:-> int]
-                      (var total 0)
+                      (var total :- int 0)
                       (dotimes [i 2 j 3 k 4]
                         (when (< k 1) (continue))
                         (when (> k 2) (break))
@@ -129,7 +129,7 @@
           mtime (fs/last-modified-time header)]
       (assert (zero? (:exit (invoke "--debug"))))
       (assert (= mtime (fs/last-modified-time header)))
-      (spit src (replace! original "step 1" "step 2"))
+      (spit src (replace! original "step :- int 1" "step :- int 2"))
       (let [{:keys [exit err]} (invoke "--check" "--debug")]
         (assert (and (pos? exit) (str/includes? err "Stale") (= snapshot (slurp header))) err))
       (spit src original))
@@ -160,7 +160,7 @@
                               " return update_sample(&p) != 4 || calls != 1 || p.pos.last_ms != 4; }"))))]
     (doseq [lang ["c" "c++"]]
       (let [exe (str (fs/path dir "members"))]
-        (compile-body "(local ^int old p->pos.last-ms)\n(set! p->pos.last-ms (+ old 1))\n(get (get (fetch p) ->pos) .last-ms)")
+        (compile-body "(local old :- int p->pos.last-ms)\n(set! p->pos.last-ms (+ old 1))\n(get (get (fetch p) ->pos) .last-ms)")
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)
         (doseq [bad ["p->missing" "p.pos.last-ms" "(set! p->fixed 1)\n0"]]
@@ -200,7 +200,8 @@
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(when (< 1 2) (return 1.0)) 0" "(if (< 1 2) (return 1)) 0"
                 "(if (< 1 2) (local i 1) (local i 2)) i"
-                "(break) 0" "(continue) 0" "(var i 0) (set! i 1.0) i"
+                "(var i :- int) i" "(let [a :- int 1 b :- float] a)" "(local i :- float 1) i"
+                "(local ^int i :- int 1) i" "(break) 0" "(continue) 0" "(var i 0) (set! i 1.0) i"
                 "(let [i 0] (set! i 1) i)" "(var i 0) (var i 2) i"
                 "(while 1 (break)) 0" "(while (< 0 1) (var i 0) (break)) i"
                 "(var i 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]

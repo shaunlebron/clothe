@@ -209,6 +209,25 @@
           {:op (keyword op)})
       (check false "Unknown statement" form))))
 
+;; A binding consumes either name/value or name/:-/type/value.
+(defn bindings [items form]
+  (loop [xs (seq items) pairs []]
+    (if xs
+      (let [[x marker t] xs
+            typed? (= :- marker)
+            values (if typed? (drop 3 xs) (next xs))]
+        (check (and (simple-symbol? x) (seq values)
+                    (or (not typed?) (and (not (tag x)) (simple-symbol? t))))
+               "Expected name [:- type] value" form)
+        (recur (next values) (conj pairs [(if typed? (vary-meta x assoc :tag t) x)
+                                          (first values)])))
+      pairs)))
+
+(defn single-binding [items form]
+  (let [pairs (bindings items form)]
+    (check (= 1 (count pairs)) "Expected one binding" form)
+    (first pairs)))
+
 (defn bind-local [ctx env x init]
   (check-fresh env x)
   (let [value (expression ctx env init)]
@@ -229,12 +248,12 @@
       (cond
         (empty? remaining) nodes
         (= 'let op)
-        (let [[_ bindings & body] form]
-          (check (and (vector? bindings) (even? (count bindings)) (seq body)) "Invalid let" form)
+        (let [[_ items & body] form]
+          (check (and (vector? items) (seq body)) "Invalid let" form)
           (let [[inner decls] (reduce (fn [[scope ds] [x init]]
                                         (let [[scope decl] (bind-local ctx scope x init)]
                                           [scope (conj ds decl)]))
-                                      [env []] (partition 2 bindings))
+                                      [env []] (bindings items form))
                 block (into decls (analyze-block ctx inner body returning))]
             (if more
               (recur ctx env more (conj nodes {:op :scope :body block :source form}))
@@ -244,10 +263,11 @@
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
         (#{'var 'local} op)
-        (let [[_ x init] form]
-          (check (and (= :c (:target ctx)) (= 3 (count form))) "Expected native (var/local name value)" form)
-          (let [[scope decl] (bind-local ctx env x init)]
-            (recur (cond-> ctx (= 'var op) (update :mutable (fnil conj #{}) x)) scope more (conj nodes decl))))
+        (let [[x init] (single-binding (rest form) form)
+              _ (check (= :c (:target ctx)) "Expected native local declaration" form)
+              [scope decl] (bind-local ctx env x init)]
+          (recur (cond-> ctx (= 'var op) (update :mutable (fnil conj #{}) x))
+                 scope more (conj nodes decl)))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
 ;; Normalize signature vectors into the same annotated symbols as legacy forms.
@@ -434,11 +454,12 @@
         (do (check (and (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
                    "Expected a local header name" form)
             [(reduce (fn [env binding]
-                       (check (and (vector? binding) (= 2 (count binding))
-                                   (= 'int (tag (first binding))) (pos-int? (second binding)))
-                              "Expected [^int table rank]" binding)
-                       (check-fresh env (first binding))
-                       (assoc env (first binding) [:array (second binding)]))
+                       (check (vector? binding) "Expected table declaration" binding)
+                       (let [[x rank] (single-binding binding form)]
+                         (check (and (= 'int (tag x)) (pos-int? rank))
+                                "Expected [table :- int rank]" form)
+                         (check-fresh env x)
+                         (assoc env x [:array rank])))
                      globals more)
              (conj lines (str "#include \"" arg "\"\n"))])
         enum
