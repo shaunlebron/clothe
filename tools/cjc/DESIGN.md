@@ -97,6 +97,9 @@ generation markers.
 - Record the choice here, document supported syntax in the guide and link
   the experiment. Keep unimplemented proposals in the goal.
 
+See the [native source survey](../../goals/survey-cjc-native-coverage.md)
+for the file-by-file assessment and proposed experiments.
+
 ## Decision history
 
 | Decision | Evidence |
