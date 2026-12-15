@@ -77,6 +77,10 @@ are a test reference only.
   local with `(var size 64)` and assign with `(set! size (* size 2))`.
   Its initial value determines its type. The last form returns the result.
 - Native statements include `while` and `when` with boolean conditions.
+  A statement `if` takes one statement per branch. In value position
+  `if` still emits a conditional expression. Use `(return value)` in a
+  branch for an early exit. See the [zoom trial](zoom.h.cjc) for a bounded
+  search using both forms. Its host supplies the struct definition.
   Use `(break)` and `(continue)` inside a `while`. Comparisons between native
   numeric types use C conversions. Integer `min` and `max` accept variables
   and literals. Bind more complex arguments in a `let` first.

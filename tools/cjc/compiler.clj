@@ -35,12 +35,13 @@
                   (and (= op '-) scalar? (= 1 (count types))) [a a]
                   (and scalar? (<= 2 (count types)) (every? #{a} types)) (cons a types))
       quot (when integer? '[int int int])
-      (< > <= >= =) (cond
+      (< > <= >= = not=) (cond
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
                       ['bool a b]
                       scalar? ['bool a a])
       (and or) (when (and (= target :c) (<= 2 (count types)) (every? #{'bool} types))
                  (cons 'bool types))
+      (tanf atanf) (when (= target :c) '[float float])
       int (when (and (= target :c) scalar?) ['int a])
       abs (when (and (= target :c) (= a 'float)) '[float float])
       aget (when (and (= target :c) (vector? a) (= :array (first a))
@@ -80,7 +81,7 @@
           result (case op
                    (+ * /) (when (<= 2 n) :native)
                    - (when (pos? n) :native)
-                   (< > <= >= =) (when (= 2 n) 'bool)
+                   (< > <= >= = not=) (when (= 2 n) 'bool)
                    float (when (= 1 n) 'float)
                    int (when (= 1 n) 'int)
                    if (when (and (= 3 n) (#{'bool 'int :native} (first types)))
@@ -165,6 +166,17 @@
   (check (seq? form) "Expected a statement" form)
   (let [[op arg & body] form]
     (case op
+      return
+      (let [value (expression ctx env arg)]
+        (check (and (= 2 (count form)) (not= 'void (:return-type ctx))
+                    (compatible? (:return-type ctx) (:type value))) "Invalid early return" form)
+        {:op :return :value value})
+      if
+      (let [test (expression ctx env arg)]
+        (check (and (= 'bool (:type test)) (= 2 (count body))) "Expected condition and two statements" form)
+        {:op :when :test test
+         :body (analyze-block ctx env [(first body)])
+         :otherwise (analyze-block ctx env [(second body)])})
       set! (let [lhs (expression ctx env arg)]
              (check (or (and (:field lhs) (= :native (:type lhs))) (contains? mutable arg)) "Cannot assign to immutable binding" arg)
              (check (= 1 (count body)) "Expected (set! target value)" form)
@@ -274,7 +286,7 @@
       (check-fresh (:globals ctx) p))
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
     {:name f :params params :source form
-     :body (analyze-block ctx (merge (:globals ctx) (zipmap params (map tag params)))
+     :body (analyze-block (assoc ctx :return-type (tag f)) (merge (:globals ctx) (zipmap params (map tag params)))
                           body (when-not (= 'void (tag f)) f))}))
 
 (defn type-name [target t]
@@ -304,6 +316,7 @@
         quot (str "(" a " / " b ")")
         (and or) (str "(" (str/join (if (= op 'and) " && " " || ") xs) ")")
         = (str "(" a " == " b ")")
+        not= (str "(" a " != " b ")")
         int (str "(int)" a)
         aget (str a "[" (str/join "][" (rest xs)) "]")
         float (str "(float)" a)
@@ -343,7 +356,7 @@
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]
     (apply str
-      (for [{:keys [op name lhs value test body source bound]} nodes]
+      (for [{:keys [op name lhs value test body otherwise source bound]} nodes]
         (str (line-directive file source) indent
              (case op
                :declare (str (type-name target (:type value)) " " (identifier name) " = " (expr value) ";")
@@ -356,8 +369,10 @@
                (str (when test
                       (let [condition (expr test)]
                         (str (if (= :while op) "while " "if ")
-                             (if (#{'< '> '<= '>= '= 'and 'or 'if} (:op test)) condition (str "(" condition ")")) " ")))
-                    "{\n" (emit-block target file (str indent "    ") body) indent "}")
+                             (if (#{'< '> '<= '>= '= 'not= 'and 'or 'if} (:op test)) condition (str "(" condition ")")) " ")))
+                    "{\n" (emit-block target file (str indent "    ") body) indent "}"
+                    (when otherwise
+                      (str " else {\n" (emit-block target file (str indent "    ") otherwise) indent "}")))
                :return
                (if-let [x (:binding value)]
                  (str (type-name target (:type (:value value))) " " (identifier x) " = " (expr (:value value)) ";\n"

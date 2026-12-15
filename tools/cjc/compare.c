@@ -84,6 +84,56 @@ static int face_sizes(void) {
     return 0;
 }
 
+#include "zoom.h"
+#define flex_center_slope trial_center
+#define flex_front_zoom_weight trial_weight
+#define flex_zoom_slope trial_slope
+#define flex_quintic_ease trial_ease
+#define flex_zoom_update trial_update
+#include "trial/zoom.h"
+#undef flex_zoom_update
+#undef flex_quintic_ease
+#undef flex_zoom_slope
+#undef flex_front_zoom_weight
+#undef flex_center_slope
+
+static int zoom_trials(void) {
+    const float fovs[] = {19, 20, 75, 179, 180, 181, 270, 359, 360, 361};
+    const float settings[] = {-2, -1, -0.25f, 0, 0.5f, 1};
+    const double times[] = {0, 5, 10, 11, 60, 109.999, 110, 120, 130, 140, 139};
+    int count = 0;
+    for (size_t i = 0; i < sizeof fovs / sizeof *fovs; ++i)
+    for (size_t j = 0; j < sizeof settings / sizeof *settings; ++j)
+    for (int k = -4; k <= 4; ++k)
+    for (int ease = 0; ease <= 1; ++ease) {
+        float target = fovs[i], z = settings[j], pitch = k * 0.4f;
+        float center = flex_center_slope(target, pitch, z, k * 0.25f, 0.65f);
+        if (center != trial_center(target, pitch, z, k * 0.25f, 0.65f) ||
+            flex_zoom_slope(target, pitch, z) != trial_slope(target, pitch, z) ||
+            flex_front_zoom_weight(0.65f, center) != trial_weight(0.65f, center)) {
+            fprintf(stderr, "zoom math target=%g pitch=%g zoom=%g\n", target, pitch, z);
+            return 1;
+        }
+        struct flex_zoom_return a = {0}, b = {0};
+        for (size_t f = 0; f < sizeof times / sizeof *times; ++f) {
+            int scoped = f == 1 || f == 8;
+            float perspective = 12.5f + i * 7;
+            float x = flex_zoom_update(&a, scoped, target, perspective, pitch, z, times[f], 100, ease);
+            float y = trial_update(&b, scoped, target, perspective, pitch, z, times[f], 100, ease);
+            if (x != y || a.initial != b.initial || a.started != b.started ||
+                a.scoped != b.scoped || a.returning != b.returning ||
+                a.scoped_perspective != b.scoped_perspective) {
+                fprintf(stderr, "zoom target=%g pitch=%g zoom=%g frame=%zu expected=%a got=%a\n",
+                        target, pitch, z, f, x, y);
+                return 1;
+            }
+            ++count;
+        }
+    }
+    printf("%d zoom updates identical\n", count);
+    return 0;
+}
+
 #include "endpoint.h"
 #define flex_transition_update candidate_transition
 #include "transition.h"
@@ -170,5 +220,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || panini() || rays() || transitions() || tiers() || face_sizes();
+    return worst > 1e-15 || panini() || rays() || transitions() || zoom_trials() || tiers() || face_sizes();
 }

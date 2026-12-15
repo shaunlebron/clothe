@@ -198,7 +198,9 @@
       (assert (try (compiler/compile-module (compiler/read-module input) "test.h.cjc" {:standalone true})
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
-  (doseq [body ["(break) 0" "(continue) 0" "(var i 0) (set! i 1.0) i"
+  (doseq [body ["(when (< 1 2) (return 1.0)) 0" "(if (< 1 2) (return 1)) 0"
+                "(if (< 1 2) (local i 1) (local i 2)) i"
+                "(break) 0" "(continue) 0" "(var i 0) (set! i 1.0) i"
                 "(let [i 0] (set! i 1) i)" "(var i 0) (var i 2) i"
                 "(while 1 (break)) 0" "(while (< 0 1) (var i 0) (break)) i"
                 "(var i 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]
@@ -263,6 +265,7 @@
       (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common")
            (path "src/_common/tests/test_resolution.c")))
     (spit (out "transition.h") code)
+    (run {} "bb" (str (file "compile.clj")) (str (file "zoom.h.cjc")) (out "trial"))
     (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]
       (apply run {} "cc" "-std=c99" (concat flags [(out "compare")]))
       (println "C" (run {} (out "compare")))
