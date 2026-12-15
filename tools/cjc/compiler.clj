@@ -86,6 +86,7 @@
         [(if (or (#{'bit-shift-left 'bit-shift-right} op) (= a b)) a 'unsigned) a b])
       (quot rem) (when integer? '[int int int])
       (< > <= >= = not=) (cond
+                      (and (#{'= 'not=} op) (= a b 'bool)) ['bool a b]
                       (and native? (or (host-name? a) (host-name? b))) ['bool a b]
                       (and native? (= a b 'unsigned)) ['bool a b]
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
@@ -143,6 +144,7 @@
     (let [n (count types)
           result (case op
                    (+ * /) (when (<= 2 n) :native)
+                   (quot rem) (when (= n 2) :native)
                    - (when (pos? n) :native)
                    (< > <= >= = not=) (when (= 2 n) 'bool)
                    float (when (= 1 n) 'float)
@@ -232,9 +234,17 @@
       (= op 'deref) (assoc :readonly (:readonly (first types))))))
 
 (defn analyze-call [ctx locals [op & args :as form] statement?]
-  (check (simple-symbol? op) "Expected a function name, member, call or call-in" form)
+  (check (symbol? op) "Expected a function name, member, call or call-in" form)
   (let [explicit? (#{'call 'call-in} op)]
-    (if (or explicit? (re-find #"->|\." (name op)))
+    (cond
+      (namespace op)
+      (do
+        (check (:native? ctx) "Qualified calls require a native-only module" form)
+        {:op :invoke :type :native
+         :callee {:value (str (identifier (symbol (namespace op))) "::" (identifier (symbol (name op))))}
+         :args (mapv #(expression ctx locals %) args)})
+
+      (or explicit? (re-find #"->|\." (name op)))
       (do
         (check (:native? ctx) "Selected calls require a native-only module" form)
         (when explicit?
@@ -242,7 +252,7 @@
         {:op :invoke :type :native
          :callee (if explicit? (selection ctx locals form) (variable ctx locals op))
          :args (mapv #(expression ctx locals %) (if explicit? (drop 2 args) args))})
-      (named-call ctx locals form statement?))))
+      :else (named-call ctx locals form statement?))))
 
 ;; Inspect the source token before expansion. A call or variable always needs a
 ;; declared type, even when its result is known to the expression checker.

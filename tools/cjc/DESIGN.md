@@ -74,6 +74,7 @@ what the pointer can access.
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
+| `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
@@ -253,6 +254,15 @@ Write `(options.complete mask)` for that case and `(call handlers i x)` for
 an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
 appears once in the emitted call. Native evaluation order applies.
+
+## C++ qualified calls
+
+The [Marathon capture loop](../../src/marathon/flex/passes.h.cjc) uses
+`(std/move saved-flags)` when restoring the player’s flags. An unqualified
+`move` triggered Clang’s warning about C++ cast functions. Retain the
+qualification at the call site. Each side of the slash is a single native
+identifier. Restrict this to function position in native modules. The
+author chooses a translation unit compiled as C++ or Objective-C++.
 
 ## C++ vector ownership
 

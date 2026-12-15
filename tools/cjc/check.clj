@@ -248,6 +248,16 @@ int main(void) {
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
+    (let [forms (compiler/read-forms
+                  "(defn limit [value :- int, :-> int] (std/clamp value 2 64))
+                   (defn apply-limit [:-> int] (sample-api/set-value (limit 65)) 0)")]
+      (spit client (str "#include <algorithm>\nnamespace sample_api { int v; void set_value(int i) { v=i; } }\n"
+                        (compiler/emit :c forms {})
+                        "int main() { apply_limit(); return sample_api::v != 64; }"))
+      (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe)
+      (assert (try (compiler/emit :c forms {:shared? true}) false
+                   (catch clojure.lang.ExceptionInfo _ true))))
     ;; math.h owns the signatures of direct native calls.
     (doseq [bad ["(fabsf 1f 2f)" "(fminf 1f)" "(atan2 1f)" "(call handlers 0 1 2)"]]
       (let [forms (compiler/read-forms (str "(defn f [:-> float] " bad ")"))
@@ -438,7 +448,7 @@ int main(void) {
                "(defn f [x :- float] x)"
                "(defn f [:-> int] (local x (external)) x)"
                "(defn f [:-> int] host/bad-argument)"
-               "(defn f [:-> int] (invalid/name))"
+               "(defn f [:-> int] (invalid.ns/name))"
                "(defn f [:-> int] (later)) (defn later [:-> int] 1)"
                "(defn f [:-> int] 1) (defn g [:-> int] (f 1))"
                "(defn f [:-> void] (log-value 1)) (defn g [:-> int] (f))"

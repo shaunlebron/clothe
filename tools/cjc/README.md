@@ -269,6 +269,11 @@ across calls within the translation unit. Both forms also accept arrays.
 For a function-local scalar that persists, give `static` a literal value,
 as in `(static progress 0f)` or `(static released :- double -1000.0)`.
 Its value is mutable. Calls and other expressions cannot initialize it.
+In a native module compiled as C++ or Objective-C++, `(std/move flags)`
+emits `std::move(flags)`. Only a function name can carry this qualifier.
+Each part follows the usual hyphen-to-underscore rule. The host must
+supply the declaration. Shared shader code rejects qualified calls.
+
 Native calls accept printable ASCII strings plus escaped newlines, carriage
 returns and tabs. For example, guide reads
 `(local setting :- (* (const char)) (getenv "FLEX_STOCK_FRAME"))`.
