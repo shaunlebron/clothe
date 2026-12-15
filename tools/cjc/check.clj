@@ -522,7 +522,7 @@ int main(void) {
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"
                                    "src/_common/webgl/camera.c.cjc"]
-                                  (vals cjc.generate/port-sources)
+                                  (mapcat val cjc.generate/port-sources)
                                   (map #(str % ".cjc") cjc.generate/camera-headers)
                                   (map #(str (first %) ".in") targets) (map second targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
@@ -532,8 +532,9 @@ int main(void) {
       (assert (pos? (:exit (invoke "--check"))))
       (assert (not (fs/exists? header)))
       (generate)
-      (let [particle "src/q1/WinQuake/flex/_cjc/particle.h"]
-        (assert (= (slurp (path particle)) (slurp (fs/file dir particle)))))
+      (doseq [source (mapcat val cjc.generate/port-sources)
+              :let [header (str (cjc.generate/output-path (fs/strip-ext source)))]]
+        (assert (= (slurp (path header)) (slurp (fs/file dir header)))))
       (assert (= (common "webgl/_cjc/camera.c") (slurp (fs/file dir "src/_common/webgl/_cjc/camera.c"))))
       (assert (= (common "_cjc/resolution.h") (slurp header)))
       (spit header "// stale\n" :append true)
@@ -542,7 +543,7 @@ int main(void) {
       (assert (= (common "_cjc/resolution.h") (slurp header)))
       (assert (empty? (:out (generate)))))
     ;; Game builds should point at the module even for template fragments.
-    (doseq [[flag input] [["--marathon" (cjc.generate/port-sources :marathon)]
+    (doseq [[flag input] [["--marathon" (first (cjc.generate/port-sources :marathon))]
                           ["--manifold" "src/manifold/Aim.h.cjc"]
                           ["--film" cjc.generate/projection]]]
       (let [source (fs/file dir input)
