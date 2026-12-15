@@ -137,11 +137,6 @@ type in CJC let the two declarations drift. For example, the resolution
 table stores `unsigned short` values and CJC used to describe them as `int`.
 See the [selector examples](README.md#native-selectors).
 
-A function-local `static` scalar has the same literal type rule as `var`
-and keeps its value across calls. Require a literal initializer so the same
-source has constant initialization in C and C++. This keeps timers such as
-`(static released -1000.0)` beside the transition they track.
-
 ## Documenting native dependencies
 
 Use [`:refer` on an include](README.md#native-includes) when it helps a reader
@@ -217,6 +212,11 @@ source modules so the state has one owner. Putting it in a header would
 give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
+A function-local `static` scalar has the same literal type rule as `var`
+and keeps its value across calls. Require a literal initializer so the same
+source has constant initialization in C and C++. This keeps timers such as
+`(static released -1000.0)` beside the transition they track.
+
 Every camera function needs the same export macro. Declare it once with
 `:fn-prefix` in the namespace. The host compiler expands the identifier.
 Reserve this for modules whose functions all share that requirement.
@@ -243,6 +243,12 @@ Native recursion uses the declared function signature and the host call
 stack. Shared shader code stays acyclic. Bit operations preserve the native
 integer width. Keep signedness explicit at the source of a mask, especially
 before a shift or complement. See the [visibility implementation](../../src/_common/visibility.h.cjc).
+
+For a native operation with partial results, document which outputs the
+caller consumes. [Doom's sprite span](../../src/doom/flex/sprite_edge.h.cjc)
+returns success only when the foot position and head height are available.
+The caller never needs a reconstructed head X coordinate. Keep the search
+and recovery together so a caller only has to test success once.
 
 ## Decision history
 
