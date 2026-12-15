@@ -2,7 +2,7 @@
 
 See [Design and philosophy](DESIGN.md) for the current language decisions,
 where native code belongs and how to evaluate proposed syntax.
-See [Formatting](../../FORMATTING.md#cjc-syntax-vectors) for comma placement.
+See [Formatting](../../FORMATTING.md) for comma placement and member access.
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
 shared helpers and Manifold Garden aim code, and `check.clj` for the
@@ -231,18 +231,20 @@ and mask updates, and [coverage](coverage.h.cjc) for shift examples.
 
 ### Native selectors
 
-Use `get` and `set!` for one selector. Use `get-in` and `set-in!` for a
+Prefer [direct member access](../../FORMATTING.md#cjc-member-access) for
+field-only chains. For indexing or a computed receiver, use `get` and
+`set!` for one selector. Use `get-in` and `set-in!` for a
 nonempty vector of selectors. A leading dot selects a value field,
 `->` selects a pointer field, and an expression supplies an index.
 
 | CJC | C |
 | --- | --- |
 | `(get r axis)` | `r[axis]` |
-| `(get point .x)` | `point.x` |
+| `(get (fetch state) ->progress)` | `fetch(state)->progress` |
 | `(set! sizes group value)` | `sizes[group] = value` |
 | `(get-in r [axis .lo])` | `r[axis].lo` |
 | `(get-in table [i j k])` | `table[i][j][k]` |
-| `(set-in! cam [->points i .x] v)` | `cam->points[i].x = v` |
+| `(set-in! cam->points [i .x] v)` | `cam->points[i].x = v` |
 
 The receiver and each index appear once in the access. Native evaluation
 order applies. A path is compile-time syntax and creates no collection.

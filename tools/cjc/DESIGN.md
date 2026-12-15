@@ -105,7 +105,9 @@ for the file-by-file assessment and proposed experiments.
 
 ## Native selectors
 
-Follow Sqwift's single-step and path forms. Use `get` or `set!` for one
+Prefer [direct member access](../../FORMATTING.md#cjc-member-access) when
+one symbol can express the whole chain. For indexing and computed receivers,
+follow Sqwift's single-step and path forms. Use `get` or `set!` for one
 index or field and `get-in` or `set-in!` for a literal path. For example,
 `(get-in r [axis .lo])` emits `r[axis].lo`. The author writes `->points`
 when the receiver is a pointer. CJC checks arrays it declares, including

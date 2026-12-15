@@ -150,21 +150,29 @@
                               "struct sample *fetch(struct sample *p) { ++calls; return p; }\n"
                               code "\nint main(void) { struct sample p = {{3}, 0, {{0},{0}}};"
                               " return update_sample(&p) != 4 || calls != 1 || indices != 1 || p.pos.last_ms != 4 || p.points[1].x != 4; }"))))]
+    ;; The explicit selector forms must emit the same code as direct access.
+    (compile-body "(local old :- int (get p->pos .last-ms))
+                   (set! p->pos .last-ms (+ old 1))
+                   (set-in! (fetch p) [->points (next-index) .x] p->pos.last-ms)
+                   (get-in p [->points 1 .x])")
+    (let [explicit (slurp client)]
+      (compile-body "(local old :- int p->pos.last-ms)
+                     (set! p->pos.last-ms (+ old 1))
+                     (set-in! (fetch p) [->points (next-index) .x] p->pos.last-ms)
+                     (get-in p->points [1 .x])")
+      (assert (= explicit (slurp client))))
     (doseq [lang ["c" "c++"]]
       (let [exe (str (fs/path dir "members"))]
-        (compile-body "(local old :- int (get p->pos .last-ms))
-                       (set! p->pos .last-ms (+ old 1))
-                       (set-in! (fetch p) [->points (next-index) .x] p->pos.last-ms)
-                       (get-in p [->points 1 .x])")
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
-        (run {} exe)
-        (doseq [bad ["p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"
-                     "(get missing-table 0)" "(get-in host-table [0 1 2])"
-                     "(set-in! host-table [0 1] 2)\n0"]]
-          (compile-body bad)
-          (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
-                                           "clang" "-x" lang "-fsyntax-only" (str client))]
-            (assert (and (pos? exit) (str/includes? err "fields.h.cjc:3:")) err)))))))
+        (run {} exe)))
+    (doseq [bad ["p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"
+                 "(get missing-table 0)" "(get-in host-table [0 1 2])"
+                 "(set-in! host-table [0 1] 2)\n0"]]
+      (compile-body bad)
+      (doseq [lang ["c" "c++"]]
+        (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
+                                         "clang" "-x" lang "-fsyntax-only" (str client))]
+          (assert (and (pos? exit) (str/includes? err "fields.h.cjc:3:")) err))))))
 
 (defn native-call-tests [dir]
   (let [source (fs/file dir "calls.h.cjc")
