@@ -32,14 +32,17 @@
                    'when 'while 'dotimes 'break 'continue 'aset 'get 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
 
+(defn struct-type [t]
+  (when (and (seq? t) (= 'struct (first t)) (= 2 (count t)) (simple-symbol? (second t)))
+    {:struct (second t)}))
+
 (defn array-type [t]
   (check (and (seq? t) (= 'array (first t)) (= 3 (count t)) (pos-int? (last t)))
          "Expected (array type positive-length)" t)
   (let [[_ element length] t
         readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
-        base (if (and (seq? item) (= 'struct (first item)) (= 2 (count item)))
-               {:struct (second item)} item)]
+        base (or (struct-type item) item)]
     (check (or (#{'int 'float 'double} base) (simple-symbol? (:struct base))) "Invalid array element" element)
     {:element base :rank 1 :length length :readonly (boolean readonly)}))
 
@@ -51,6 +54,8 @@
         integer? (and (= target :c) (= a 'int))]
     (case op
       (+ * - /) (cond
+                  (and native? (#{'[int double] '[double int]} types))
+                  (cons 'double types)
                   (and (= target :c) (= 2 (count types)) (#{'[int float] '[float int]} types))
                   (cons 'float types)
                   (and integer? (#{'+ '* '-} op)) '[int int int]
@@ -148,8 +153,9 @@
     (do (check (and (= 3 (count form)) (simple-symbol? (last form))) "Expected (get value selector)" form)
         (member (expression ctx locals (second form)) (last form)))
     (and (:native? ctx) (seq? form) (= 'init (first form)))
-    (let [[_ t & args] form]
-      (check (and ((:native-types ctx) t) (seq args)) "Expected (init Type fields...)" form)
+    (let [[_ item & args] form
+          t (or (struct-type item) ((:native-types ctx) item))]
+      (check (and t (seq args)) "Expected (init Type fields...)" form)
       {:type t :op 'init :args (mapv #(expression ctx locals %) args)})
     (seq? form) (analyze-call ctx locals form false)
     :else (check false "Expected a number, variable or call" form)))
@@ -417,7 +423,7 @@
         addr (str "(&" a ")")
         deref (str "(*" a ")")
         not (str "(!" a ")")
-        init (str "(" (identifier type) "){" (str/join ", " xs) "}")
+        init (str "(" (type-name target type) "){" (str/join ", " xs) "}")
         if (str "(" a " ? " b " : " t ")")
         unsigned (str "(unsigned)" a)
         bit-not (str "(~" a ")")

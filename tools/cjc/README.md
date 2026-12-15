@@ -106,7 +106,8 @@ C owns the actual declarations and struct layouts.
 For a registered typedef `View`, use `p :- (* View)` for `View *p`.
 `(addr view)` and `(deref p)` take an address and read through a pointer.
 `(set! (deref p) view)` writes through it. `(init View eye pose)` emits a
-C99 compound literal in field order. Use `(return)` for an early exit in
+C99 compound literal in field order. For a named struct with no typedef,
+write `(init (struct flex-range) lo hi)`. Use `(return)` for an early exit in
 a void function. The host compiler validates C expressions and conversions.
 
 ## Float literals and native math
@@ -120,7 +121,8 @@ rounds the literal directly. Use `(float expression)` for a conversion.
 (local k (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
 ```
 
-Native `fminf`, `fmaxf`, `fabsf`, `copysignf`, `tanf` and `atanf` emit
+Native `fminf`, `fmaxf`, `fabsf`, `copysignf`, `tanf`, `atanf`,
+`sinf`, `cosf` and `hypotf` emit
 direct calls returning float. Their arguments follow C numeric conversions.
 CJC also lowers `min`, `max` and `abs` on known native floats to the same
 single-precision functions. Shared C/GLSL code uses unsuffixed decimals
@@ -144,6 +146,12 @@ Edit [resolution.h.cjc](../../src/_common/resolution.h.cjc) and run
 and [generated header](../../src/_common/resolution.h) together. The game
 builds include the checked-in header. The [original functions](reference_resolution.h)
 are a test reference only.
+
+The same generator updates [bake_sample.h](../../src/_common/bake_sample.h)
+from [bake_sample.h.cjc](../../src/_common/bake_sample.h.cjc). This is
+the offline sampler. Run the [baking instructions](../../src/_common/README.md)
+to refresh the density table after changing the math. The CJC suite
+compares the entire baker output with the checked-in table.
 
 - Function parameters and `let` bindings are immutable. Use `(local step 1)`
   for an immutable binding in the current block. Declare a mutable

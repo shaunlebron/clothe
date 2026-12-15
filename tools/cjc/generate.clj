@@ -59,8 +59,9 @@
                     [header (str header ".cjc") (camera-code header {})])))))
 
 (defn refresh [check?]
-  (let [dir (fs/path root "src/_common")]
-    (compile/compile! (fs/file dir "resolution.h.cjc") dir (if check? #{"--check"} #{})))
+  (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc"]
+          :let [dir (fs/path root "src/_common")]]
+    (compile/compile! (fs/file dir source) dir (if check? #{"--check"} #{})))
   (doseq [[name original updated] (outputs) :when (not= original updated)]
     (when check?
       (throw (ex-info (str "Stale " name ". Run bb tools/cjc/generate.clj") {})))

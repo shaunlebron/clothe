@@ -246,6 +246,7 @@ static int current(void) { return count; }")
                "(defn f [a :- (array int 3) :-> int] (aget a 0))
                 (defn g [x :- (array int 2) :-> int] (f x))"
                "(defn f [out :- (array int n) :-> void] (aset out 0 1))"
+               "(defn f [:-> int] (local p (init (struct a b) 1)) p.x)"
                "(defn f [:-> int] (bit-or 1 1.0))"
                "(defn f [:-> int] (bit-not (unsigned 1)))"
                "(defn f [:-> int] (bit-shift-left 2))"
@@ -321,7 +322,7 @@ static int current(void) { return count; }")
                          "bb" script %)
         targets (cjc.generate/outputs)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
-                                   "src/_common/resolution.h.cjc"]
+                                   "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"]
                                   (map first targets) (map last targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
@@ -359,24 +360,9 @@ static int current(void) { return count; }")
     (spit (fs/file dir "reference_aim.h") (str rotation "\n" original "\n"))
     (spit (fs/file dir "generated_aim.h") generated)))
 
-(defn array-tests [dir]
-  (doseq [source ["billboard.h.cjc" "baker.h.cjc" "coverage.h.cjc"]]
-    (cjc.compile/compile! (file source) dir #{}))
-  ;; Substitute only the UV calculation in a temporary copy of the actual baker.
-  (let [baker (common "bake_resolution.c")
-        start (str/index-of baker "static void face_uv(")
-        end (str/index-of baker "static void sample(")
-        trial (fs/file dir "bake.c")
-        exe (str (fs/path dir "trial-bake"))
-        table (fs/file dir "trial-table.h")]
-    (spit trial (str (subs baker 0 start) "#include \"baker.h\"\n" (subs baker end)))
-    (run {} "cc" "-O2" "-I" (path "src/_common") (str trial) "-o" exe)
-    (p/shell {:out table :shutdown p/destroy} exe)
-    (run {} "cmp" (path "src/_common/resolution_table.h") (str table))
-    (println "CJC face_uv produced an identical resolution table")))
-
 (defn native [dir]
-  (array-tests dir)
+  (doseq [source ["billboard.h.cjc" "coverage.h.cjc"]]
+    (cjc.compile/compile! (file source) dir #{}))
   (let [out #(str (fs/path dir %))]
     (run {} "bb" (str (file "compile.clj")) "--debug" (path "src/_common/resolution.h.cjc") (out "debug"))
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]

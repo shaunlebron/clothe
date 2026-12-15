@@ -14,7 +14,7 @@
 (defn exclusion [path]
   (cond
     (fs/sym-link? (fs/path root path)) :alias
-    (#{"src/_common/resolution.h" "src/_common/resolution_table.h"} path) :generated
+    (#{"src/_common/bake_sample.h" "src/_common/resolution.h" "src/_common/resolution_table.h"} path) :generated
     (re-find #"^tools/cjc/(?:manifold/)?reference(?:_\w+)?\.h$" path) :reference))
 
 ;; Preserve line numbers so each hit can be checked against the source.
