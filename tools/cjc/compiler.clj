@@ -1012,7 +1012,7 @@
                   linkage (cond
                             fn-prefix (str (identifier fn-prefix) " ")
                             (= kind :c-header)
-                            (if (and (:standalone options) (not (:c89? options))) "static inline " "static "))]
+                            (if (and (:standalone options) (:inline? options true)) "static inline " "static "))]
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
                                 (assoc options :linkage linkage

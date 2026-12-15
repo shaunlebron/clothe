@@ -33,7 +33,7 @@
          (catch clojure.lang.ExceptionInfo e
            (throw (ex-info (diagnostic source text e) (assoc (ex-data e) :source source) e))))))
 
-(defn standalone [source dir flags {:keys [guard origin] :as opts}]
+(defn standalone [source dir flags {:keys [guard origin section-banner] :as opts}]
   (let [options (assoc opts :standalone true
                       :debug-file (when (flags "--debug") (fs/absolutize source)))
         outputs (with-module source #(compiler/compile-module % source options))
@@ -54,7 +54,10 @@
                 [file old text])]
     (doseq [[file old] files]
       (when (or (fs/sym-link? file)
-                (and old (not (and guard (str/starts-with? old (str "#ifndef " guard "\n"))
+                (and old
+                     ;; A former template may now be a standalone module.
+                     (not (and section-banner (str/includes? (str "\n" old) (str "\n" section-banner))))
+                     (not (and guard (str/starts-with? old (str "#ifndef " guard "\n"))
                                    (str/includes? old (str "BEGIN GENERATED from " origin))))
                      (not-any? #(str/starts-with? old %) [banner legacy-banner header-banner])))
         (throw (ex-info (str "Refusing to replace " file) {}))))

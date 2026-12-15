@@ -590,9 +590,10 @@ Quake's [presentation](../../src/q1/WinQuake/flex/present.h.cjc) keeps the
 buffer swaps and palette timing in CJC and calls the browser through
 [an Emscripten library](../../src/q1/WinQuake/flex/library.js).
 Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
-whole gravity turn in CJC. Its [template](../../src/manifold/Aim.h.in) keeps
-the foreign declarations, storage and build-specific address helpers in C.
-Functions marked `^:export` have external linkage. Use the generator to assemble them with the template.
+whole gravity turn with its foreign declarations and storage. It uses
+the same `FieldAt` macro as the player and renderer. Its build entry sets
+`:inline? false` to keep plain `static` helpers in the standalone header.
+Functions marked `^:export` have external linkage.
 
 `bb tools/checks/cjc/manifold.clj` compares 19 optimized Win64 camera builds
 with the [aim](../checks/cjc/references/manifold/reference.h), [face](../checks/cjc/references/manifold/reference_face.h), [channel](../checks/cjc/references/manifold/reference_channel.h),

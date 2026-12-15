@@ -114,7 +114,8 @@
 
 (defn standalone-outputs [{:keys [root builds] :as project} target input]
   (let [include-paths (:include-paths (builds target))
-        options (cond-> (assoc (module-options project target input) :origin input)
+        options (cond-> (assoc (module-options project target input)
+                               :origin input :section-banner (str banner input "\n"))
                   include-paths (assoc :include-paths include-paths))
         source (fs/file root input)]
     (compile/standalone source (fs/path (fs/parent source) "_cjc") #{} options)))

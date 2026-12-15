@@ -227,8 +227,13 @@ dependencies without importing anything. The filename helps readers find
 the storage even when a separate header declares it. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
 reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h.cjc).
 [Manifold aim](../../src/manifold/Aim.h.cjc) reads `flexActive` from
-[Camera.h.in](../../src/manifold/Camera.h.in) and updates state declared in its own
-[template](../../src/manifold/Aim.h.in).
+[Camera.h.in](../../src/manifold/Camera.h.in) and declares its own turn and spring state.
+The Win64 assembly comparison caught a change in inlining when the
+last template fragment became a standalone header. Use `:inline? false`
+for headers that need plain `static` functions, including this camera
+and the C89 visibility header. Exported functions keep external linkage.
+When a template disappears, allow a standalone module to replace an
+old generated section only if its banner names that exact source.
 
 ## Compiler audit
 
