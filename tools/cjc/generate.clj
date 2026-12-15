@@ -24,7 +24,7 @@
    :halo ["src/halo/port/linux/src/capture_plan.h.cjc" "src/halo/port/linux/src/scope_view.h.cjc"
           "src/halo/port/linux/src/flexfov_gl.h.cjc"]
    :manifold ["src/manifold/Face.h.cjc" "src/manifold/Channel.h.cjc"
-              "src/manifold/Requests.h.cjc"]
+              "src/manifold/Requests.h.cjc" "src/manifold/Hud.h.cjc"]
    :portal ["src/portal/flex/portal_matrix.h.cjc"]
    :q1 ["src/q1/WinQuake/flex/particle.h.cjc" "src/q1/WinQuake/flex/present.h.cjc"
         "src/q1/WinQuake/flex/state.h.cjc" "src/q1/WinQuake/flex/capture.h.cjc"]

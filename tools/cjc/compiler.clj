@@ -527,10 +527,11 @@
         (partition 3 args)))
 
 (defn signature-vector [f params]
-  (let [[arrow result] (take-last 2 params)
+  (let [[arrow raw] (take-last 2 params)
+        result (binding-type raw)
         args (drop-last 2 params)]
-    (check (and (= :-> arrow) (or (simple-symbol? result) (struct-type result)) (not (tag f))) "Expected [name :- type ... :-> result]" f)
-    [(vary-meta f assoc :tag (or (struct-type result) result))
+    (check (and (= :-> arrow) result (not (map? (:pointer result))) (not (tag f))) "Expected [name :- type ... :-> result]" f)
+    [(vary-meta f assoc :tag result)
      (typed-names f args)]))
 
 (defn analyze [{:keys [target scalar-only? native?] :as ctx} [op f & tail :as form]]
@@ -546,13 +547,13 @@
                    (not scalar-only?) (into '#{vec2 vec3})
                    (= target :c) (into '[int float])
                    (:native? ctx) (conj 'unsigned))
-          valid? #(or (built-in %) (and (:native? ctx) (or (:struct %) (host-name? %))))
+          valid? #(or (built-in %) (and (:native? ctx) (or (:struct %) (:pointer %) (:record %) (host-name? %))))
           ids (map identifier params)]
       (check (or (valid? (tag f))
                  (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
       (doseq [p params]
         (check (or (valid? (tag p))
-                   (and (:native? ctx) (or (:qualified (tag p)) (:reference (tag p)) (:record (tag p)) (:pointer (tag p)) (:element (tag p)))))
+                   (and (:native? ctx) (or (:qualified (tag p)) (:reference (tag p)) (:element (tag p)))))
                "Invalid parameter type or missing array length" p)
         (check-fresh (:globals ctx) p))
       (check (= (count ids) (count (set ids))) "Duplicate parameter" form)

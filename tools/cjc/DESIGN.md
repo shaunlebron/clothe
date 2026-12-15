@@ -405,6 +405,11 @@ visibility clear when moving or renaming a definition. Include the header
 in one translation unit. The annotation leaves name mangling, calling
 conventions and linker retention to the host toolchain.
 
+Native functions and extern declarations use the same pointer constructors
+for results as for parameters. For example, the [Manifold Garden HUD](../../src/manifold/Hud.h.cjc)
+uses `:-> (* (const char))` for a borrowed class name. Leave callback
+typedefs in the host and call the typed bindings by name.
+
 Write the qualifier on the element, as in `(array (const float) 3)`.
 Passing a writable array to a reader preserves its storage and identity.
 A parameter borrows storage. A local array reserves space for its block

@@ -47,6 +47,7 @@
     (spit (fs/file dir "_cjc/Aim.h") (slurp (fs/file here "manifold/reference.h")))
     (fs/copy (fs/path here "manifold/reference_face.h") (fs/path dir "_cjc/Face.h"))
     (fs/copy (fs/path here "manifold/reference_channel.h") (fs/path dir "_cjc/Channel.h"))
+    (fs/copy (fs/path here "manifold/reference_hud.h") (fs/path dir "_cjc/Hud.h"))
     (doseq [[mode aim oversized] builds]
       (let [reference (camera dir mode aim oversized)
             actual (camera src mode aim oversized)]

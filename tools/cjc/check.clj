@@ -363,6 +363,14 @@ using Rows = std::array<Row,2>;
       (run {} exe)
       (assert (try (compiler/emit :c (compiler/read-forms forms) {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
+    (let [pointer "(defn identity-ptr [p :- (* (const char)), :-> (* (const char))] p)"]
+      (spit source (str (emit "" (str "(extern label [:-> (* (const char))]) " pointer))
+                        "const char *label(void) { return \"ok\"; }\n"
+                        "int main(void) { return identity_ptr(label())[0] != 'o'; }"))
+      (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
+      (run {} exe)
+      (assert (try (compiler/emit :c (compiler/read-forms pointer) {:shared? true}) false
+                   (catch clojure.lang.ExceptionInfo _ true))))
     (assert (str/includes? code "read_x(const Pair *p)"))
     (assert (str/includes? code "read_y(struct Pair *p)"))
     (spit source (str "#include <string.h>\ntypedef unsigned char Byte;\ntypedef struct Pair { int x, y; } Pair; static Pair saved;\n" code
@@ -375,6 +383,7 @@ using Rows = std::array<Row,2>;
                  "(defn f [:-> int] (local last-ms 0) (set! last_ms 1) last-ms)"
                  "(defn f [:-> int] (set! (fetch) 1) 0)"
                  "(defn f [x :- Pair, :-> void] (set! x saved))"
+                 "(defn f [:-> (* (array int 3))] 0)"
                  "(defn f [:-> Pair] (init Other 0))"
                  "(defn f [:-> Pair] (init Pair))"]]
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
