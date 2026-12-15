@@ -312,8 +312,8 @@ once. Bind any side effect that should run once to a local first.
 [Sqwift](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md)
 uses `call` and `call-in` to invoke the last selection in a path. CJC uses
 the same distinction for native calls. For example, the
-[Unreal camera](../../src/_common/unreal/Camera.h.in) calls `options.complete(mask)`.
-Write `(options.complete mask)` for that case and `(call handlers i x)` for
+[Unreal camera](../../src/_common/unreal/Prepare.h.cjc) calls `options->complete(mask)`.
+Write `(options->complete mask)` for that case and `(call handlers i x)` for
 an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
 appears once in the emitted call. Native evaluation order applies.
@@ -332,6 +332,14 @@ evaluates each range once on entry to its loop, including when an inner
 range depends on an outer binding. CJC adds no sequence abstraction.
 
 ## C++ references
+
+Both Unreal plug-ins declare their own `Options` before including the
+same generated [camera update](../../src/_common/unreal/Prepare.h.cjc).
+One concrete type per translation unit makes a template unnecessary.
+Calibration takes a reference and calls `(options.calibrate angle aspect)`.
+Preparation takes a pointer because it can replace the entire packet with
+`(set! (deref options) previous)`. A native alias preserves the ARC ownership
+of the optional texture slot.
 
 [Doom’s scene](../../src/doom/flex/scene.h.cjc) passes `FRenderState &state`
 through several methods. Write `state :- (& FRenderState)` on the parameter
