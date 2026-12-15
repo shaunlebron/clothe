@@ -45,6 +45,18 @@
   (when (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (host-name? (second t)))
     (second t)))
 
+(defn scoped-name [x]
+  (if-let [ns (namespace x)]
+    (str (identifier (symbol ns)) "::" (identifier (symbol (name x))))
+    (identifier x)))
+
+;; CJC type constructors take precedence. Other lists in type position
+;; instantiate a template, including unqualified engine types such as TArray.
+(defn template-type [t]
+  (when (and (seq? t) (symbol? (first t))
+             (not (#{'array 'const 'struct 'typedef '* '&} (first t))))
+    {:template (first t) :arguments (rest t)}))
+
 (declare pointer-type)
 
 (defn array-type [t & [static?]]
@@ -56,8 +68,8 @@
         item (if readonly (second element) element)
         pointer (when (and (not readonly) (seq? item) (= '* (first item)) (= 2 (count item)))
                   (pointer-type (second item)))
-        base (or pointer (struct-type item) (typedef-name item) item)]
-    (check (or pointer (#{'char 'int 'unsigned 'float 'double} base) (typedef-name item)
+        base (or pointer (template-type item) (struct-type item) (typedef-name item) item)]
+    (check (or pointer (:template base) (#{'char 'int 'unsigned 'float 'double} base) (typedef-name item)
                (simple-symbol? (:struct base))) "Invalid array element" element)
     (reduce (fn [item n] {:element item :length n :readonly (boolean readonly)})
             base (reverse lengths))))
@@ -127,7 +139,7 @@
            (= expected (assoc actual :readonly true)))))
 
 (defn member [owner selector]
-  (let [[_ access field] (re-matches #"(->|\.)([a-zA-Z][a-zA-Z0-9_-]*)" (str selector))]
+  (let [[_ access field] (re-matches #"(->|\.)([a-zA-Z_][a-zA-Z0-9_-]*)" (str selector))]
     (check (not (:element (:type owner))) "Index the array before selecting a field" selector)
     (check field "Expected .field or ->field" selector)
     {:owner owner :access access :field (symbol field) :type :native
@@ -186,7 +198,7 @@
         (if (and (simple-symbol? step) (re-find #"^(?:\.|->)" (name step)))
           (member owner step)
           (let [index (expression ctx env step)]
-            (check (or (:element t) (= :native t) (:pointer t) (:record t) (:reference t) (host-name? t))
+            (check (or (:element t) (:template t) (= :native t) (:pointer t) (:record t) (:reference t) (host-name? t))
                    "Expected an array or native receiver" form)
             (check (#{'int 'unsigned 'size_t :native} (:type index)) "Expected an integer index" form)
             {:owner owner :index index
@@ -264,11 +276,17 @@
          :labels (mapv name labels)
          :args (mapv #(expression ctx locals %) (take-nth 2 (rest parts)))})
 
+      (= op 'cpp/new)
+      (let [[t & values] args]
+        (check (and (:native? ctx) (simple-symbol? t)) "Expected a native type name" form)
+        {:op :invoke :type :native :callee {:value (str "new " (identifier t))}
+         :args (mapv #(expression ctx locals %) values)})
+
       (namespace op)
       (do
         (check (:native? ctx) "Qualified calls require a native-only module" form)
         {:op :invoke :type :native
-         :callee {:value (str (identifier (symbol (namespace op))) "::" (identifier (symbol (name op))))}
+         :callee {:value (scoped-name op)}
          :args (mapv #(expression ctx locals %) args)})
 
       (or explicit? (re-find #"->|\." (name op)))
@@ -303,6 +321,7 @@
 (defn binding-type [t]
   (or (when (simple-symbol? t) t)
       (struct-type t)
+      (template-type t)
       (when (and (seq? t) (= '* (first t)) (= 2 (count t)))
         (let [item (second t)]
           (if (and (seq? item) (= 'array (first item)))
@@ -336,11 +355,12 @@
   (check-fresh env x)
   (let [t (tag x)
         value (expression ctx env init)]
-    (check (or (:native? ctx) (not (or (:pointer t) (:record t) (:reference t)))) "Native pointer required" x)
+    (check (or (:native? ctx) (not (or (:template t) (:pointer t) (:record t) (:reference t))))
+           "Expected a native-only module" x)
     (check (and (compatible? t (:type value))
                 (or (not= :native (:type value))
                     (#{'int 'float 'double 'bool 'unsigned} t)
-                    (:struct t) (:pointer t) (:record t) (:reference t) (and (:native? ctx) (host-name? t))))
+                    (:struct t) (:template t) (:pointer t) (:record t) (:reference t) (and (:native? ctx) (host-name? t))))
            "Initializer does not match declared type" x)
     [(assoc env x t) {:op :declare :name x :value value :source x}]))
 
@@ -384,8 +404,8 @@
     (let [item (second t)
           readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
           base (if readonly (second item) item)]
-      (check (host-name? base) "Expected a named reference target" t)
-      {:reference base :readonly (boolean readonly)})))
+      (check (or (host-name? base) (template-type base)) "Expected a named reference target" t)
+      {:reference (or (template-type base) base) :readonly (boolean readonly)})))
 
 (declare analyze-block)
 
@@ -587,7 +607,7 @@
                    (not scalar-only?) (into '#{vec2 vec3})
                    (= target :c) (into '[int float])
                    (:native? ctx) (conj 'unsigned))
-          valid? #(or (built-in %) (and (:native? ctx) (or (:struct %) (:pointer %) (:record %) (host-name? %))))
+          valid? #(or (built-in %) (and (:native? ctx) (or (:struct %) (:template %) (:pointer %) (:record %) (host-name? %))))
           ids (map identifier params)]
       (check (or (valid? (tag f))
                  (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
@@ -611,6 +631,16 @@
     (check x (str "Missing C :vector-names entry " op) op)
     (identifier x)))
 
+(declare type-name)
+
+(defn template-argument [arg]
+  (cond
+    (integer? arg) (str arg)
+    (symbol? arg) (scoped-name arg)
+    :else (let [t (binding-type arg)]
+            (check t "Expected a template argument" arg)
+            (type-name :c t))))
+
 (defn type-name [target t]
   (case [target t]
     [:glsl double] "float"
@@ -618,7 +648,9 @@
     [:c vec2] (vector-name :vec2)
     [:c vec3] (vector-name :vec3)
     (cond
-      (:reference t) (str (when (:readonly t) "const ") (identifier (:reference t)) " &")
+      (:template t) (str (scoped-name (:template t)) "<"
+                         (str/join ", " (map template-argument (:arguments t))) ">")
+      (:reference t) (str (when (:readonly t) "const ") (type-name target (:reference t)) " &")
       (:qualified t) (str "const " (identifier (:qualified t)))
       (:struct t) (str "struct " (identifier (:struct t)))
       (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t)) " *")

@@ -359,8 +359,25 @@ The [Marathon capture loop](../../src/marathon/flex/passes.h.cjc) uses
 `(std/move saved-flags)` when restoring the player’s flags. An unqualified
 `move` triggered Clang’s warning about C++ cast functions. Retain the
 qualification at the call site. Each side of the slash is a single native
-identifier. Restrict this to function position in native modules. The
+identifier. Use qualified names for native calls and template types. The
 author chooses a translation unit compiled as C++ or Objective-C++.
+
+## C++ template types
+
+Follow [jank's C++ DSL][jank-types] for template application. The enclosing
+form tells us when to read a type. Keep the CJC constructors `*`, `&`,
+`const`, `array`, `struct` and `typedef` reserved there. A different list
+head names a template, including unqualified names such as `TArray`.
+The slash follows CJC's existing namespace convention. Leave name lookup,
+specialization and overload resolution to the C++ compiler.
+
+[Marathon](../../src/marathon/flex/passes.h.cjc) owns seven framebuffers
+with `(array (std/unique_ptr FBO) 7)`. Borrow each slot by reference.
+The engine's destructor releases the framebuffer and depth buffer only,
+so delete the old GL texture explicitly before resetting the owner.
+`(cpp/new FBO width height)` follows jank's allocation spelling and emits
+ordinary C++ construction. Keep the transfer of ownership visible at
+the call site.
 
 ## C++ vector ownership
 

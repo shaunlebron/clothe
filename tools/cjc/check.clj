@@ -261,7 +261,14 @@ int main(void) {
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     (let [forms (compiler/read-forms
-                  "(defn limit [value :- int, :-> int] (std/clamp value 2 64))
+                  "(static slots :- (array (std/unique_ptr Sample) 2))
+                   (static pairs :- (array (std/array (Box int) 2) 3))
+                   (defn store [i :- int, :-> int]
+                     (local slot :- (& (std/unique_ptr Sample)) (get slots i))
+                     (slot.reset (cpp/new Sample))
+                     (set-in! pairs [0 i ._data] slot->count)
+                     (get-in pairs [0 i ._data]))
+                   (defn limit [value :- int, :-> int] (std/clamp value 2 64))
                    (defn apply-limit [state :- (& Status), :-> void]
                      (var value :- (typedef Sample))
                      (sample-api/set-value (limit value.count))
@@ -284,6 +291,8 @@ int main(void) {
                      state.result)")]
       (spit client (str "#include <algorithm>
 #include <array>
+#include <memory>
+template<class T> struct Box { T _data; };
 namespace sample_api {
   int v;
   void set_value(int i) { v=i; }
@@ -302,7 +311,7 @@ using Rows = std::array<Row,2>;
                         "int main() {
   Rows rows{};
   write_first(rows);
-  return read_first(rows) != 7 || result() != 64 || add_values(Rows{}) != 6 || calls != 2;
+  return store(1) != 65 || read_first(rows) != 7 || result() != 64 || add_values(Rows{}) != 6 || calls != 2;
 }"))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe)
@@ -537,7 +546,9 @@ using Rows = std::array<Row,2>;
       (assert (try (compiler/emit target forms {}) false
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
-  (doseq [bad ["(defn ^int f [^int x] x)"
+  (doseq [bad ["(defn f [:-> void] (cpp/new))"
+               "(defn f [x :- (std/array float :size), :-> void] (return))"
+               "(defn ^int f [^int x] x)"
                "(defn f [:-> int] (call handlers))"
                "(defn f [:-> int] (call handlers [0]))"
                "(defn f [:-> int] (call-in handlers []))"

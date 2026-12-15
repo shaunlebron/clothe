@@ -254,6 +254,14 @@ For a scalar pointer, `blend :- (* float)` emits `float *blend`.
 Write `p :- (* (const float))` for `const float *p`, or
 `p :- (* (const camera))` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
+In a native C++ type position, use `(std/vector float)` for
+`std::vector<float>` or `(Box int)` for `Box<int>`. Type constructors
+`*`, `&`, `const`, `array`, `struct` and `typedef` have their own grammar.
+For example, `(array (std/array float 6) 2)` declares a C array of two
+`std::array<float, 6>` values. In an expression, `(Box x)` calls `Box(x)`.
+Use `(cpp/new FBO width height)` to allocate with `new FBO(width, height)`.
+The caller is responsible for transferring or releasing ownership.
+
 For a typedef, write `p :- (* (typedef View))` for `View *p` or
 `p :- (* (const (typedef View)))` for `const View *p`. A bare `(* View)`
 selects `struct View *`. The old `:native-types` option is rejected so a
