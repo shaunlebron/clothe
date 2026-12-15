@@ -325,6 +325,28 @@ struct Row {
       (assert (try (compiler/emit :c forms {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
     (let [forms (compiler/read-forms
+                  "(static total :- int)
+                   (defn ^:export probe [offset :- int, :-> int]
+                     (run-now
+                       (objc/block [:-> void]
+                         (when (< offset 0) (return))
+                         (set! total
+                           (transform (objc/block [n :- int, :-> int] (+ n offset))))))
+                     total)")
+          code (compiler/emit :c forms {})]
+      (spit client (str "static void run_now(void (^action)(void)) { action(); }
+static int transform(int (^f)(int)) { return f(3); }
+" code "
+int main(void) { return probe(4) != 7 || probe(-1) != 7; }
+"))
+      (doseq [lang ["objective-c" "objective-c++"]]
+        (run {} "clang" "-x" lang "-fblocks" "-Wall" "-Werror" (str client) "-o" exe)
+        (run {} exe))
+      (assert (try (compiler/emit :c (compiler/read-forms
+                                     "(defn f [:-> int] (run (objc/block [:-> int] 1)))")
+                                  {:shared? true}) false
+                   (catch clojure.lang.ExceptionInfo _ true))))
+    (let [forms (compiler/read-forms
                   "(defn ^:export countMethod [:-> SEL] (objc/selector count))
                    (defn ^:export bindMethod [:-> SEL] (objc/selector :bind :atIndex))
                    (defn ^:export render [encoder :- id, :-> int]
@@ -546,6 +568,11 @@ int main(void) {
                  "(defn f [:-> void] #(when MODE))"
                  "(defn f [:-> void] #(if MODE (return)))"
                  "(defn f [:-> void] #(if MODE (return) (return 1)))"
+                 "(defn f [:-> void] (run (objc/block [:-> void])))"
+                 "(defn f [:-> void] (run (objc/block [x :- int, x :- int, :-> int] x)))"
+                 "(defn f [:-> void] (while true (run (objc/block [:-> void] (break)))))"
+                 "(defn f [:-> void] (var x 0) (run (objc/block [:-> void] (set! x 1))))"
+                 "(defn f [:-> void] (run (objc/block [:-> int] 1.5)))"
                  "(defn f [a :- [[int] 3], :-> int] 0)"
                  "(defn f [a :- [[int 0] 3], :-> int] 0)"
                  "(defn f [a :- [[(const int) 2] 3], :-> void] (set-in! a [0 1] 1))"

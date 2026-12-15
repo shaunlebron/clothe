@@ -472,7 +472,9 @@ of each keyword because it names part of a native method. The receiver can
 itself be a call, such as `(metal->buffer)`, or a nested message.
 A keyword’s leading colon becomes the selector’s trailing colon.
 [Clozure Common Lisp](https://ccl.clozure.com/manual/chapter14.4.html)
-also alternates labels and values. CJC keeps native spelling and uses
+also alternates labels and values. Sqwift also uses `:label value` for Swift argument labels. CJC preserves
+the first Objective-C selector component as a label when it takes an argument.
+It uses
 `#[...]` to distinguish a send from a vector or a preprocessor directive. Clang checks the selector
 and ARC ownership rules. The Unity texture helper uses `(objc/bridge Texture (get view->textures index))`
 to borrow a Metal object from a plug-in slot without a transfer of ownership.
@@ -551,6 +553,18 @@ emits C `int`. An array of those would have the wrong stride. Preserve
 the named element type. Shader logs use `char` arrays and Clojure string
 escapes for tabs and line endings. Emit those as C escapes so each call
 still occupies one source line.
+
+## Objective-C blocks
+
+[Manifold Garden](../../src/manifold/Controls.h.cjc) posts keys to its own
+hidden window on the main thread. The camera channel dispatches requests
+on a serial queue. Keep the lifetime and scheduling decisions visible at
+the call site. Following Shaun’s Sqwift closure convention, a block is an
+ordinary argument with its target's label, including `:handler` in an AppKit
+message. CJC reuses the explicit `defn` signature for `objc/block`. The
+function and block share parameter and result checks. A block starts a new
+return and loop scope. Clang emits the native capture and ARC operations.
+The weak session window stays in the Objective-C++ host.
 
 ## Objective-C selectors
 

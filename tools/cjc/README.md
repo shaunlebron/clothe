@@ -378,6 +378,24 @@ zero-argument method. Each keyword adds a colon, including the last one.
 The [shared window helper](../../src/_common/Hidden.h.cjc) uses the selector
 to look up a method and `using` to name the callback type for the replacement.
 
+Pass a native block as an ordinary argument. Its signature follows `defn`.
+The enclosing function's locals are visible inside. A return exits the block.
+
+```clojure
+(dispatch_async (dispatch_get_main_queue)
+  (objc/block [:-> void]
+    (refresh window)))
+
+#[NSEvent
+   :addLocalMonitorForEventsMatchingMask mask
+   :handler (objc/block [event :- (* (typedef NSEvent)), :-> (* (typedef NSEvent))]
+              (if (handle-event event) nullptr event))]
+```
+
+Clang handles capture and ownership. Keep captured local bindings read-only.
+Use this form in translation units with native block support. See
+[Manifold Garden's controls](../../src/manifold/Controls.h.cjc).
+
 `(objc/autoreleasepool ...)` wraps statements in an Objective-C autorelease
 pool. `(objc/bridge CFDataRef rows)` emits a non-transferring `__bridge`
 cast. Keep the owning object alive while its borrowed pointer is in use.
