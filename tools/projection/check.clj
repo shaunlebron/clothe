@@ -77,8 +77,67 @@
       (assert (and (zero? (:exit result)) (empty? (:out result)))))
     (println "Verified module output selection, native compilation and unchanged rebuilds")))
 
+(defn native-block-tests [dir]
+  (let [src (fs/file dir "blocks.h.cjc")
+        out (fs/path dir "blocks")
+        header (fs/file out "blocks.h")
+        module "(ns flex.blocks.h {:outputs [:c-header]})\n"
+        invoke (fn [& flags]
+                 (apply p/shell {:continue true :shutdown p/destroy :out :string :err :string}
+                        "bb" (str (file "compile.clj")) (concat flags [(str src) (str out)])))]
+    (spit src (str module "(defn ^int f [^int size]\n  (set! size 42)\n  size)"))
+    (let [{:keys [exit err]} (invoke)]
+      (assert (and (pos? exit) (str/includes? err "blocks.h.cjc:3:9:")
+                   (str/includes? err "immutable binding")
+                   (str/includes? err "(set! size 42)\n        ^")
+                   (not (fs/exists? header))) err))
+    (spit src (str module
+                   "(defn ^int count-up [^int limit]
+                      (var i 0)
+                      (var seen 0)
+                      (while (< i limit)
+                        (set! i (+ i 1))
+                        (when (< i 2) (continue))
+                        (let [step 1] (set! seen (+ seen step)))
+                        (when (< 4 seen) (break)))
+                      (min seen limit))
+                    (defn ^int twice [^int n]
+                      (loop [x 1] (if (< x n) (recur (* 2 x)) x)))"))
+    (assert (pos? (:exit (invoke "--check"))))
+    (assert (not (fs/exists? out)))
+    (let [result (invoke "--debug")]
+      (assert (zero? (:exit result)) (:err result)))
+    (assert (str/includes? (slurp header) (str "#line 5 \"" src "\"")))
+    (assert (zero? (:exit (invoke "--debug" "--check"))))
+    (let [original (slurp src)
+          snapshot (slurp header)
+          mtime (fs/last-modified-time header)]
+      (assert (zero? (:exit (invoke "--debug"))))
+      (assert (= mtime (fs/last-modified-time header)))
+      (spit src (replace! original "step 1" "step 2"))
+      (let [{:keys [exit err]} (invoke "--check" "--debug")]
+        (assert (and (pos? exit) (str/includes? err "Stale") (= snapshot (slurp header))) err))
+      (spit src original))
+    (let [client (fs/file dir "blocks.c")]
+      (spit client "#include \"blocks/blocks.h\"\nint main(void) {
+          return count_up(0) != 0 || count_up(3) != 2 || count_up(8) != 5 || twice(5) != 8;
+        }")
+      (doseq [lang ["c" "c++"]]
+        (let [exe (str (fs/path dir (str "check-" lang)))]
+          (run {} "clang" "-x" lang "-Wall" "-Werror" "-g" (str client) "-o" exe)
+          (run {} exe))))))
+
 (defn negative-tests []
+  (doseq [body ["(break) 0" "(continue) 0" "(var i 0) (set! i 1.0) i"
+                "(let [i 0] (set! i 1) i)" "(var i 0) (var i 2) i"
+                "(while 1 (break)) 0" "(while (< 0 1) (var i 0) (break)) i"
+                "(var i 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]
+    (assert (try (compiler/emit :c [(read-string (str "(defn ^int f [] " body ")"))] {})
+                 false
+                 (catch clojure.lang.ExceptionInfo _ true)) body))
   (doseq [[target input options] [[:c "(defn ^int f [] (recur 1))" {}]
+                                  [:glsl "(defn ^double f [] (var x 1.0) x)" {}]
+                                  [:glsl "(defn ^double f [] (while (< 0.0 1.0) (break)) 1.0)" {}]
                                   [:c "(defn ^int f [] (loop [i 1] (recur 1.0)))" {}]
                                   [:c "(defn ^int f [] (loop [i 1] (+ (recur i) 1)))" {}]
                                   [:c "(defn ^int f [] (loop [i 1] (if (< i 2) (recur 2) 1.0)))" {}]
@@ -141,6 +200,7 @@
   nil (fs/with-temp-dir [dir {}]
         (assert (= (projection.generate/outputs) (projection.generate/outputs)))
         (negative-tests)
+        (native-block-tests (str dir))
         (module-tests (str dir))
         (regeneration-test (str dir))
         (native (str dir))

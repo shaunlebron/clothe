@@ -1,7 +1,8 @@
 (ns projection.compiler
   "A small, explicitly typed subset of Clojure for projection math."
   (:require [babashka.fs :as fs]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [edamame.core :as reader]))
 
 (defn check [ok message form]
   (when-not ok (throw (ex-info (str message " in " (pr-str form)) {:form form}))))
@@ -32,9 +33,12 @@
                   (and (= op '-) scalar? (= 1 (count types))) [a a]
                   (and scalar? (<= 2 (count types)) (every? #{a} types)) (cons a types))
       quot (when integer? '[int int int])
-      (< > <=) (when (or scalar? integer?) ['bool a a])
+      (< > <=) (cond
+                 (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
+                 ['bool a b]
+                 scalar? ['bool a a])
       and (when (= target :c) '[bool bool bool])
-      (min max) (when scalar? [a a a])
+      (min max) (when (or scalar? integer?) [a a a])
       float (when (and (= target :c) (#{'double 'int} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
       if (when (and (#{'int 'bool} a) b (= b c)) [b a b b])
@@ -55,17 +59,14 @@
           field (get-in fields [(first types) op])
           [result & params] (if field [field (first types)] (signature ctx op types))]
       (check (and result (= types (vec params))) (str "Invalid call " op " " types) form)
+      ;; The native integer conditional reads the selected operand twice.
+      (when (and (= result 'int) (#{'min 'max} op))
+        (check (every? #(or (:name %) (:value %)) nodes)
+               "Bind integer min/max arguments to locals first" form))
       (if field
         {:type result :field (symbol (subs (str op) 1)) :owner (first nodes)}
         {:type result :op op :args nodes}))
     :else (check false "Expected a floating-point number, variable or call" form)))
-
-(defn assignment [ctx env [op lhs rhs :as form]]
-  (check (and (= 'set! op) (= 3 (count form))) "Expected set!" form)
-  (let [field (expression ctx env lhs)
-        value (expression ctx env rhs)]
-    (check (and (:field field) (= (:type field) (:type value))) "Invalid field assignment" form)
-    [field value]))
 
 (defn check-fresh [env x]
   (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
@@ -109,25 +110,75 @@
          :body (loop-tail ctx (assoc env x (:type value)) x (tag f) body)}))
     (expression ctx env form)))
 
-(defn analyze [{:keys [target fields scalar-only?] :as ctx} [op f params body :as form]]
-  (check (and (= op 'defn) (= 4 (count form)) (vector? params)) "Expected defn" form)
-  (let [[bindings & statements] (if (and (seq? body) (= 'let (first body)))
-                                 (rest body) [[] body])
-        valid? (cond-> '#{double bool}
+(declare analyze-block)
+
+(defn statement [{:keys [mutable in-loop] :as ctx} env form]
+  (check (= :c (:target ctx)) "Native statements are unavailable in shaders" form)
+  (check (seq? form) "Expected a statement" form)
+  (let [[op arg & body] form]
+    (case op
+      set! (let [lhs (expression ctx env arg)]
+             (check (or (:field lhs) (contains? mutable arg)) "Cannot assign to immutable binding" arg)
+             (check (= 1 (count body)) "Expected (set! target value)" form)
+             (let [rhs (expression ctx env (first body))]
+               (check (= (:type lhs) (:type rhs)) "Assignment type mismatch" form)
+               {:op :assign :lhs lhs :value rhs}))
+      (when while)
+      (let [test (expression ctx env arg)]
+        (check (and (= 'bool (:type test)) (seq body)) "Expected condition and body" form)
+        {:op (if (= op 'while) :while :when) :test test
+         :body (analyze-block (assoc ctx :in-loop (or in-loop (= op 'while))) env body)})
+      (break continue)
+      (do (check (and in-loop (= 1 (count form))) "Expected loop control inside while" form)
+          {:op (keyword op)})
+      (check false "Unknown statement" form))))
+
+(defn bind-local [ctx env x init]
+  (check-fresh env x)
+  (let [value (expression ctx env init)]
+    (check (or (nil? (tag x)) (= (tag x) (:type value))) "Binding type mismatch" x)
+    [(assoc env x (:type value)) {:op :declare :name x :value value :source x}]))
+
+;; Only the function's final form produces a result. Child blocks inherit
+;; the environment, but their declarations never escape the block.
+(defn analyze-block [ctx env forms & [result-fn]]
+  (loop [ctx ctx, env env, [form & more :as remaining] forms, nodes []]
+    (let [op (when (seq? form) (first form))
+          returning (when-not more result-fn)]
+      (cond
+        (empty? remaining) nodes
+        (= 'let op)
+        (let [[_ bindings & body] form]
+          (check (and (vector? bindings) (even? (count bindings)) (seq body)) "Invalid let" form)
+          (let [[inner decls] (reduce (fn [[scope ds] [x init]]
+                                        (let [[scope decl] (bind-local ctx scope x init)]
+                                          [scope (conj ds decl)]))
+                                      [env []] (partition 2 bindings))
+                block (into decls (analyze-block ctx inner body returning))]
+            (if more
+              (recur ctx env more (conj nodes {:op :scope :body block :source form}))
+              (into nodes block))))
+        returning
+        (let [result (analyze-result ctx env returning form)]
+          (check (= (tag returning) (:type result)) "Wrong return type" form)
+          (conj nodes {:op :return :value result :source form}))
+        (= 'var op)
+        (let [[_ x init] form]
+          (check (and (= :c (:target ctx)) (= 3 (count form))) "Expected native (var name value)" form)
+          (let [[scope decl] (bind-local ctx env x init)]
+            (recur (update ctx :mutable (fnil conj #{}) x) scope more (conj nodes decl))))
+        :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
+
+(defn analyze [{:keys [target fields scalar-only?] :as ctx} [op f params & body :as form]]
+  (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
+  (let [valid? (cond-> '#{double bool}
                  (not scalar-only?) (into '#{vec2 vec3})
-                 (= target :c) (into (concat '[int float] (keys fields))))]
-    (check (and (vector? bindings) (even? (count bindings)) (seq statements)) "Invalid let" body)
+                 (= target :c) (into (concat '[int float] (keys fields))))
+        ids (map identifier params)]
     (check (every? #(valid? (tag %)) (cons f params)) "Missing or invalid type" form)
-    (let [ids (map identifier (concat params (take-nth 2 bindings)))]
-      (check (= (count ids) (count (set ids))) "Duplicate variable" form))
-    (loop [env (zipmap params (map tag params)), pairs (partition 2 bindings), decls []]
-      (if-let [[x init] (first pairs)]
-        (let [node (expression ctx env init)]
-          (recur (assoc env x (:type node)) (next pairs) (conj decls [x node])))
-        (let [result (analyze-result ctx env f (last statements))]
-          (check (= (tag f) (:type result)) "Wrong return type" f)
-          {:name f :params params :decls decls :result result
-           :writes (mapv #(assignment ctx env %) (butlast statements))})))))
+    (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
+    {:name f :params params :source form
+     :body (analyze-block ctx (zipmap params (map tag params)) body f)}))
 
 (defn type-name [target t]
   (case [target t]
@@ -156,7 +207,9 @@
         quot (str "(" a " / " b ")")
         and (str "(" a " && " b ")")
         float (str "(float)" a)
-        (min max) (call (if c? (str "f" op (when (= type 'float) "f")) (str op)))
+        (min max) (if (= type 'int)
+                    (str "(" a (if (= op 'min) " < " " > ") b " ? " a " : " b ")")
+                    (call (if c? (str "f" op (when (= type 'float) "f")) (str op))))
         (+ * - / > < <=) (cond
                         (and c? (= type 'vec2)) (call "flex_scale2")
                         (nil? b) (str "(-" a ")")
@@ -183,19 +236,37 @@
                   indent "continue;\n")
       :else (str indent "return " (emit-expr :c return) ";\n"))))
 
-(defn emit-function [target linkage {:keys [name params decls writes result]}]
-  (let [decl (fn [t x] (str (type-name target t) " " (identifier x)))]
-    (str linkage (decl (:type result) name)
-         "(" (str/join ", " (map #(decl (tag %) %) params)) ") {\n"
-         (apply str (for [[x node] decls]
-                      (str "    " (decl (:type node) x) " = " (emit-expr target node) ";\n")))
-         (apply str (for [[field value] writes]
-                      (str "    " (emit-expr target field) " = " (emit-expr target value) ";\n")))
-         (if-let [x (:binding result)]
-           (str "    " (decl (:type (:value result)) x) " = " (emit-expr target (:value result)) ";\n"
-                "    for (;;) {\n" (emit-tail "        " (:body result)) "    }\n")
-           (str "    return " (emit-expr target result) ";\n"))
-         "}\n")))
+(defn line-directive [file form]
+  (when-let [row (and file (:row (meta form)))]
+    (str "#line " row " " (pr-str (str file)) "\n")))
+
+(defn emit-block [target file indent nodes]
+  (let [expr #(emit-expr target %)]
+    (apply str
+      (for [{:keys [op name lhs value test body source]} nodes]
+        (str (line-directive file source) indent
+             (case op
+               :declare (str (type-name target (:type value)) " " (identifier name) " = " (expr value) ";")
+               :assign (str (expr lhs) " = " (expr value) ";")
+               (:break :continue) (str (clojure.core/name op) ";")
+               (:while :when :scope)
+               (str (when test
+                      (let [condition (expr test)]
+                        (str (if (= :while op) "while " "if ")
+                             (if (#{'< '> '<= 'and 'if} (:op test)) condition (str "(" condition ")")) " ")))
+                    "{\n" (emit-block target file (str indent "    ") body) indent "}")
+               :return
+               (if-let [x (:binding value)]
+                 (str (type-name target (:type (:value value))) " " (identifier x) " = " (expr (:value value)) ";\n"
+                      indent "for (;;) {\n" (emit-tail (str indent "    ") (:body value)) indent "}")
+                 (str "return " (expr value) ";")))
+             "\n")))))
+
+(defn emit-function [target linkage file {:keys [name params source body]}]
+  (let [decl (fn [x] (str (type-name target (tag x)) " " (identifier x)))]
+    (str (line-directive file source) linkage (decl name)
+         "(" (str/join ", " (map decl params)) ") {\n"
+         (emit-block target file "    " body) "}\n")))
 
 ;; C++, Objective-C and Objective-C++ accept the same native subset.
 (def formats
@@ -207,11 +278,7 @@
    :glsl     [:glsl ".glsl"]})
 
 (defn read-module [source]
-  (let [reader (java.io.PushbackReader. (java.io.StringReader. source))
-        eof (Object.)
-        [decl & forms] (binding [*read-eval* false]
-                         (vec (take-while #(not (identical? eof %))
-                                          (repeatedly #(read {:eof eof} reader)))))
+  (let [[decl & forms] (reader/parse-string-all source {:location? #(or (seq? %) (symbol? %))})
         outputs (when (seq? decl) (:outputs (nth decl 2 nil)))]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
                 (= 3 (count decl)) (map? (nth decl 2)) (= #{:outputs} (set (keys (nth decl 2)))))
@@ -235,7 +302,7 @@
              s))
     (if suffix (fs/strip-ext stem) stem)))
 
-(defn emit [target forms {:keys [externs fields only linkage standalone]}]
+(defn emit [target forms {:keys [externs fields only linkage standalone debug-file]}]
   (loop [forms forms
          ctx (let [scalar-only? (and standalone (= :c target))]
                {:target target :fields (when (= target :c) fields)
@@ -244,12 +311,14 @@
                              scalar-only? (dissoc 'vec2 'vec3))})
          output []]
     (if (seq forms)
-      (let [{:keys [name params] :as fn-node} (analyze ctx (first forms))]
+      (let [form (first forms)
+            _ (check (seq? form) "Expected defn" form)
+            {:keys [name params] :as fn-node} (analyze ctx form)]
         (check (not (some #(= (identifier name) (identifier %))
                           (remove #{'.x '.y} (keys (:functions ctx))))) "Duplicate function" name)
         (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
                (cond-> output
-                 (or (nil? only) (only name)) (conj (emit-function target linkage fn-node)))))
+                 (or (nil? only) (only name)) (conj (emit-function target linkage (when (= target :c) debug-file) fn-node)))))
       (str/join "\n" output))))
 
 (defn compile-module
@@ -264,6 +333,7 @@
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms (assoc options :linkage linkage))
                           (catch clojure.lang.ExceptionInfo e
-                            (throw (ex-info (str filename " " kind " " (ex-message e))
+                            (throw (ex-info (str (when-not (:standalone options) (str filename " "))
+                                                 kind " " (ex-message e))
                                             (assoc (ex-data e) :output kind) e))))}))
           outputs)))

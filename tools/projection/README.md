@@ -38,7 +38,7 @@ build directory for modules with the same filename. Removing a format from
 `:outputs` leaves any old file in the build directory.
 
 Standalone native modules support scalar math. The language includes typed
-`defn`, a single outer `let`, `if`, `->`, arithmetic and math intrinsics.
+`defn`, scoped `let`, `if`, `->`, arithmetic and math intrinsics.
 Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. Selecting a native extension does not enable
 C++ classes or Objective-C messages.
@@ -51,6 +51,13 @@ its output in a scratch directory with
 This header defines only the tier helper. Games use the full handwritten
 [resolution.h](../../src/_common/resolution.h).
 
+- Function parameters and `let` bindings are immutable. Declare a mutable
+  local with `(var size 64)` and assign with `(set! size (* size 2))`.
+  Its initial value determines its type. The last form returns the result.
+- Native statements include `while` and `when` with boolean conditions.
+  Use `(break)` and `(continue)` inside a `while`. Comparisons between native
+  numeric types use C conversions. Integer `min` and `max` accept variables
+  and literals. Bind more complex arguments in a `let` first.
 - A native function can end in a `loop` with one accumulator. A tail
   `recur` assigns a value of the same type and continues the C loop.
   A value in that position returns from the function.
@@ -58,6 +65,22 @@ This header defines only the tier helper. Games use the full handwritten
   Binary `and` short-circuits. Use `float` for explicit int-to-float conversions.
 - For native integers, binary `+`, `*` and `quot` follow C `int` arithmetic.
   Division truncates toward zero. Inputs must avoid overflow and zero divisors.
+
+## Diagnostics and freshness
+
+The compiler reports located errors with the source line and a caret.
+For native debugging, pass `--debug` and compile the result with `-g`.
+This adds `#line` directives for functions, declarations and statements.
+Keep these builds local because they contain absolute paths. The debugger
+uses C names and columns. GLSL output is unchanged.
+
+```sh
+bb tools/projection/compile.clj --debug tools/projection/resolution.h.cjc build/trial
+bb tools/projection/compile.clj --debug --check tools/projection/resolution.h.cjc build/trial
+```
+
+`--check` exits unsuccessfully for missing or stale outputs without writing
+files. Use the same debug setting as the build being checked.
 
 ## Shared projection
 
