@@ -410,6 +410,11 @@ each Metal pass. Pass the same Options packet by reference so `sizeof`
 and `addr` describe the uniforms. Keep asynchronous readback in the host
 where a completion block captures its own copy for the submitted frame.
 
+[Source focus](../../src/portal/flex/focus.h.cjc) uses the same selectors
+inside ordinary Objective-C functions. Keep the weak window and observer
+blocks in the template. Pass each notification or event to CJC, where
+the state transition and SDL calls can be tested independently.
+
 ## OpenGL buffers and strings
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
