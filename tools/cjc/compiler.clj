@@ -27,7 +27,7 @@
   (and native? (simple-symbol? op)
        (not (or (builtins op)
                 (#{'ns 'include 'enum 'defstruct 'defn 'extern 'cast 'do 'let 'local 'var 'static 'loop 'recur 'return
-                   'when 'while 'dotimes 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op)))
+                   'when 'while 'dotimes 'doseq 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
 
 (defn struct-type [t]
@@ -117,7 +117,8 @@
     (check (not (:element (:type owner))) "Index the array before selecting a field" selector)
     (check field "Expected .field or ->field" selector)
     {:owner owner :access access :field (symbol field) :type :native
-     :readonly (or (:readonly owner) (and (= access "->") (:readonly (:type owner))))}))
+     :readonly (or (:readonly owner)
+                   (and (or (= access "->") (:reference (:type owner))) (:readonly (:type owner))))}))
 
 (defn check-fresh [env x]
   (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
@@ -348,6 +349,14 @@
            :body (loop-tail ctx scope name (tag f) (last form))}))
     (expression ctx env form)))
 
+(defn reference-type [t]
+  (when (and (seq? t) (= '& (first t)) (= 2 (count t)))
+    (let [item (second t)
+          readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
+          base (if readonly (second item) item)]
+      (check (host-name? base) "Expected a named reference target" t)
+      {:reference base :readonly (boolean readonly)})))
+
 (declare analyze-block)
 
 (defn statement [{:keys [mutable in-loop] :as ctx} env form]
@@ -381,6 +390,18 @@
           (check (or (= :native (:type lhs)) (compatible? (:type lhs) (:type rhs)))
                  "Assignment type mismatch" form)
           {:op :assign :lhs lhs :value rhs}))
+      doseq
+      (let [[x sep spec items & more] (when (vector? arg) arg)
+            t (or (reference-type spec) (binding-type spec))]
+        (check (and (:native? ctx) (simple-symbol? x) (not (tag x)) (= :- sep)
+                    t (not= t 'void) items (zero? (mod (count arg) 4)) (seq body))
+               "Expected [item :- type, collection] and a body" form)
+        (check-fresh env x)
+        {:op :doseq :name (vary-meta x assoc :tag t) :value (expression ctx env items)
+         :body (analyze-block (assoc ctx :in-loop true) (assoc env x t)
+                              (if (seq more)
+                                [(with-meta (list* 'doseq (vec more) body) (meta form))]
+                                body))})
       dotimes
       (let [[i & items] (when (vector? arg) arg)
             typed? (= :- (first items))
@@ -479,8 +500,7 @@
   (mapv (fn [[x sep t]]
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
           (let [type (or (binding-type t) (typedef-name t)
-                         (when (and (symbol? form) (seq? t) (= '& (first t)) (= 2 (count t)) (host-name? (second t)))
-                           {:reference (second t)})
+                         (when (symbol? form) (reference-type t))
                          (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
                            {:qualified (second t) :readonly true})
                          (when (and (seq? t) (= 'array (first t))) (array-type t static?)))]
@@ -531,7 +551,7 @@
     [:c vec2] "flex_vec2"
     [:c vec3] "flex_vec3"
     (cond
-      (:reference t) (str (identifier (:reference t)) " &")
+      (:reference t) (str (when (:readonly t) "const ") (identifier (:reference t)) " &")
       (:qualified t) (str "const " (identifier (:qualified t)))
       (:struct t) (str "struct " (identifier (:struct t)))
       (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t)) " *")
@@ -636,6 +656,8 @@
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
+               :doseq (str "for (" (declaration target name) " : " (expr value) ") {\n"
+                           (emit-block target file (str indent "    ") body) indent "}")
                :dotimes (let [i (identifier name)
                               decl (str (type-name target type) " ")
                               pad (if gnu89? (str indent "    ") indent)]

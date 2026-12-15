@@ -253,10 +253,35 @@ int main(void) {
                    (defn apply-limit [state :- (& Status), :-> void]
                      (var value :- (typedef Sample))
                      (sample-api/set-value (limit value.count))
-                     (set! state.result (sample-api/result)))")]
-      (spit client (str "#include <algorithm>\nnamespace sample_api { int v; void set_value(int i) { v=i; } int result() { return v; } }\nstruct Status { int result; }; struct Sample { int count = 65; };\n"
+                     (set! state.result (sample-api/result)))
+                   (defn add-values [rows :- (& (const Rows)), :-> int]
+                     (var sum 0)
+                     (doseq [row :- (& (const Row)), rows
+                             value :- int, (row.items)]
+                       (when (= value 0) (continue))
+                       (set! sum (+ sum value)))
+                     sum)")]
+      (spit client (str "#include <algorithm>
+#include <array>
+namespace sample_api {
+  int v;
+  void set_value(int i) { v=i; }
+  int result() { return v; }
+}
+struct Status { int result; };
+struct Sample { int count = 65; };
+static int calls;
+struct Row {
+  std::array<int,3> items() const { ++calls; return {1,0,2}; }
+};
+using Rows = std::array<Row,2>;
+"
                         (compiler/emit :c forms {})
-                        "int main() { Status state{}; apply_limit(state); return state.result != 64; }"))
+                        "int main() {
+  Status state{};
+  apply_limit(state);
+  return state.result != 64 || add_values(Rows{}) != 6 || calls != 2;
+}"))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe)
       (assert (try (compiler/emit :c forms {:shared? true}) false
@@ -492,6 +517,9 @@ int main(void) {
                "(enum [A 1] A)"
                "(enum [A])"
                "(defn f [state :- (& void), :-> int] 0)"
+               "(defn f [state :- (& (const Status)), :-> void] (set! state.value 2))"
+               "(defn f [:-> void] (doseq [x items] (visit x)))"
+               "(defn f [:-> void] (doseq [x :- int, items] (set! x 1)))"
                "(defn f [state :- (& Foo Bar), :-> int] 0)"
                "(enum [A 1 2])"
                "(defstruct (typedef int) [x :- int])"

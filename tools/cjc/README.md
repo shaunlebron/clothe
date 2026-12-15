@@ -398,6 +398,9 @@ The native compiler checks the declarations.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
   Use `(enum [Slots 32] [TagWidth 137])` for explicit values. The native
   compiler evaluates constant expressions such as `(sizeof Request)`.
+- For native C++ ranges, `(doseq [row :- (& (const Row)), rows
+  x :- int, (row.items)] (visit x))` nests two range-based loops. Each
+  item needs a type. Use `continue` or `break` for the innermost loop.
 - `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive
   literal or an immutable `int` name as the bound. For a `size_t` count,
   write `(dotimes [i :- size_t, n] ...)` to keep the full index width. To evaluate a call once,
