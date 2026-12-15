@@ -260,10 +260,16 @@ where `^:export` and directives are legal. Clang still chooses active branches.
 ## Build targets
 
 Keep output formats with the module and insertion points with the native
-host. [build.edn](build.edn) describes source roots, dependencies and
+host. [cjc.edn](../../cjc.edn) describes source roots, dependencies and
 exceptions imposed by consumers, such as GNU89, header paths and film’s
 subset of the shared projection functions. A game name should never
 change how the compiler interprets an expression.
+
+Treat the tool directory as independently installable. The calling project
+supplies the configuration path and owns the names of C vector types,
+constructors, normalization, scaling and interpolation helpers. CJC owns
+the operations and emits GLSL built-ins directly. The adoption survey and
+game comparisons belong with the [project checks](../checks/cjc/).
 
 The generator discovers modules and templates together. It checks for
 conflicting outputs before publishing and passes the same paths to the

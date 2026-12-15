@@ -38,7 +38,9 @@
                       :debug-file (when (flags "--debug") (fs/absolutize source)))
         outputs (with-module source #(compiler/compile-module % source options))
         _ (when (and guard (not= [:c-header] (mapv :kind outputs)))
-            (throw (ex-info "Expected one camera header" {:source source})))
+            (throw (ex-info "Expected one guarded header" {:source source})))
+        _ (when (and guard (not (and (string? guard) (re-matches #"[A-Za-z_]\w*" guard))))
+            (throw (ex-info "Invalid C header guard" {:source source})))
         files (for [{:keys [kind filename code]} outputs
                       :let [file (fs/file dir filename)
                             old (when (fs/exists? file) (slurp file))

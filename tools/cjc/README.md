@@ -7,12 +7,35 @@ See [Formatting](../../FORMATTING.md) for section headers, comma placement and m
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
 shared helpers and game modules, and `check.clj` for the
-comparison suite. Run these commands from the repository root.
+language suite. Run these commands from the repository root.
 
 The [reader](reader.clj) runs in Babashka. In CJC, `#(...)` marks a
 preprocessor directive. It accepts `include`, `if` and `when` and supports
 nesting. A Clojure editor may interpret the same spelling as an anonymous
 function. Use the CJC compiler to check the source.
+
+## Using CJC in another project
+
+Run `bb /path/to/cjc/generate.clj` from the directory containing
+`cjc.edn`, or pass `--config /path/to/cjc.edn` first. All paths in the
+file are relative to its directory. A minimal project can use this map.
+
+```edn
+{:app {:roots ["src"]}}
+```
+
+Add `src/count.h.cjc` with `(ns count.h {:outputs [:c-header]})` and
+`(defn count-items [:-> int] 3)` to generate `src/_cjc/count.h`.
+For a single standalone module, `compile.clj` works without configuration.
+
+Use `:modules` to override options by source path. A C host can provide
+a header guard with `:guard`, or bind vector types and functions with
+`:vector-names` in a mixed module. See [the projection targets](../../cjc.edn).
+GLSL uses its built-in vector operations.
+
+Run `bb tools/cjc/check.clj` for the tool's own tests. The
+[Flex FOV checks](../checks/cjc/check.clj) run those tests plus native,
+engine and shader comparisons against [independent references](../checks/cjc/references/).
 
 ## Building the repository
 
@@ -23,7 +46,7 @@ automatically. Pass target names to limit the build. For example,
 dependencies. `bb tools/cjc/generate.clj --check film` checks just the film
 shader without writing. Existing commands such as `--manifold` still work.
 
-Add a module anywhere under a target root in [build.edn](build.edn).
+Add a module anywhere under a target root in [cjc.edn](../../cjc.edn).
 The generator finds it recursively and reads its `:outputs`. No file list
 needs updating. A new port normally needs just one entry, such as
 `:q1 {:roots ["src/q1"] :depends [:common]}`. The engine still controls
@@ -307,14 +330,14 @@ returns and tabs. For example, guide reads
 Use `bb tools/cjc/generate.clj` to refresh the headers. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
 The original C functions in
-[reference_endpoint.h](reference_endpoint.h) and [reference_zoom.h](reference_zoom.h)
+[reference_endpoint.h](../checks/cjc/references/reference_endpoint.h) and [reference_zoom.h](../checks/cjc/references/reference_zoom.h)
 are test references.
 
 ## Native resolution module
 
 Edit [resolution.h.cjc](../../src/_common/resolution.h.cjc) and run
 `bb tools/cjc/generate.clj` from the repository root. Game builds include the
-generated `_cjc/resolution.h`. The [original functions](reference_resolution.h)
+generated `_cjc/resolution.h`. The [original functions](../checks/cjc/references/reference_resolution.h)
 are a test reference only.
 
 The same generator updates `_cjc/bake_sample.h`
@@ -526,7 +549,7 @@ and searches for the screen coordinates of a direction. The generator
 combines all three sections before writing the header. Use the generation
 command above so the existing vector types are available. The comparison
 suite checks the viewport and extended search against the
-[previous C implementation](reference_inverse.h).
+[previous C implementation](../checks/cjc/references/reference_inverse.h).
 
 ## Choosing CJC
 
@@ -539,10 +562,10 @@ whole gravity turn in CJC. Its [template](../../src/manifold/Aim.h.in) keeps
 the foreign declarations, storage and build-specific address helpers in C.
 Functions marked `^:export` have external linkage. Use the generator to assemble them with the template.
 
-`bb tools/cjc/manifold.clj` compares 19 optimized Win64 camera builds
-with the [aim](manifold/reference.h), [face](manifold/reference_face.h), [channel](manifold/reference_channel.h),
-[HUD](manifold/reference_hud.h), [camera](manifold/reference_camera.h) and
-[player](manifold/reference_player.c)
+`bb tools/checks/cjc/manifold.clj` compares 19 optimized Win64 camera builds
+with the [aim](../checks/cjc/references/manifold/reference.h), [face](../checks/cjc/references/manifold/reference_face.h), [channel](../checks/cjc/references/manifold/reference_channel.h),
+[HUD](../checks/cjc/references/manifold/reference_hud.h), [camera](../checks/cjc/references/manifold/reference_camera.h) and
+[player](../checks/cjc/references/manifold/reference_player.c)
 references using the installed Clang.
 It runs as part of the suite without launching the game. This is a strict
 migration check. If the compiler changes register allocation or you change
@@ -551,6 +574,6 @@ See the [gravity circuit](../../src/manifold/README.flexfov.md#gravity-circuit)
 for the hidden game tests.
 
 - `bb tools/cjc/generate.clj --check` checks freshness without writing.
-- `bb tools/cjc/check.clj` exercises all six outputs, checks unchanged
+- `bb tools/checks/cjc/check.clj` exercises all six outputs, checks unchanged
   rebuilds and compares projection results against the original implementations.
   See [editing projection math](../../src/_common/README.md#editing-projection-math).

@@ -598,12 +598,20 @@
                             (merge (:globals ctx) (zipmap params (map tag params)))
                             body (when-not (= 'void (tag f)) f))})))
 
+;; Shared vector operations bind to the embedding C host. GLSL has built-ins.
+(def ^:dynamic *vector-names* {})
+
+(defn vector-name [op]
+  (let [x (*vector-names* op)]
+    (check x (str "Missing C :vector-names entry " op) op)
+    (identifier x)))
+
 (defn type-name [target t]
   (case [target t]
     [:glsl double] "float"
     [:c bool] "int"
-    [:c vec2] "flex_vec2"
-    [:c vec3] "flex_vec3"
+    [:c vec2] (vector-name :vec2)
+    [:c vec3] (vector-name :vec3)
     (cond
       (:reference t) (str (when (:readonly t) "const ") (identifier (:reference t)) " &")
       (:qualified t) (str "const " (identifier (:qualified t)))
@@ -612,8 +620,13 @@
       (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
       :else (identifier t))))
 
-(def c-names
-  '{vec2 "flex_make2" vec3 "flex_make3" normalize "flex_normalize" abs "fabsf"})
+(defn c-name [op]
+  (case op
+    vec2 (vector-name :make2)
+    vec3 (vector-name :make3)
+    normalize (vector-name :normalize)
+    abs "fabsf"
+    nil))
 
 (defn emit-expr [target {:keys [name value op args type field owner access index callee labels]}]
   (cond
@@ -653,18 +666,18 @@
                     (str "(" a (if (= op 'min) " < " " > ") b " ? " a " : " b ")")
                     (call (if c? (str "f" op (when (= type 'float) "f")) (str op))))
         (+ * - / > < <= >=) (cond
-                        (and c? (= type 'vec2)) (call "flex_scale2")
+                        (and c? (= type 'vec2)) (call (vector-name :scale2))
                         (nil? b) (str "(-" a ")")
                         :else (str "(" (str/join (str " " op " ") xs) ")"))
         mix (if c?
               (case type
                 double (str "(" a " + " t " * (" b " - " a "))")
-                vec2 (call "flex_mix2")
-                vec3 (call "flex_mix3"))
+                vec2 (call (vector-name :mix2))
+                vec3 (call (vector-name :mix3)))
               (call "mix"))
         sinh (if c? (call "sinh") (str "((exp(" a ") - exp(-(" a "))) * 0.5)"))
         atan2 (call (if c? "atan2" "atan"))
-        (call (or (and c? (c-names op)) (identifier op)))))))
+        (call (or (and c? (c-name op)) (identifier op)))))))
 
 (defn emit-tail [indent {:keys [binding value body test yes no update return]}]
   (let [deeper (str indent "    ")]
@@ -902,7 +915,7 @@
            (conj lines (str "enum { " (str/join ", " (map second entries)) " };\n"))])))
     [{} []] forms))
 
-(defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
+(defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [[decls forms] (split-with #(and (seq? %) (#{'pp/include 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
@@ -936,6 +949,10 @@
                    (conj (emit-function target (when-not (and native? (:export (meta name))) linkage)
                                         (when (= target :c) debug-file) fn-node)))))
         (str/join "\n" output)))))
+
+(defn emit [target forms options]
+  (binding [*vector-names* (or (:vector-names options) {})]
+    (emit-forms target forms options)))
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."

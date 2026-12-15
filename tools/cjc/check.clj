@@ -1,14 +1,16 @@
-(require '[babashka.process :as p]
-         '[babashka.fs :as fs]
-         '[clojure.string :as str])
+(ns cjc.check
+  (:require [babashka.process :as p]
+            [babashka.fs :as fs]
+            [clojure.string :as str]))
+
 (def here (fs/parent (fs/canonicalize *file*)))
 (defn file [name] (fs/file here name))
-(load-file (str (file "../launcher/common.clj")))
 (load-file (str (file "generate.clj")))
-(require '[launcher.common :refer [path run]]
-         '[cjc.compiler :as compiler])
+(require '[cjc.compiler :as compiler])
 
-(defn common [name] (slurp (path "src/_common" name)))
+(defn run [env & args]
+  (apply p/shell {:shutdown p/destroy :extra-env env :out :string} (map str args)))
+
 (defn replace! [source before after]
   (assert (str/includes? source before) (str "Missing reference: " before))
   (str/replace source before after))
@@ -698,220 +700,47 @@ using Rows = std::array<Row,2>;
                  (catch clojure.lang.ExceptionInfo _ true))
             (str "Accepted invalid source " input))))
 
-(defn regeneration-test [dir]
-  ;; Exercise the command in a disposable tree, including paths with no final newline.
-  (let [script "tools/cjc/generate.clj"
-        invoke #(p/shell {:dir dir :continue true :shutdown p/destroy :out :string :err :string}
-                         "bb" script %)
-        targets (cjc.generate/outputs cjc.generate/all-targets)]
-    (doseq [name (concat [script "tools/cjc/reader.clj" "tools/cjc/compiler.clj"
-                          "tools/cjc/compile.clj" "tools/cjc/build.edn"]
-                         (mapcat #(:files (cjc.generate/discover %)) cjc.generate/all-targets))]
-      (fs/create-dirs (fs/parent (fs/path dir name)))
-      (fs/copy (path name) (fs/path dir name)))
-    (let [header (fs/file dir "src/_common/_cjc/resolution.h")
-          generate #(p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script)]
-      (assert (pos? (:exit (invoke "--check"))))
-      (assert (not (fs/exists? header)))
-      (generate)
-      (doseq [header (mapcat val (cjc.generate/refresh true cjc.generate/all-targets))
-              :when (str/includes? header "/_cjc/")]
-        (assert (= (slurp (path header)) (slurp (fs/file dir header)))))
-      (assert (= (common "webgl/_cjc/camera.c") (slurp (fs/file dir "src/_common/webgl/_cjc/camera.c"))))
-      (assert (= (common "_cjc/resolution.h") (slurp header)))
-      (spit header "// stale\n" :append true)
-      (assert (pos? (:exit (invoke "--check"))))
-      (generate)
-      (assert (= (common "_cjc/resolution.h") (slurp header)))
-      (assert (empty? (:out (generate)))))
-    ;; Game builds should point at the module even for template fragments.
-    (doseq [[flag input] [["--marathon" (first (:standalone (cjc.generate/discover :marathon)))]
-                          ["--manifold" "src/manifold/Aim.h.cjc"]
-                          ["--manifold" "src/manifold/Camera.h.cjc"]
-                          ["--manifold" "src/manifold/Render.h.cjc"]
-                          ["--common" "src/_common/projection_math.h.cjc"]
-                          ["--film" "src/_common/projection.cjc"]]]
-      (let [source (fs/file dir input)
-            original (slurp source)]
-        (spit source (str original "\n(defn broken [x :- double, :-> double]\n  (sin x x))\n"))
-        (let [{:keys [exit err]} (invoke flag)]
-          (assert (and (pos? exit) (str/includes? err (str input ":"))
-                       (str/includes? err ":3: ") (str/includes? err "Invalid call sin")
-                       (str/includes? err "  (sin x x))\n  ^")
-                       (not (str/includes? err "Stack trace"))) err))
-        (spit source original)))
-    (doseq [header (get-in cjc.generate/builds [:common :guarded-headers])
-            :let [output (cjc.generate/output-path header)]]
-      (assert (= (slurp (path output)) (slurp (fs/file dir output)))))
-    (let [directive "#include_cjc \"a.cjc\""]
-      (assert (= (str "#include \"a.h\"\n" cjc.generate/banner "a.cjc\nbody\n")
-                 (cjc.generate/assemble (str "#include \"a.h\"\n" directive "\n") [["a.h" "a.cjc" "body"]])))
-      (doseq [bad ["" (str directive "\n#include_cjc bad") "#include_cjc \"other.cjc\"" (str directive "\n" directive) (str directive "\n#include_cjc \"extra.clj\"")]]
-        (assert (try (cjc.generate/assemble bad [["a.h" "a.cjc" "body"]]) false
-                     (catch clojure.lang.ExceptionInfo _ true)))))
-    ;; All projection sections must be restored from source in one pass.
-    (let [f (fs/file dir "src/_common/_cjc/projection.h")
-          original (slurp f)]
-      (spit f (str cjc.generate/banner "stale\n"))
-      (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script)
-      (assert (= original (slurp f))))
-    (doseq [name (distinct (map first targets))]
-      (let [output (cjc.generate/output-path name)
-            f (fs/file dir output)
-            template (fs/file dir (str name ".in"))
-            original (slurp (path output))]
-        (assert (not (fs/exists? (fs/path dir name))))
-        (assert (= original (slurp f)))
-        (spit template "\n// keep" :append true)
-        (let [result (invoke "--check")]
-          (assert (and (pos? (:exit result)) (str/includes? (:err result) "Stale"))))
-        (assert (= original (slurp f)))
-        (assert (zero? (:exit (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script))))
-        (assert (= (str original "\n// keep") (slurp f)))))
-    (assert (zero? (:exit (invoke "--check"))))
-    (assert (str/includes? (:err (invoke "unknown")) "Unknown CJC target"))
-    (with-redefs [cjc.generate/builds {:a {:depends [:b]} :b {:depends [:a]}}]
-      (assert (try (cjc.generate/resolve-targets [:a]) false
-                   (catch clojure.lang.ExceptionInfo e (str/includes? (ex-message e) "Cyclic")))))
-    (let [folder (fs/create-dirs (fs/path dir "src/q1/new"))
-          file #(fs/file folder %)
-          header (fs/file dir "src/_common/_cjc/resolution.h")]
-      (spit (file "fresh.h.cjc") "(ns fresh.h {:outputs [:c-header]}) (defn f [:-> int] 7)")
-      (spit header "// stale\n" :append true)
-      (assert (zero? (:exit (invoke "film"))))
-      (assert (not (fs/exists? (file "_cjc/fresh.h"))))
-      (assert (str/ends-with? (slurp header) "// stale\n"))
-      (spit (file "fresh.cjc") "(ns fresh {:outputs [:c-header :cpp]}) (defn g [:-> int] 8)")
-      (assert (str/includes? (:err (invoke "q1")) "Multiple sources produce"))
-      (assert (str/ends-with? (slurp header) "// stale\n"))
-      (assert (not (fs/exists? (file "_cjc"))))
-      (fs/delete (file "fresh.cjc"))
-      (assert (zero? (:exit (invoke "q1"))))
-      (assert (= (common "_cjc/resolution.h") (slurp header)))
-      (assert (fs/regular-file? (file "_cjc/fresh.h")))
-      (spit (file "_cjc/ignored.cjc") "invalid")
-      (assert (zero? (:exit (invoke "--q1")))))))
+(defn project-tests [dir]
+  ;; The tool and the project can be installed in unrelated directories.
+  (let [root (fs/create-dirs (fs/path dir "sample project"))
+        src (fs/create-dirs (fs/path root "lib"))
+        config (fs/file root "cjc.edn")
+        script (str (file "generate.clj"))
+        invoke (fn [cwd & args]
+                 (apply p/shell {:dir cwd :shutdown p/destroy :out :string :err :string :continue true}
+                        "bb" script args))]
+    (spit config "{:demo {:roots [\"lib\"]
+                         :modules {\"lib/example.cjc\" {:vector-names {:vec2 Point :make2 point :mix2 lerp}}
+                                   \"lib/count.h.cjc\" {:guard \"DEMO_COUNT\"}}}}")
+    (spit (fs/file src "count.h.cjc") "(ns count.h {:outputs [:c-header]}) (defn count-items [:-> int] 3)")
+    (spit (fs/file src "example.cjc")
+          "(ns example {:outputs [:c-header :glsl]})
+           (defn between [x :- double, :-> vec2] (mix (vec2 x x) (vec2 x x) x))")
+    (doseq [ext ["h" "glsl"]]
+      (spit (fs/file src (str "example." ext ".in")) "#include_cjc \"lib/example.cjc\"\n"))
+    (let [result (invoke root "demo")]
+      (assert (zero? (:exit result)) (:err result)))
+    (assert (zero? (:exit (invoke dir "--config" (str config) "--check"))))
+    (let [output #(slurp (fs/file src "_cjc" %))]
+      (assert (str/includes? (output "count.h") "#ifndef DEMO_COUNT"))
+      (assert (str/includes? (output "example.h") "Point between(double x)"))
+      (assert (str/includes? (output "example.h") "lerp(point(x, x), point(x, x), x)"))
+      (assert (str/includes? (output "example.glsl") "mix(vec2(x, x), vec2(x, x), x)")))
+    (spit config "{:demo {:roots [\"../outside\"]}}")
+    (assert (str/includes? (:err (invoke root)) "project-relative"))))
 
-;; Compare the complete Win64 camera and extract the pure helper for
-;; native C, C++ and Wasm tests that cannot import the game's Win64 hooks.
-(defn aim-tests [dir]
-  (run {} "bb" (str (file "manifold.clj")))
-  (let [rotation (re-find #"(?m)^typedef struct \{[^}]+\} Rotation;"
-                          (slurp (path "src/manifold/camera.c.in")))
-        similarity #(re-find #"(?ms)^static float similarity\(.*?^\}" (slurp %))
-        original (similarity (file "manifold/reference.h"))
-        generated (similarity (path "src/manifold/_cjc/Aim.h"))]
-    (assert (and rotation original generated) "Review Manifold Garden's Rotation and similarity")
-    (spit (fs/file dir "reference_aim.h") (str rotation "\n" original "\n"))
-    (spit (fs/file dir "generated_aim.h") generated)))
+(defn check! [dir]
+  (project-tests dir)
+  (host-tests (str dir))
+  (reader-tests)
+  (float-tests)
+  (dependency-tests)
+  (literal-binding-tests)
+  (negative-tests)
+  (member-tests (str dir))
+  (native-call-tests (str dir))
+  (native-block-tests (str dir))
+  (module-tests (str dir)))
 
-(defn webgl-camera [dir]
-  ;; Exercise the same synchronous Wasm build and JS entry points as the renderer.
-  (load-file (path "src/_common/build.clj"))
-  (let [build (resolve 'flex-build/camera)
-        bundle (str (fs/path dir "build/flex-camera.js"))]
-    (build dir)
-    (let [stamp (fs/last-modified-time bundle)]
-      (build dir)
-      (assert (= stamp (fs/last-modified-time bundle))))
-    (let [result (run {} "node" "-e"
-                  "const assert = require('node:assert/strict');
-                   require(process.argv[1])().then(c => {
-                     const frame = (angle, now) => c._frame(angle, 0, 1, .5625, 1280, 720, now);
-                     assert.equal(frame(0, 0), 0);
-                     assert.equal(c._frame_visibility(0, 0), 0);
-                     assert.equal(frame(130, 100), 75);
-                     assert.equal(c._degrees(), 130);
-                     assert.equal(c._detail_weight(), 1);
-                     assert.deepEqual([0,1,2,3,4,5].map(i => c._size_for(i)), [1024,1024,64,1024,1024,1024]);
-                     assert.equal(c._project_ray(0, 0, 1, 0, 16/9, 1, .5625), 1);
-                     assert.deepEqual([c._projected_u(), c._projected_v()], [.5, .5]);
-                     assert.equal(c._frame_visibility(1, 100), 0);
-                     assert.equal(c._frame_visibility(1, 200), .5);
-                     for (const [angle, now, blend] of [[360,200,0],[360,300,.5],[360,400,1],[180,500,1],[180,600,.5]]) {
-                       assert.equal(frame(angle, now) & 63, 63);
-                       assert.equal(c._endpoint(), blend);
-                     }
-                     assert.ok(c._step_angle(100, 90, .1) > 100);
-                     assert.equal(c._fade(300), 0);
-                     console.log('Verified all 11 WebGL camera exports');
-                   });" bundle)]
-      (assert (= result "Verified all 11 WebGL camera exports") result)
-      (println result))))
-
-(defn native [dir]
-  (cjc.compile/compile! (file "coverage.h.cjc") dir #{})
-  (let [out #(str (fs/path dir %))]
-    (run {} "bb" (str (file "compile.clj")) "--debug" (path "src/_common/resolution.h.cjc") (out "debug"))
-    (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
-      (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common/_cjc") "-I" (path "src/_common")
-           (path "src/_common/tests/test_resolution.c")))
-    (aim-tests dir)
-    (doseq [header (conj (get-in cjc.generate/builds [:common :guarded-headers]) "src/_common/projection.h")
-            :let [source (str header ".cjc")
-                  code (last (cjc.generate/section header source {:debug-file source :standalone true :gnu89? true}))
-                  debug (out (str "debug/" (fs/file-name header)))]]
-      (assert (str/includes? code "#line "))
-      (assert (str/includes? code (pr-str source)))
-      (spit debug (if (= header "src/_common/projection.h")
-                    (cjc.generate/assemble (slurp (path (str header ".in")))
-                                           (for [[name input original] (cjc.generate/outputs #{:common})
-                                                 :when (= header name)]
-                                             [name input (if (= input source) code original)]))
-                    (str "#include <math.h>\n" code)))
-      (when (= header "src/_common/projection.h")
-        (run {} "clang++" "-x" "c++" "-std=c++17" "-pedantic-errors" "-fsyntax-only" debug))
-      ;; OpenCE uses GNU89 on the web and on desktop.
-      (run {} "clang" "-x" "c" "-std=gnu89" "-Werror" "-fsyntax-only" "-I" (path "src/_common/_cjc") "-I" (path "src/_common") debug)
-      (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
-        (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (path "src/_common/_cjc") "-I" (path "src/_common") debug)))
-    (let [flags ["-O2" "-I" dir "-I" (path "src/_common/_cjc") "-I" (path "src/_common") (str (file "compare.c")) "-o"]]
-      (apply run {} "cc" "-std=c99" (concat flags [(out "compare")]))
-      (println "C" (run {} (out "compare")))
-      (apply run {} "c++" "-x" "c++" "-std=c++17" (concat flags [(out "cpp")]))
-      (println "C++" (run {} (out "cpp")))
-      (apply run {} "emcc" "-sSINGLE_FILE" "-sENVIRONMENT=node" (concat flags [(out "wasm.js")]))
-      (println "Wasm" (run {} "node" (out "wasm.js"))))
-    (run {} "emcc" "-O2" "-sSINGLE_FILE" "-sENVIRONMENT=node" "-I" (path "src/_common")
-         (str (file "capture_debug.c")) "-o" (out "capture-debug.js"))
-    (run {} "node" (out "capture-debug.js"))
-    (println "Freeze generation, capture serial and skipped faces passed")
-    (run {} "clang" "-std=c99" (path "tools/checks/sm64/display_list.c") "-lm" "-o" (out "display-list"))
-    (println (run {} (out "display-list")))
-    (doseq [test ["software" "present"]]
-      (run {} "cc" "-std=c99" "-O2" "-I" (path "src/_common")
-           (path (str "tools/checks/quake/" test ".c")) "-o" (out test))
-      (run {} (out test))
-      (println "Quake renderer check passed" test))
-    (doseq [test ["lens" "arcboard"]]
-      (run {} "c++" "-std=c++17" "-O2" "-I" (path "src/_common")
-           (path (str "tools/checks/marathon/" test ".cpp")) "-o" (out test))
-      (println "Marathon" (run {} (out test))))
-    (run {} "cc" "-O2" (path "src/_common/_cjc/bake_resolution.c") "-lm" "-o" (out "bake"))
-    (p/shell {:out (fs/file dir "table.h") :shutdown p/destroy} (out "bake"))
-    (run {} "cmp" (path "src/_common/resolution_table.h") (out "table.h"))
-    (println "Resolution table identical")))
-
-(binding [*out* *err*] (cjc.generate/refresh false cjc.generate/all-targets))
-(load-file (str (file "shader.clj")))
-(case (first *command-line-args*)
-  "c" (print (common "_cjc/projection.h"))
-  "glsl" (print (common "_cjc/projection.glsl"))
-  "native" (print (common "_cjc/endpoint.h"))
-  nil (fs/with-temp-dir [dir {}]
-        (assert (= (cjc.generate/outputs cjc.generate/all-targets) (cjc.generate/outputs cjc.generate/all-targets)))
-        (host-tests (str dir))
-        (reader-tests)
-        (float-tests)
-        (dependency-tests)
-        (literal-binding-tests)
-        (negative-tests)
-        (member-tests (str dir))
-        (native-call-tests (str dir))
-        (native-block-tests (str dir))
-        (module-tests (str dir))
-        (regeneration-test (str dir))
-        (native (str dir))
-        (webgl-camera (str dir))
-        (webgl (str dir)))
-  (throw (ex-info "Usage: bb tools/cjc/check.clj [c|glsl|native]" {})))
+(when (= *file* (System/getProperty "babashka.file"))
+  (fs/with-temp-dir [dir {}] (check! dir)))
