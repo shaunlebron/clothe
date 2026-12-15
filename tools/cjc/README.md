@@ -18,16 +18,22 @@ function. Use the CJC compiler to check the source.
 
 Run `bb tools/cjc/generate.clj` before building directly in an engine tree.
 The launcher, patcher, film editor and CJC checks generate their inputs
-automatically. Use `--common` for shared files. `--doom`, `--q1`, `--q2`,
-`--halo`, `--portal`, `--sm64`, `--marathon` and `--manifold`
-include the shared files plus the selected port's headers. Use `--film`
-for the film shader alone. With `--check`, the command
-checks all outputs without writing and reports missing or stale files.
+automatically. Pass target names to limit the build. For example,
+`bb tools/cjc/generate.clj manifold` builds Manifold Garden and its shared
+dependencies. `bb tools/cjc/generate.clj --check film` checks just the film
+shader without writing. Existing commands such as `--manifold` still work.
+
+Add a module anywhere under a target root in [build.edn](build.edn).
+The generator finds it recursively and reads its `:outputs`. No file list
+needs updating. A new port normally needs just one entry, such as
+`:q1 {:roots ["src/q1"] :depends [:common]}`. The engine still controls
+which generated files it includes or compiles.
 
 Commit the CJC sources. For mixed files, commit a handwritten `.in` template
 with one `#include_cjc "src/_common/projection.cjc"` or similar line per input.
-The generator expands registered, repository-relative `.cjc` includes
-and leaves ordinary C includes alone. It writes the results into an ignored
+The generator reads those paths relative to the repository. A module
+included by a template in its target only emits code inside the template.
+Ordinary C includes stay intact. It writes the results into an ignored
 `_cjc/` directory beside each module or template. For example,
 `src/_common/zoom.h.cjc` produces `src/_common/_cjc/zoom.h`. The film shader
 goes in `film/web/_cjc/vertex.glsl`. Identical outputs keep their timestamps.

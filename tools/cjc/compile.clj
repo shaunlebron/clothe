@@ -33,13 +33,13 @@
          (catch clojure.lang.ExceptionInfo e
            (throw (ex-info (diagnostic source text e) (assoc (ex-data e) :source source) e))))))
 
-(defn compile! [source dir flags & [{:keys [guard origin] :as opts}]]
+(defn standalone [source dir flags {:keys [guard origin] :as opts}]
   (let [options (assoc opts :standalone true
                       :debug-file (when (flags "--debug") (fs/absolutize source)))
         outputs (with-module source #(compiler/compile-module % source options))
         _ (when (and guard (not= [:c-header] (mapv :kind outputs)))
             (throw (ex-info "Expected one camera header" {:source source})))
-        changes (for [{:keys [kind filename code]} outputs
+        files (for [{:keys [kind filename code]} outputs
                       :let [file (fs/file dir filename)
                             old (when (fs/exists? file) (slurp file))
                             text (str (if guard
@@ -48,20 +48,28 @@
                                       (when (not= kind :glsl)
                                         "#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__\n#include <math.h>\n#endif\n")
                                       code
-                                      (when guard "\n#endif\n"))]
-                      :when (not= text old)]
-                  [file old text])]
-    (doseq [[file old] changes]
+                                      (when guard "\n#endif\n"))]]
+                [file old text])]
+    (doseq [[file old] files]
       (when (or (fs/sym-link? file)
                 (and old (not (and guard (str/starts-with? old (str "#ifndef " guard "\n"))
                                    (str/includes? old (str "BEGIN GENERATED from " origin))))
                      (not-any? #(str/starts-with? old %) [banner legacy-banner header-banner])))
         (throw (ex-info (str "Refusing to replace " file) {}))))
-    (if (flags "--check")
+    files))
+
+(defn publish-outputs! [files check?]
+  (let [changes (filter (fn [[_ old text]] (not= old text)) files)]
+    (when-let [duplicate (some (fn [[path n]] (when (> n 1) path)) (frequencies (map first files)))]
+      (throw (ex-info (str "Multiple sources produce " duplicate) {})))
+    (if check?
       (when (seq changes)
         (throw (ex-info (str "Stale or missing output: " (str/join ", " (map first changes))) {})))
       (doseq [[file _ text] changes]
         (publish! file text)))))
+
+(defn compile! [source dir flags & [opts]]
+  (publish-outputs! (standalone source dir flags opts) (flags "--check")))
 
 (defn run-cli [f]
   (try (f)

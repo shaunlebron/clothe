@@ -683,14 +683,9 @@ using Rows = std::array<Row,2>;
         invoke #(p/shell {:dir dir :continue true :shutdown p/destroy :out :string :err :string}
                          "bb" script %)
         targets (cjc.generate/outputs cjc.generate/all-targets)]
-    (doseq [name (distinct (concat [script "tools/cjc/reader.clj" "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
-                                   "src/_common/resolution.h.cjc" "src/_common/capture_debug.h.cjc"
-                                   "src/_common/controls.h.cjc"
-                                   "src/_common/bake_sample.h.cjc" "src/_common/bake_resolution.c.cjc"
-                                   "src/_common/quake_board.h.cjc" "src/_common/webgl/camera.c.cjc"]
-                                  (mapcat val cjc.generate/port-sources)
-                                  (map #(str % ".cjc") cjc.generate/camera-headers)
-                                  (map #(str (first %) ".in") targets) (map second targets)))]
+    (doseq [name (concat [script "tools/cjc/reader.clj" "tools/cjc/compiler.clj"
+                          "tools/cjc/compile.clj" "tools/cjc/build.edn"]
+                         (mapcat #(:files (cjc.generate/discover %)) cjc.generate/all-targets))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
     (let [header (fs/file dir "src/_common/_cjc/resolution.h")
@@ -698,8 +693,8 @@ using Rows = std::array<Row,2>;
       (assert (pos? (:exit (invoke "--check"))))
       (assert (not (fs/exists? header)))
       (generate)
-      (doseq [source (mapcat val cjc.generate/port-sources)
-              :let [header (str (cjc.generate/output-path (fs/strip-ext source)))]]
+      (doseq [header (mapcat val (cjc.generate/refresh true cjc.generate/all-targets))
+              :when (str/includes? header "/_cjc/")]
         (assert (= (slurp (path header)) (slurp (fs/file dir header)))))
       (assert (= (common "webgl/_cjc/camera.c") (slurp (fs/file dir "src/_common/webgl/_cjc/camera.c"))))
       (assert (= (common "_cjc/resolution.h") (slurp header)))
@@ -709,12 +704,12 @@ using Rows = std::array<Row,2>;
       (assert (= (common "_cjc/resolution.h") (slurp header)))
       (assert (empty? (:out (generate)))))
     ;; Game builds should point at the module even for template fragments.
-    (doseq [[flag input] [["--marathon" (first (cjc.generate/port-sources :marathon))]
+    (doseq [[flag input] [["--marathon" (first (:standalone (cjc.generate/discover :marathon)))]
                           ["--manifold" "src/manifold/Aim.h.cjc"]
                           ["--manifold" "src/manifold/Camera.h.cjc"]
                           ["--manifold" "src/manifold/Render.h.cjc"]
                           ["--common" "src/_common/projection_math.h.cjc"]
-                          ["--film" cjc.generate/projection]]]
+                          ["--film" "src/_common/projection.cjc"]]]
       (let [source (fs/file dir input)
             original (slurp source)]
         (spit source (str original "\n(defn broken [x :- double, :-> double]\n  (sin x x))\n"))
@@ -724,7 +719,7 @@ using Rows = std::array<Row,2>;
                        (str/includes? err "  (sin x x))\n  ^")
                        (not (str/includes? err "Stack trace"))) err))
         (spit source original)))
-    (doseq [header cjc.generate/camera-headers
+    (doseq [header (get-in cjc.generate/builds [:common :guarded-headers])
             :let [output (cjc.generate/output-path header)]]
       (assert (= (slurp (path output)) (slurp (fs/file dir output)))))
     (let [directive "#include_cjc \"a.cjc\""]
@@ -752,7 +747,29 @@ using Rows = std::array<Row,2>;
         (assert (= original (slurp f)))
         (assert (zero? (:exit (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script))))
         (assert (= (str original "\n// keep") (slurp f)))))
-    (assert (zero? (:exit (invoke "--check"))))))
+    (assert (zero? (:exit (invoke "--check"))))
+    (assert (str/includes? (:err (invoke "unknown")) "Unknown CJC target"))
+    (with-redefs [cjc.generate/builds {:a {:depends [:b]} :b {:depends [:a]}}]
+      (assert (try (cjc.generate/resolve-targets [:a]) false
+                   (catch clojure.lang.ExceptionInfo e (str/includes? (ex-message e) "Cyclic")))))
+    (let [folder (fs/create-dirs (fs/path dir "src/q1/new"))
+          file #(fs/file folder %)
+          header (fs/file dir "src/_common/_cjc/resolution.h")]
+      (spit (file "fresh.h.cjc") "(ns fresh.h {:outputs [:c-header]}) (defn f [:-> int] 7)")
+      (spit header "// stale\n" :append true)
+      (assert (zero? (:exit (invoke "film"))))
+      (assert (not (fs/exists? (file "_cjc/fresh.h"))))
+      (assert (str/ends-with? (slurp header) "// stale\n"))
+      (spit (file "fresh.cjc") "(ns fresh {:outputs [:c-header :cpp]}) (defn g [:-> int] 8)")
+      (assert (str/includes? (:err (invoke "q1")) "Multiple sources produce"))
+      (assert (str/ends-with? (slurp header) "// stale\n"))
+      (assert (not (fs/exists? (file "_cjc"))))
+      (fs/delete (file "fresh.cjc"))
+      (assert (zero? (:exit (invoke "q1"))))
+      (assert (= (common "_cjc/resolution.h") (slurp header)))
+      (assert (fs/regular-file? (file "_cjc/fresh.h")))
+      (spit (file "_cjc/ignored.cjc") "invalid")
+      (assert (zero? (:exit (invoke "--q1")))))))
 
 ;; Compare the complete Win64 camera and extract the pure helper for
 ;; native C, C++ and Wasm tests that cannot import the game's Win64 hooks.
@@ -809,9 +826,9 @@ using Rows = std::array<Row,2>;
       (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common/_cjc") "-I" (path "src/_common")
            (path "src/_common/tests/test_resolution.c")))
     (aim-tests dir)
-    (doseq [header (conj cjc.generate/camera-headers "src/_common/projection.h")
+    (doseq [header (conj (get-in cjc.generate/builds [:common :guarded-headers]) "src/_common/projection.h")
             :let [source (str header ".cjc")
-                  code (cjc.generate/camera-code header {:debug-file source})
+                  code (last (cjc.generate/section header source {:debug-file source :standalone true :gnu89? true}))
                   debug (out (str "debug/" (fs/file-name header)))]]
       (assert (str/includes? code "#line "))
       (assert (str/includes? code (pr-str source)))

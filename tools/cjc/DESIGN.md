@@ -256,6 +256,19 @@ Read only the grammar the compiler needs. Keep evaluation, user-defined
 reader macros and target selection out of the reader. The compiler checks
 where `^:export` and directives are legal. Clang still chooses active branches.
 
+## Build targets
+
+Keep output formats with the module and insertion points with the native
+host. [build.edn](build.edn) describes source roots, dependencies and
+exceptions imposed by consumers, such as GNU89, header paths and film’s
+subset of the shared projection functions. A game name should never
+change how the compiler interprets an expression.
+
+The generator discovers modules and templates together. It checks for
+conflicting outputs before publishing and passes the same paths to the
+patcher so existing checkouts can pick up new modules. The port still
+owns native compilation, linking and launch. Keep those steps out of CJC.
+
 ## Native build conditions
 
 Use `#(when ...)` or `#(if ...)` when a statement depends on symbols that only exist
