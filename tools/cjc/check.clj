@@ -457,6 +457,9 @@ int main(void) {
                "(defstruct point [a-b :- float, a_b :- int]) (defn f [:-> int] 0)"
                "(defstruct point [x :-]) (defn f [:-> int] 0)"
                "(defn f [:-> int] (static x :- int) 0)"
+               "(defn f [n :- int, :-> int] (static x :- int n) x)"
+               "(defn f [:-> int] (static x :- int (next-value)) x)"
+               "(defn f [:-> int] (static x 1) (set! x 1.5) x)"
                "(enum A A) (defn f [:-> int] A)"
                "(include \"../other.h\") (defn f [:-> int] 1)"]]
     (let [input (str "(ns test.h {:outputs [:c-header]}) (include \"table.h\") " bad)]

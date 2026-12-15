@@ -669,6 +669,7 @@ static int check_portal_matrix(void) {
 #endif
 
 static int coverage(void) {
+    if (static_test() != -998.5 || static_test() != -997.0) return 1;
     if (spring_steps() || check_mario_fog()) return 1;
 #ifdef __clang__
     if (check_portal_matrix()) return 1;

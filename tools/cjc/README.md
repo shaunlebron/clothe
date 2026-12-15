@@ -241,6 +241,9 @@ Declare native structs before functions, for example
 `(var r :- (struct flex-range))` needs its fields written before use.
 `(static last :- (struct flex-stock-cache))` starts zeroed and persists
 across calls within the translation unit. Both forms also accept arrays.
+For a function-local scalar that persists, give `static` a literal value,
+as in `(static progress 0f)` or `(static released :- double -1000.0)`.
+Its value is mutable. Calls and other expressions cannot initialize it.
 Native calls accept printable ASCII strings. For example, guide reads
 `(local setting :- (* (const char)) (getenv "FLEX_STOCK_FRAME"))`.
 

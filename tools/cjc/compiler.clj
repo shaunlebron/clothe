@@ -435,12 +435,17 @@
           (check-fresh env x)
           (recur ctx (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
                                                       :static? (= op 'static) :source form})))
-        (#{'var 'local} op)
+        (#{'var 'local 'static} op)
         (let [[x init] (single-binding (rest form) form)
               _ (check (= :c (:target ctx)) "Expected native local declaration" form)
+              static? (= 'static op)
+              _ (when static?
+                  (check (and (:native? ctx) (literal-type init)
+                              (#{'bool 'int 'unsigned 'float 'double} (tag x)))
+                         "Expected a native static scalar with a literal initializer" form))
               [scope decl] (bind-local ctx env x init)]
-          (recur (cond-> ctx (= 'var op) (update :mutable (fnil conj #{}) x))
-                 scope more (conj nodes decl)))
+          (recur (cond-> ctx (not= 'local op) (update :mutable (fnil conj #{}) x))
+                 scope more (conj nodes (assoc decl :static? static?))))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
 (defn typed-names [form args]

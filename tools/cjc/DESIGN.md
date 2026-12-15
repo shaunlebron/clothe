@@ -137,6 +137,11 @@ type in CJC let the two declarations drift. For example, the resolution
 table stores `unsigned short` values and CJC used to describe them as `int`.
 See the [selector examples](README.md#native-selectors).
 
+A function-local `static` scalar has the same literal type rule as `var`
+and keeps its value across calls. Require a literal initializer so the same
+source has constant initialization in C and C++. This keeps timers such as
+`(static released -1000.0)` beside the transition they track.
+
 ## Documenting native dependencies
 
 Use [`:refer` on an include](README.md#native-includes) when it helps a reader

@@ -2,6 +2,14 @@
 
 (include "stock_fit.h")
 
+(defn static-test [:-> double]
+  (static count 0)
+  (static start :- double -1000.0)
+  (static offset 0f)
+  (set! count (+ count 1))
+  (set! offset (+ offset 0.5f))
+  (+ start (double count) (double offset)))
+
 (defn remainder-test [x :- int, :-> int] (rem x 3))
 (defn toggle [mask :- unsigned, i :- int, :-> unsigned]
   (bit-xor mask (bit-shift-left (unsigned 1) i)))
