@@ -308,6 +308,10 @@ compares the entire baker output with the checked-in table.
   local with `(var size 64)` and assign with `(set! size (* size 2))`.
   The last form returns the result.
 - Native statements include `while` and `when` with boolean conditions.
+  Native `(case side LEFT (turn-left) RIGHT (turn-right) (straight))` evaluates
+  the selector once. Each integer or enum label takes one statement and
+  ends the branch automatically. The final default statement is optional.
+  An unmatched selector with no default does nothing.
   A statement `if` takes one statement per branch.
   Use `(do ...)` to group several statements in a branch. In value position
   `if` still emits a conditional expression. Use `(return value)` in a

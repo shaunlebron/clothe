@@ -72,6 +72,7 @@ what the pointer can access.
 | `(* T)`, `(const T)`, `(array int 4)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
+| `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
 | `(doseq [wall :- (* (typedef HWWall)), walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |

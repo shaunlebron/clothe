@@ -101,6 +101,13 @@
                         (let [step :- int, 1] (set! seen (+ seen step)))
                         (when (< 4 seen) (break)))
                       (min seen limit))
+                    (defn choose [n :- int, :-> int]
+                      (var value 0)
+                      (case n
+                        0 (set! value 1)
+                        1 (do (local x 2) (set! value x))
+                        (set! value 3))
+                      value)
                     (defn grid [:-> int]
                       (var total :- int 0)
                       (dotimes [i 2 j 3 k 4]
@@ -131,7 +138,7 @@
       (spit src original))
     (let [client (fs/file dir "blocks.c")]
       (spit client "#include \"blocks/blocks.h\"\nint main(void) {
-          return grid() != 30 || count_up(0) != 0 || count_up(3) != 2 || count_up(8) != 5 || twice(5) != 8;
+          return choose(0) != 1 || choose(1) != 2 || choose(2) != 3 || grid() != 30 || count_up(0) != 0 || count_up(3) != 2 || count_up(8) != 5 || twice(5) != 8;
         }")
       (doseq [lang ["c" "c++"]]
         (let [exe (str (fs/path dir (str "check-" lang)))]
@@ -493,6 +500,9 @@ using Rows = std::array<Row,2>;
                "(defn f [my-table :- (array (const int) 2), :-> void] (set! my_table 0 1))"
                "(defn f [out :- (array int), :-> void] (set! out 0 1))"
                "(defn f [out :- (array int 4), :-> void] (set! out 0 1.0))"
+               "(defn f [:-> void] (case 1))"
+               "(defn f [:-> void] (case 1 2 (return) 2 (return)))"
+               "(defn f [:-> void] (case 1 (+ 1 2) (return)))"
                "(defn f [:-> void] (dotimes [i -1] (break)))"
                "(defn f [:-> void] (dotimes [i 1 j] (break)))"
                "(defn f [:-> void] (dotimes [i 1 j 0] (break)))"

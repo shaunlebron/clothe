@@ -242,6 +242,7 @@
 
 (defn analyze-call [ctx locals [op & args :as form] statement?]
   (check (symbol? op) "Expected a function name, member, call or call-in" form)
+  (check (not= op 'case) "case is a statement" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
       (namespace op)
@@ -383,6 +384,17 @@
         {:op :when :test test
          :body (analyze-block ctx env [(first body)])
          :otherwise (analyze-block ctx env [(second body)])})
+      case
+      (let [pairs (partition 2 body)
+            labels (map first pairs)]
+        (check (and (:native? ctx) (seq pairs) (apply distinct? labels)
+                    (every? #(or (simple-symbol? %) (integer? %)) labels))
+               "Expected distinct integer or enum labels and statements" form)
+        {:op :case :test (expression ctx env arg)
+         :branches (mapv (fn [[label branch]]
+                           [(expression ctx env label) (analyze-block ctx env [branch])])
+                         pairs)
+         :otherwise (when (odd? (count body)) (analyze-block ctx env [(last body)]))})
       (set! set-in!)
       (let [direct? (and (= op 'set!) (= 1 (count body)))]
         (check (or direct? (= 2 (count body))) "Expected assignment target and value" form)
@@ -655,7 +667,7 @@
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]
     (apply str
-      (for [{:keys [op name type lhs value test body otherwise source bound gnu89? static?]} nodes]
+      (for [{:keys [op name type lhs value test body branches otherwise source bound gnu89? static?]} nodes]
         (str (line-directive file source) indent
              (case op
                :storage (str (when static? "static ") (declaration target name) ";")
@@ -674,6 +686,16 @@
                                "for (" (when-not gnu89? decl) i " = 0; " i " < " bound "; ++" i ") {\n"
                                (emit-block target file (str pad "    ") body) pad "}"
                                (when gnu89? (str "\n" indent "}"))))
+               :case
+               (let [pad (str indent "    ")
+                     branch (fn [label statements]
+                              (str pad label ": {\n"
+                                   (emit-block target file (str pad "    ") statements)
+                                   pad "    break;\n" pad "}\n"))]
+                 (str "switch (" (expr test) ") {\n"
+                      (apply str (for [[label statements] branches]
+                                   (branch (str "case " (expr label)) statements)))
+                      (when otherwise (branch "default" otherwise)) indent "}"))
                (:while :when :scope)
                (str (when test
                       (let [condition (expr test)]
