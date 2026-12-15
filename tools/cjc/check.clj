@@ -530,6 +530,19 @@ int main(void) {
       (generate)
       (assert (= (common "_cjc/resolution.h") (slurp header)))
       (assert (empty? (:out (generate)))))
+    ;; Game builds should point at the module even for template fragments.
+    (doseq [[flag input] [["--marathon" (cjc.generate/port-sources :marathon)]
+                          ["--manifold" "src/manifold/Aim.h.cjc"]
+                          ["--film" cjc.generate/projection]]]
+      (let [source (fs/file dir input)
+            original (slurp source)]
+        (spit source (str original "\n(defn broken [x :- double, :-> double]\n  (sin x x))\n"))
+        (let [{:keys [exit err]} (invoke flag)]
+          (assert (and (pos? exit) (str/includes? err (str input ":"))
+                       (str/includes? err ":3: ") (str/includes? err "Invalid call sin")
+                       (str/includes? err "  (sin x x))\n  ^")
+                       (not (str/includes? err "Stack trace"))) err))
+        (spit source original)))
     (doseq [header cjc.generate/camera-headers
             :let [output (cjc.generate/output-path header)]]
       (assert (= (slurp (path output)) (slurp (fs/file dir output)))))

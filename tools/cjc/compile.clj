@@ -18,10 +18,25 @@
       (fs/move out file {:replace-existing true :atomic-move true})))
   (println "Updated" (str file)))
 
+(defn diagnostic [source text error]
+  (let [{:keys [form] :as data} (ex-data error)
+        {:keys [row col]} (merge (meta form) data)
+        line (when (and row col) (get (str/split-lines text) (dec row)))]
+    (if line
+      (str source ":" row ":" col ": " (ex-message error) "\n" line "\n"
+           (str/replace (subs line 0 (min (count line) (dec col))) #"[^\t]" " ") "^")
+      (str source ": " (ex-message error)))))
+
+(defn with-module [source f]
+  (let [text (slurp source)]
+    (try (f (compiler/read-module text))
+         (catch clojure.lang.ExceptionInfo e
+           (throw (ex-info (diagnostic source text e) (assoc (ex-data e) :source source) e))))))
+
 (defn compile! [source dir flags & [{:keys [guard origin] :as opts}]]
   (let [options (assoc opts :standalone true
                       :debug-file (when (flags "--debug") (fs/absolutize source)))
-        outputs (compiler/compile-module (compiler/read-module (slurp source)) source options)
+        outputs (with-module source #(compiler/compile-module % source options))
         _ (when (and guard (not= [:c-header] (mapv :kind outputs)))
             (throw (ex-info "Expected one camera header" {:source source})))
         changes (for [{:keys [kind filename code]} outputs
@@ -47,20 +62,14 @@
       (doseq [[file _ text] changes]
         (publish! file text)))))
 
-(defn diagnostic [source error]
-  (let [{:keys [form] :as data} (ex-data error)
-        {:keys [row col]} (merge (meta form) data)
-        line (when (and row col) (get (str/split-lines (slurp source)) (dec row)))]
-    (if line
-      (str source ":" row ":" col ": " (ex-message error) "\n" line "\n"
-           (str/replace (subs line 0 (min (count line) (dec col))) #"[^\t]" " ") "^")
-      (str source ": " (ex-message error)))))
+(defn run-cli [f]
+  (try (f)
+       (catch clojure.lang.ExceptionInfo e
+         (binding [*out* *err*] (println (ex-message e)))
+         (System/exit 1))))
 
 (when (= *file* (System/getProperty "babashka.file"))
   (let [[flags [source dir & extra]] (split-with #{"--debug" "--check"} *command-line-args*)]
     (when-not (and dir (not extra) (= "cjc" (fs/extension source)))
       (throw (ex-info "Usage: bb tools/cjc/compile.clj [--debug] [--check] FILE.cjc BUILD_DIR" {})))
-    (try (compile! source dir (set flags))
-         (catch clojure.lang.ExceptionInfo e
-           (binding [*out* *err*] (println (diagnostic source e)))
-           (System/exit 1)))))
+    (run-cli #(compile! source dir (set flags)))))

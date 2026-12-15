@@ -374,7 +374,9 @@ The native compiler checks the declarations.
 
 ## Diagnostics and freshness
 
-The compiler reports located errors with the source line and a caret.
+Both `compile.clj` and `generate.clj` report located errors with the CJC
+filename, line, column and a caret. This includes embedded modules and
+the film shader. A missing or stale output still names the generated file.
 For native debugging, pass `--debug` and compile the result with `-g`.
 This adds `#line` directives for functions, declarations and statements.
 Keep these builds local because they contain absolute paths. The debugger

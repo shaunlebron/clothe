@@ -767,7 +767,6 @@
                                        :shared? (boolean (some #{:glsl} outputs))
                                        :source-output? (and (= target :c) (not= kind :c-header))))
                           (catch clojure.lang.ExceptionInfo e
-                            (throw (ex-info (str (when-not (:standalone options) (str filename " "))
-                                                 kind " " (ex-message e))
+                            (throw (ex-info (str kind " " (ex-message e))
                                             (assoc (ex-data e) :output kind) e))))}))
           outputs)))

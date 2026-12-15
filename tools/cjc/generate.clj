@@ -33,11 +33,12 @@
     (str/replace template directive (comp inputs source-of))))
 
 (defn header-code [header options]
-  (let [source (str header ".cjc")
-        module (compiler/read-module (slurp (fs/file root source)))]
-    (when-not (= [:c-header] (:outputs module))
-      (throw (ex-info "Expected one camera header" {:source source})))
-    (:code (first (compiler/compile-module module source options)))))
+  (let [source (fs/file root (str header ".cjc"))]
+    (compile/with-module source
+      (fn [module]
+        (when-not (= [:c-header] (:outputs module))
+          (throw (ex-info "Expected one camera header" {})))
+        (:code (first (compiler/compile-module module source options)))))))
 
 (defn camera-code [header options]
   (header-code header (assoc options :standalone true :gnu89? true)))
@@ -50,26 +51,31 @@
 
 (def all-targets (into #{:common :film :aim} (keys port-sources)))
 
-(defn outputs [targets]
-  (let [source (fs/file root projection)
-        module (when (or (targets :common) (targets :film))
-                 (compiler/read-module (slurp source)))]
-    (when module
-      (assert (= #{:c-header :glsl} (set (:outputs module))) "Projection requires both :c-header and :glsl"))
-    (vec
-      (concat
-        (when (targets :common)
-          (concat
+(defn projection-outputs [targets]
+  (let [source (fs/file root projection)]
+    (compile/with-module source
+      (fn [module]
+        (when-not (= #{:c-header :glsl} (set (:outputs module)))
+          (throw (ex-info "Projection requires both :c-header and :glsl" {})))
+        (concat
+          (when (targets :common)
             (for [{:keys [filename code]} (compiler/compile-module module source options)]
-              [(str "src/_common/" filename) projection code])
-            [["src/_common/projection.h" "src/_common/projection.h.cjc"
-              (camera-code "src/_common/projection.h" {})]]))
-        (when (targets :film)
-          [["film/web/vertex.glsl" projection
-            (compiler/emit :glsl (:forms module) (assoc options :only '#{flex-sphere}))]])
-        (when (targets :aim)
-          [["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
-            (header-code "src/manifold/Aim.h" {})]])))))
+              [(str "src/_common/" filename) projection code]))
+          (when (targets :film)
+            [["film/web/vertex.glsl" projection
+              (compiler/emit :glsl (:forms module) (assoc options :only '#{flex-sphere}))]]))))))
+
+(defn outputs [targets]
+  (vec
+    (concat
+      (when (or (targets :common) (targets :film))
+        (projection-outputs targets))
+      (when (targets :common)
+        [["src/_common/projection.h" "src/_common/projection.h.cjc"
+          (camera-code "src/_common/projection.h" {})]])
+      (when (targets :aim)
+        [["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
+          (header-code "src/manifold/Aim.h" {})]]))))
 
 (defn output-path [name]
   (fs/path (fs/parent name) "_cjc" (fs/file-name name)))
@@ -100,7 +106,7 @@
       (throw (ex-info (str "Refusing to replace " file) {})))
     (compile/publish! file updated)))
 
-(when (= *file* (System/getProperty "babashka.file"))
+(defn main []
   (case (vec *command-line-args*)
     [] (refresh false all-targets)
     ["--check"] (refresh true all-targets)
@@ -110,3 +116,6 @@
     ["--film"] (refresh false #{:film})
     ["--manifold"] (refresh false #{:common :aim})
     (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check|--common|--film|--manifold|--marathon|--q1]" {}))))
+
+(when (= *file* (System/getProperty "babashka.file"))
+  (compile/run-cli main))
