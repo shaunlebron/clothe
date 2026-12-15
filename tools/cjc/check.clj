@@ -325,9 +325,11 @@ struct Row {
     (let [forms (compiler/read-forms
                   "(defn ^:export render [encoder :- id, :-> int]
                      #[encoder :bind #[encoder source] :atIndex 2]
+                     #[encoder :bind @\"name; #[]\" :atIndex 3]
                      #[encoder count])")
           code (compiler/emit :c forms {})]
       (assert (str/includes? code "[encoder bind:[encoder source] atIndex:2]"))
+      (assert (str/includes? code "[encoder bind:@\"name; #[]\" atIndex:3]"))
       (spit client (str "@interface Encoder
 - (id)source;
 - (void)bind:(id)source atIndex:(int)index;
@@ -335,6 +337,10 @@ struct Row {
 @end\n" code))
       (doseq [lang ["objective-c" "objective-c++"]]
         (run {} "clang" "-x" lang "-fsyntax-only" "-Wall" "-Werror" (str client)))
+      (assert (try (compiler/emit :c forms {:shared? true}) false
+                   (catch clojure.lang.ExceptionInfo _ true))))
+    (let [forms (compiler/read-forms "(defn f [:-> int] (compare \"plain\" @\"object\"))")]
+      (assert (str/includes? (compiler/emit :c forms {}) "compare(\"plain\", @\"object\")"))
       (assert (try (compiler/emit :c forms {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
     ;; math.h owns the signatures of direct native calls.
@@ -483,6 +489,9 @@ struct Row {
     (assert (= '(pp/when A (pp/if B (draw) (hide))) form))
     (assert (= {:row 2 :col 3 :end-row 3 :end-col 27} (meta form)) (meta form))
     (assert (= 5 (:col (meta (last form))))))
+  (let [literal (first (compiler/read-forms "  @\"a\\\"b\""))]
+    (assert (= "a\"b" (:text literal)))
+    (assert (= 3 (:col (meta literal)))))
   (let [[message] (compiler/read-forms "; #[ignored label]\n  #[#[a device] :bind (get xs 0)]")]
     (assert (= '(objc/send (objc/send a device) :bind (get xs 0)) message))
     (assert (= {:row 2 :col 3} (select-keys (meta message) [:row :col])))
@@ -495,7 +504,7 @@ struct Row {
              (compiler/read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
   (assert (= ["-0.0f" "1.234567890123456789f" "1e-05f"]
              (mapv :text (compiler/read-forms "-0f,1.234567890123456789F 1e-05f"))))
-  (doseq [[source col] [["*1" 1] ["&nil" 1] ["**p" 1]
+  (doseq [[source col] [["@foo" 1] ["@\"open" 1] ["*1" 1] ["&nil" 1] ["**p" 1]
                         ["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
                         ["\"open" 1] ["\"\\z\"" 1] ["#()" 1] ["#(foo 2)" 1]
                         ["#pp (when A (draw))" 1] ["#=(eval 1)" 1] ["^:export" 1]

@@ -210,6 +210,9 @@
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
+    (reader/objc-string? form)
+    (do (check (:native? ctx) "Objective-C strings require a native module" form)
+        (update (expression ctx locals (:text form)) :value #(str "@" %)))
     (and (:native? ctx) (string? form))
     (do (check (re-matches #"[ -~\n\t\r]*" form) "Expected printable ASCII or a line break or tab" form)
         {:type :native :value (str/replace (pr-str form) "?" "\\?")})

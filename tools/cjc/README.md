@@ -144,7 +144,11 @@ header included by one translation unit.
 ```
 
 - `extern` emits a function prototype or a variable declaration such as
-  `(extern flex-face :- int)`. A header may contain just declarations. Use it when the caller supplies the
+  `(extern flex-face :- int)`. CJC writes the C keyword in both cases.
+  At file scope, `int foo(int *a);` and `extern int foo(int *a);` have the same
+  linkage rules. Both use `(extern foo [a :- (* int), :-> int])` in CJC.
+  For a variable, omitting `extern` can turn a declaration into a definition.
+  A header may contain just declarations. Use it when the caller supplies the
   declaration. The native compiler checks calls against that prototype.
 - File-level `var` defines externally visible storage. File-level `static`
   keeps a private copy per translation unit. Use file-level `var` only in a
@@ -332,6 +336,7 @@ part for the value that follows it.
 #[queue commandBuffer]
 #[enc :setFragmentTexture detail :atIndex 6]
 #[#[queue commandBuffer] commit]
+#[lib :newFunctionWithName @"project"]
 ```
 
 The second form emits `[enc setFragmentTexture:detail atIndex:6]`.
@@ -341,7 +346,9 @@ A header takes its language from the file that includes it. For example,
 [hdr-walk.m](../../src/witness/hdr-walk.m) includes `cubemap.inc`, which
 includes the generated `capture.h`. Clang therefore reads the Metal messages
 in [capture.h.cjc](../../src/witness/capture.h.cjc) as Objective-C.
-Keep messages out of headers shared with plain C or C++ callers.
+Use `@"project"` for an NSString literal and `"project"` for a C string.
+Neither spelling depends on the receiving method. Keep Objective-C messages
+and literals out of headers shared with plain C or C++ callers.
 
 For C++ reference parameters and initialized `local` bindings, `state :- (& FRenderState)` emits
 `FRenderState &state`. Use a dot to call methods on the reference.

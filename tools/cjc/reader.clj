@@ -2,6 +2,9 @@
   "Read CJC source as data. No evaluation or user-defined reader macros."
   (:require [clojure.string :as str]))
 
+(defrecord ObjCString [text])
+(defn objc-string? [x] (instance? ObjCString x))
+
 (defrecord FloatLiteral [text])
 (defn float-literal? [x] (instance? FloatLiteral x))
 
@@ -11,7 +14,7 @@
 ;; Consume every character, including invalid input. The last alternative
 ;; catches an unterminated quote or a stray dispatch character at its origin.
 (def token-pattern
-  #"[\s,]+|;[^\r\n]*|\"(?:[^\"\\]++|\\.)*+\"|#\(|#\[|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
+  #"[\s,]+|;[^\r\n]*|@?\"(?:[^\"\\]++|\\.)*+\"|#\(|#\[|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
 
 (defn scanner [source]
   (let [tokens (re-matcher token-pattern source)
@@ -66,6 +69,7 @@
     "false" false
     "nil" nil
     (cond
+      (str/starts-with? text "@\"") (with-meta (->ObjCString (string-value (subs text 1) loc)) loc)
       (str/starts-with? text "\"") (string-value text loc)
       (re-find #"^[+-]?\d" text) (number-value text loc)
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))

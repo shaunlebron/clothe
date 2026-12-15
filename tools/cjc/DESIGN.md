@@ -79,6 +79,7 @@ what the pointer can access.
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(& (const Polygon))` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
 | `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
+| `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with CJC reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. The explicit type forms stay separate. |
@@ -478,7 +479,13 @@ the state transition and SDL calls can be tested independently.
 The [Portal still renderer](../../src/portal/flex/still.h.cjc) calls
 `fscanf`, allocates NSMutableData with a class message and passes its
 bytes to OpenGL. Keep the owning object in scope through the upload.
-The template handles Objective-C literals and the Core Foundation bridge.
+The template still handles the suffix array and the Core Foundation bridge.
+
+[Unreal shader setup](../../src/_common/unreal/Shader.h.cjc) uses NSString
+literals directly for function names and log formats. In Objective-C++ the
+same angle brackets used for C++ template types express protocol qualification.
+`(id MTLLibrary)` emits `id<MTLLibrary>`. Clang interprets the type.
+The host still supplies selector hooks and completion blocks.
 
 In [Source](../../src/portal/flex/targets.h.cjc), keep `GLint` for queried
 bindings and `GLuint` for allocated object names. Cast the saved binding
