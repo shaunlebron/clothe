@@ -61,7 +61,7 @@
                       (= (second a) (dec (count types))) (every? #{'int} (rest types)))
              (cons 'int types))
       (min max) (when (or scalar? integer?) [a a a])
-      float (when (and (= target :c) (#{'double 'int} a)) ['float a])
+      float (when (and (= target :c) (#{'double 'int 'bool} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
       if (when (and (#{'int 'bool} a) b (= b c)) [b a b b])
       (or (functions op) (when (external-call? ctx op) (cons :native types))))))
@@ -222,7 +222,7 @@
                        [(with-meta (list* 'dotimes (vec pairs) body) (meta form))]
                        body)]
             (check-fresh env i)
-            {:op :dotimes :name i :bound bound
+            {:op :dotimes :name i :bound bound :gnu89? (:gnu89? ctx)
              :body (analyze-block (assoc ctx :in-loop true) (assoc env i 'int) body)}))
       (when while)
       (let [test (expression ctx env arg)]
@@ -405,16 +405,21 @@
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]
     (apply str
-      (for [{:keys [op name lhs value test body otherwise source bound]} nodes]
+      (for [{:keys [op name lhs value test body otherwise source bound gnu89?]} nodes]
         (str (line-directive file source) indent
              (case op
                :declare (str (type-name target (:type value)) " " (identifier name) " = " (expr value) ";")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
-               :dotimes (let [i (identifier name)]
-                          (str "for (int " i " = 0; " i " < " bound "; ++" i ") {\n"
-                               (emit-block target file (str indent "    ") body) indent "}"))
+               :dotimes (let [i (identifier name)
+                              pad (if gnu89? (str indent "    ") indent)]
+                          ;; GNU89 requires the index outside the initializer.
+                          ;; A surrounding block preserves the loop's scope.
+                          (str (when gnu89? (str "{\n" pad "int " i ";\n" pad))
+                               "for (" (when-not gnu89? "int ") i " = 0; " i " < " bound "; ++" i ") {\n"
+                               (emit-block target file (str pad "    ") body) pad "}"
+                               (when gnu89? (str "\n" indent "}"))))
                (:while :when :scope)
                (str (when test
                       (let [condition (expr test)]
@@ -519,14 +524,14 @@
            (conj lines (str "enum { " (str/join ", " (map identifier names)) " };\n"))])))
     [{} []] forms))
 
-(defn emit [target forms {:keys [externs only linkage standalone debug-file shared?]}]
+(defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?]}]
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum} (first %))) forms)
         [globals lines] (preamble target decls)]
     (check (seq forms) "Expected a function" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals globals
-                  :scalar-only? scalar-only?
+                  :scalar-only? scalar-only? :gnu89? gnu89?
                   :native? (and (= target :c) (not shared?))
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)

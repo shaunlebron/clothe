@@ -11,7 +11,7 @@
 
 (def options {:externs '{flex-stereo-forward [vec2 vec3] flex-stereo-inverse [vec3 vec2]}})
 (def projection "src/_common/projection.clj")
-(def camera-headers ["src/_common/endpoint.h"])
+(def camera-headers ["src/_common/endpoint.h" "src/_common/zoom.h"])
 
 (defn replace-block [source text code]
   (let [begin (str "// BEGIN GENERATED from " source)
@@ -27,7 +27,7 @@
         module (compiler/read-module (slurp (fs/file root source)))]
     (when-not (= [:c-header] (:outputs module))
       (throw (ex-info "Expected one camera header" {:source source})))
-    (:code (first (compiler/compile-module module source (assoc options :standalone true))))))
+    (:code (first (compiler/compile-module module source (assoc options :standalone true :gnu89? true))))))
 
 (defn outputs []
   (let [source (fs/file root projection)

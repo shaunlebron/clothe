@@ -327,12 +327,13 @@ static int current(void) { return count; }")
             :let [source (str header ".cjc")
                   code (cjc.generate/camera-code header {:debug-file source})
                   debug (out (str "debug/" (fs/file-name header)))]]
-      (assert (str/includes? code (str "#line ")))
+      (assert (str/includes? code "#line "))
       (assert (str/includes? code (pr-str source)))
       (spit debug (cjc.generate/replace-block source (slurp (path header)) code))
+      ;; OpenCE uses GNU89 on the web and on desktop.
+      (run {} "clang" "-x" "c" "-std=gnu89" "-Werror" "-fsyntax-only" debug)
       (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
         (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" debug)))
-    (run {} "bb" (str (file "compile.clj")) (str (file "zoom.h.cjc")) (out "trial"))
     (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]
       (apply run {} "cc" "-std=c99" (concat flags [(out "compare")]))
       (println "C" (run {} (out "compare")))

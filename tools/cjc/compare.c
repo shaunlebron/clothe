@@ -113,12 +113,12 @@ static int aim_trials(void) {
 }
 
 #include "zoom.h"
-#define flex_center_slope trial_center
-#define flex_front_zoom_weight trial_weight
-#define flex_zoom_slope trial_slope
-#define flex_quintic_ease trial_ease
-#define flex_zoom_update trial_update
-#include "trial/zoom.h"
+#define flex_center_slope reference_center
+#define flex_front_zoom_weight reference_weight
+#define flex_zoom_slope reference_slope
+#define flex_quintic_ease reference_ease
+#define flex_zoom_update reference_update
+#include "reference_zoom.h"
 #undef flex_zoom_update
 #undef flex_quintic_ease
 #undef flex_zoom_slope
@@ -128,7 +128,8 @@ static int aim_trials(void) {
 static int zoom_trials(void) {
     const float fovs[] = {19, 20, 75, 179, 180, 181, 270, 359, 360, 361};
     const float settings[] = {-2, -1, -0.25f, 0, 0.5f, 1};
-    const double times[] = {0, 5, 10, 11, 60, 109.999, 110, 120, 130, 140, 139};
+    /* Release, finish, release again, re-enter mid-return, then rewind time. */
+    const double times[] = {0, 5, 10, 11, 60, 109.999, 110, 120, 130, 140, 160, 170, 180, 179};
     int count = 0;
     for (size_t i = 0; i < sizeof fovs / sizeof *fovs; ++i)
     for (size_t j = 0; j < sizeof settings / sizeof *settings; ++j)
@@ -136,18 +137,19 @@ static int zoom_trials(void) {
     for (int ease = 0; ease <= 1; ++ease) {
         float target = fovs[i], z = settings[j], pitch = k * 0.4f;
         float center = flex_center_slope(target, pitch, z, k * 0.25f, 0.65f);
-        if (center != trial_center(target, pitch, z, k * 0.25f, 0.65f) ||
-            flex_zoom_slope(target, pitch, z) != trial_slope(target, pitch, z) ||
-            flex_front_zoom_weight(0.65f, center) != trial_weight(0.65f, center)) {
+        if (center != reference_center(target, pitch, z, k * 0.25f, 0.65f) ||
+            flex_zoom_slope(target, pitch, z) != reference_slope(target, pitch, z) ||
+            flex_front_zoom_weight(0.65f, center) != reference_weight(0.65f, center)) {
             fprintf(stderr, "zoom math target=%g pitch=%g zoom=%g\n", target, pitch, z);
             return 1;
         }
         struct flex_zoom_return a = {0}, b = {0};
+        if (target < 20 || target > 360) a.scoped = b.scoped = a.returning = b.returning = 1;
         for (size_t f = 0; f < sizeof times / sizeof *times; ++f) {
-            int scoped = f == 1 || f == 8;
+            int scoped = f == 1 || f == 8 || f == 11;
             float perspective = 12.5f + i * 7;
-            float x = flex_zoom_update(&a, scoped, target, perspective, pitch, z, times[f], 100, ease);
-            float y = trial_update(&b, scoped, target, perspective, pitch, z, times[f], 100, ease);
+            float x = reference_update(&a, scoped, target, perspective, pitch, z, times[f], 100, ease);
+            float y = flex_zoom_update(&b, scoped, target, perspective, pitch, z, times[f], 100, ease);
             if (x != y || a.initial != b.initial || a.started != b.started ||
                 a.scoped != b.scoped || a.returning != b.returning ||
                 a.scoped_perspective != b.scoped_perspective) {

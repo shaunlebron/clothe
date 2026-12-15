@@ -107,10 +107,14 @@ and shared operations such as `min` and `max`.
 
 ## Stateful camera helpers
 
-Edit [endpoint.h.cjc](../../src/_common/endpoint.h.cjc) to change endpoint
-transitions. The public header supplies the struct and include guard.
-Use `bb tools/cjc/generate.clj` to update its marked section. Commit the
-source and header together. The original C functions are test references.
+Edit [endpoint.h.cjc](../../src/_common/endpoint.h.cjc) for endpoint transitions
+and [zoom.h.cjc](../../src/_common/zoom.h.cjc) for magnification and zoom return.
+The public headers supply their own structs and include guards.
+Use `bb tools/cjc/generate.clj` to update the marked sections. The camera
+generator declares loop indices before the loop for OpenCE's GNU89 builds.
+Commit each source and header together. The original C functions in
+[reference_endpoint.h](reference_endpoint.h) and [reference_zoom.h](reference_zoom.h)
+are test references.
 
 ## Native resolution module
 
@@ -128,7 +132,7 @@ are a test reference only.
   A statement `if` takes one statement per branch.
   Use `(do ...)` to group several statements in a branch. In value position
   `if` still emits a conditional expression. Use `(return value)` in a
-  branch for an early exit. See the [zoom trial](zoom.h.cjc) for a bounded
+  branch for an early exit. See the [zoom module](../../src/_common/zoom.h.cjc) for a bounded
   search using both forms. Its host supplies the struct definition.
   Use `(break)` and `(continue)` inside a `while`. Comparisons between native
   numeric types use C conversions. Integer `min` and `max` accept variables
@@ -137,7 +141,7 @@ are a test reference only.
   `recur` assigns a value of the same type and continues the C loop.
   A value in that position returns from the function.
 - Loop branches support boolean `if` conditions and single-binding `let`.
-  Boolean `and` and `or` short-circuit. Use `float` for explicit int-to-float conversions.
+  Boolean `and` and `or` short-circuit. Use `float` to convert native integers, doubles or booleans to float.
 - For native integers, binary `+`, `*` and `quot` follow C `int` arithmetic.
   Division truncates toward zero. Inputs must avoid overflow and zero divisors.
 
@@ -188,7 +192,7 @@ Prefer CJC when a calculation must agree across C and GLSL or when it
 benefits from the same tested operations as resolution. Leave short
 game-specific helpers and native state handling in C when a
 translation adds declarations or casts without sharing code.
-The zoom and aim trials run only in the comparison suite.
+The Manifold Garden aim trial runs only in the comparison suite.
 
 - `bb tools/cjc/generate.clj --check` checks freshness without writing.
 - `bb tools/cjc/check.clj` exercises all six outputs, checks unchanged
