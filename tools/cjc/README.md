@@ -272,8 +272,13 @@ For a typedef, write `p :- (* (typedef View))` for `View *p` or
 `p :- (* (const (typedef View)))` for `const View *p`. A bare `(* View)`
 selects `struct View *`. The old `:native-types` option is rejected so a
 previously registered pointer cannot silently change meaning.
-`(addr view)` and `(deref p)` take an address and read through a pointer.
-`(set! (deref p) view)` writes through it. `(init View eye pose)` emits a
+Use `&view` to take an address and `*p` to read through a pointer.
+`(set! *p view)` writes through it. The reader expands these to
+`(addr view)` and `(deref p)`. A prefix applies to the entire member
+path, so `&cam->eye.x` takes the address of the coordinate. Use the full
+forms for expressions like `(addr (get views i))` or `(deref (lookup id))`.
+
+`(init View eye pose)` emits a
 C99 compound literal in field order. In a local declaration the compiler
 uses a brace initializer so the same code also compiles as standard C++. For a named struct with no typedef,
 write `(init (struct flex-range) lo hi)`. Use `(return)` for an early exit in
@@ -445,8 +450,8 @@ Use these statements inside native functions when a build omits a dependency.
 ```clojure
 #(when (or PORTAL WRAP) (set! view face))
 #(if WRAP
-  (SetRotation transform (addr initial) 0)
-  (SetRotation transform (addr q) 0))
+  (SetRotation transform &initial 0)
+  (SetRotation transform &q 0))
 ```
 
 These emit `#if PORTAL || WRAP` and `#if WRAP` with an `#else` for the

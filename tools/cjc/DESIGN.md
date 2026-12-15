@@ -81,6 +81,7 @@ what the pointer can access.
 | `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with CJC reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
+| `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. The explicit type forms stay separate. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `(array (* (typedef Gfx)) 7)` | CJC composes the jank-inspired array and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* (array float 4))` for the opposite nesting. |
 | `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
@@ -343,9 +344,11 @@ of the optional texture slot.
 
 [Doom’s scene](../../src/doom/flex/scene.h.cjc) passes `FRenderState &state`
 through several methods. Write `state :- (& FRenderState)` on the parameter
-and call `(state.SetViewport ...)`. The ampersand belongs to the declaration.
-Use `addr` for an address expression. This spelling is a CJC adaptation of
-C++ declarators. It carries no ownership or lifetime analysis.
+and call `(state.SetViewport ...)`. The standalone `&` is a C++ reference
+constructor in the jank-inspired type grammar. An attached `&state` in
+an expression takes an address. The name `addr` keeps this operation
+distinct from a reference binding. Likewise `(* float)` declares a pointer,
+`*p` dereferences one and `(* x y)` multiplies. None requires type inference.
 
 [Manifold Garden](../../src/manifold/Composite.h.cjc) uses
 `(local batch :- (& Captures) (get captures serial))`. A value copy would

@@ -69,6 +69,15 @@
       (str/starts-with? text "\"") (string-value text loc)
       (re-find #"^[+-]?\d" text) (number-value text loc)
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
+      ;; A standalone * or & remains a symbol in calls and type forms.
+      (and (> (count text) 1) (#{\* \&} (first text)))
+      (let [name (subs text 1)
+            op (if (= \* (first text)) 'deref 'addr)]
+        (when-not (re-matches #"[A-Za-z_][\w.>-]*" name)
+          (fail loc "Expected a name or member path after * or &"))
+        (let [operand (atom-value name (update loc :col inc))]
+          (when-not (symbol? operand) (fail loc "Expected a pointer operand"))
+          (with-meta (list op operand) loc)))
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/"))
       (do

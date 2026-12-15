@@ -359,7 +359,7 @@ struct Row {
                     (defn read-y [p :- (* Pair), :-> int] p->y)
                     (defn ^:export store [p :- (* (typedef Pair)), :-> void]
                       (when (not p) (return))
-                      (set! (deref p) (make-pair 3))
+                      (set! *p (make-pair 3))
                       (set! saved (deref p)))
                     (defn test [:-> int]
                       (var bytes :- (array (typedef Byte) 4))
@@ -369,7 +369,7 @@ struct Row {
                       (when (not= (get log 1) 10) (return 0))
                       (when (not= (get log 2) 9) (return 0))
                       (var pair :- Pair (make-pair 1))
-                      (store (addr pair))
+                      (store &pair)
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
@@ -454,6 +454,13 @@ struct Row {
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
 
 (defn reader-tests []
+  (let [[p address & more] (compiler/read-forms "  *p &view->eye.x (* x y) (* float) (& Frame)")]
+    (assert (= '(deref p) p))
+    (assert (= '(addr view->eye.x) address))
+    (assert (= '((* x y) (* float) (& Frame)) more))
+    (assert (= [3 4 5] [(:col (meta p)) (:col (meta (second p))) (:end-col (meta p))])))
+  (assert (= '["*p &x" (set! (deref out) (addr frame))]
+             (compiler/read-forms "\"*p &x\" ; *ignored\n(set! *out &frame)")))
   (let [[form] (compiler/read-forms
                  "; skip #(when OFF ...) 2f\r\n  #(when A\n    #(if B (draw) (hide)))")]
     (assert (= '(pp/when A (pp/if B (draw) (hide))) form))
@@ -471,7 +478,8 @@ struct Row {
              (compiler/read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
   (assert (= ["-0.0f" "1.234567890123456789f" "1e-05f"]
              (mapv :text (compiler/read-forms "-0f,1.234567890123456789F 1e-05f"))))
-  (doseq [[source col] [["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
+  (doseq [[source col] [["*1" 1] ["&nil" 1] ["**p" 1]
+                        ["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
                         ["\"open" 1] ["\"\\z\"" 1] ["#()" 1] ["#(foo 2)" 1]
                         ["#pp (when A (draw))" 1] ["#=(eval 1)" 1] ["^:export" 1]
                         ["0x" 1] ["09" 1] ["-1e" 1] ["1.0ff" 1] ["1e999" 1] ["1/2" 1]]]
@@ -573,6 +581,7 @@ struct Row {
                "#(include \"extra.h\" :refer [x] :refer [y]) (defn f [:-> int] 0)"
                "(defn write [p :- (* float) :-> void] (set! (deref p) 1f))
                 (defn f [p :- (* (const float)) :-> void] (write p))"
+               "(defn f [p :- (* (const float)) :-> void] (set! *p 1f))"
                "(defn f [p :- (* (const float)) :-> void] (set! (deref p) 1f))"
                "(defn f [p :- (* (const float)) :-> void] (set! p 0 1f))"
                "(static p :- (* (const float))) (defn f [:-> void] (set! p 0 1f))"
