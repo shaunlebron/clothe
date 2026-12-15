@@ -79,6 +79,9 @@ what the pointer can access.
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(& (const Polygon))` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
 | `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
+| `#[NSString :stringWithFormat @"%@" & value]` | Objective-C variadic messages and Clojure’s `&` rest marker | Keep the selector labels distinct from the trailing arguments. |
+| `(objc/bridge Type value)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. CJC adds no memory manager. |
+| `#(define FLAG)` | C preprocessor presence flags | Define an empty replacement list before the header that reads the flag. |
 | `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with CJC reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
@@ -480,10 +483,13 @@ the state transition and SDL calls can be tested independently.
 
 ## OpenGL buffers and strings
 
-The [Portal still renderer](../../src/portal/flex/still.h.cjc) calls
+The [Portal still renderer](../../src/portal/flex/still.m.cjc) calls
 `fscanf`, allocates NSMutableData with a class message and passes its
 bytes to OpenGL. Keep the owning object in scope through the upload.
-The template still handles the suffix array and the Core Foundation bridge.
+Keep a fixed set of suffixes in a local array of NSString pointers.
+`objc/bridge` borrows the bytes for Core Graphics while ARC owns the data.
+The autorelease pool encloses the work of the command-line tool. Its
+`argv :- (* (* char))` argument uses two explicit pointer layers.
 
 [Unreal shader setup](../../src/_common/unreal/Shader.h.cjc) uses NSString
 literals directly for function names and log formats. In Objective-C++ the
@@ -650,7 +656,9 @@ In a native header, `(defn ^:export FlexParticle ...)` gives the function
 external linkage. Helpers stay private by default. Marking the name keeps
 visibility clear when moving or renaming a definition. Include the header
 in one translation unit. The annotation leaves name mangling, calling
-conventions and linker retention to the host toolchain.
+conventions and linker retention to the host toolchain. A source module
+with `:fn-prefix static` can use the same annotation to expose its entry
+point while keeping its other functions private.
 
 Native functions and extern declarations use the same pointer constructors
 for results as for parameters. For example, the [Manifold Garden HUD](../../src/manifold/Hud.h.cjc)

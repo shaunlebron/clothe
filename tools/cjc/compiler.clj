@@ -110,7 +110,8 @@
                    [(if (= a b) a 'unsigned) a b]
                    integer? '[int int int])
       (< > <= >= = not=) (cond
-                      (and native? (#{'= 'not=} op) (= a b) (or (:pointer a) (:record a))) ['bool a b]
+                      (and native? (#{'= 'not=} op) (or (:pointer a) (:record a))
+                           (map? b) (= (dissoc a :readonly) (dissoc b :readonly))) ['bool a b]
                       (and (#{'= 'not=} op) (= a b 'bool)) ['bool a b]
                       (and native? (or (host-name? a) (host-name? b))) ['bool a b]
                       (and native? (every? #{'int 'unsigned} types) (= 2 (count types))) ['bool a b]
@@ -226,11 +227,11 @@
     (and (= target :c) (seq? form) (#{'get 'get-in} (first form)))
     (do (check (= 3 (count form)) "Expected receiver and selector or path" form)
         (selection ctx locals form))
-    (and (:native? ctx) (seq? form) (= 'cast (first form)))
+    (and (:native? ctx) (seq? form) (#{'cast 'objc/bridge} (first form)))
     (let [t (binding-type (second form))]
-      (check (and (= 3 (count form)) t (not (:struct t)) (not (map? (:pointer t))))
-             "Expected (cast type expression)" form)
-      {:op 'cast :type t :args [(expression ctx locals (last form))]})
+      (check (and (= 3 (count form)) t (not (:struct t)) (not (:element (:pointer t))))
+             "Expected a cast type and expression" form)
+      {:op (first form) :type t :args [(expression ctx locals (last form))]})
     (and (:native? ctx) (seq? form) (= 'init (first form)))
     (let [[_ item & args] form
           t (or (struct-type item) (template-type item) (when (host-name? item) item))]
@@ -264,20 +265,26 @@
 (defn analyze-call [ctx locals [op & args :as form] statement?]
   (check (symbol? op) "Expected a function name, member, call or call-in" form)
   (check (not= op 'case) "case is a statement" form)
-  (check (not (#{'pp/when 'pp/if 'pp/include} op)) "Invalid preprocessor directive in expression" form)
+  (check (not (#{'pp/when 'pp/if 'pp/define 'pp/include} op)) "Invalid preprocessor directive in expression" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
+      (#{'objc/bridge 'objc/autoreleasepool} op)
+      (check false "Expected a native bridge expression or autorelease pool statement" form)
+
       (= op 'objc/send)
-      (let [[receiver & parts] args
+      (let [[receiver & operands] args
+            [parts tail] (split-with #(not= '& %) operands)
             unary? (= 1 (count parts))
             labels (take-nth 2 parts)
             label? (if unary? simple-symbol? simple-keyword?)]
-        (check (and (:native? ctx) (seq parts) (or unary? (even? (count parts)))
+        (check (and (:native? ctx) (seq parts)
+                    (or (empty? tail) (and (not unary?) (next tail) (not-any? #{'&} (rest tail))))
+                    (or unary? (even? (count parts)))
                     (every? #(and (label? %) (re-matches #"[A-Za-z_]\w*" (name %))) labels))
                "Expected #[receiver method] or #[receiver :label value ...]" form)
         {:op :message :type :native :owner (expression ctx locals receiver)
          :labels (mapv name labels)
-         :args (mapv #(expression ctx locals %) (take-nth 2 (rest parts)))})
+         :args (mapv #(expression ctx locals %) (concat (take-nth 2 (rest parts)) (rest tail)))})
 
       (= op 'cpp/new)
       (let [[t & values] args]
@@ -327,10 +334,13 @@
       (template-type t)
       (when (and (seq? t) (= '* (first t)) (= 2 (count t)))
         (let [item (second t)]
-          (if (and (seq? item) (= 'array (first item)))
+          (cond
+            (and (seq? item) (= '* (first item)) (= 2 (count item)))
+            {:pointer (pointer-type (second item))}
+            (and (seq? item) (= 'array (first item)))
             (let [row (array-type item)]
               {:pointer row :readonly (:readonly row)})
-            (pointer-type item))))))
+            :else (pointer-type item))))))
 
 (declare reference-type)
 
@@ -452,6 +462,9 @@
                            [(expression ctx env label) (analyze-block ctx env [branch])])
                          pairs)
          :otherwise (when (odd? (count body)) (analyze-block ctx env [(last body)]))})
+      objc/autoreleasepool
+      (do (check (and (:native? ctx) (next form)) "Expected a native autorelease pool body" form)
+          {:op :pool :body (analyze-block ctx env (rest form))})
       cast
       (do (check (= arg 'void) "Only a cast to void can stand alone" form)
           {:op :call :value (expression ctx env form)})
@@ -598,7 +611,7 @@
   (let [[arrow raw] (take-last 2 params)
         result (binding-type raw)
         args (drop-last 2 params)]
-    (check (and (= :-> arrow) result (not (map? (:pointer result))) (not (tag f))) "Expected [name :- type ... :-> result]" f)
+    (check (and (= :-> arrow) result (not (:element (:pointer result))) (not (tag f))) "Expected [name :- type ... :-> result]" f)
     [(vary-meta f assoc :tag result)
      (typed-names f args)]))
 
@@ -663,6 +676,7 @@
       (:reference t) (str (when (:readonly t) "const ") (type-name target (:reference t)) " &")
       (:qualified t) (str "const " (identifier (:qualified t)))
       (:struct t) (str "struct " (identifier (:struct t)))
+      (map? (:pointer t)) (str (type-name target (:pointer t)) "*")
       (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t)) " *")
       (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
       :else (identifier t))))
@@ -688,9 +702,11 @@
       (case op
         :message (str "[" (emit-expr target owner) " "
                       (if (seq xs)
-                        (str/join " " (map #(str %1 ":" %2) labels xs))
+                        (str (str/join " " (map #(str %1 ":" %2) labels xs))
+                             (apply str (map #(str ", " %) (drop (count labels) xs))))
                         (first labels)) "]")
         :invoke (call (emit-expr target callee))
+        objc/bridge (str "((__bridge " (type-name target type) ")" a ")")
         cast (str "((" (type-name target type) ")" a ")")
         addr (str "(&" a ")")
         deref (str "(*" a ")")
@@ -762,7 +778,7 @@
   (let [t (tag x)]
     (cond
       (:element t) (array-declaration (identifier x) t)
-      (map? (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
+      (:element (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
       :else (str (type-name target t) (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
 
 (defn emit-block [target file indent nodes]
@@ -776,6 +792,7 @@
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
+               :pool (str "@autoreleasepool {\n" (emit-block target file (str indent "    ") body) indent "}")
                :doseq (str "for (" (declaration target name) " : " (expr value) ") {\n"
                            (emit-block target file (str indent "    ") body) indent "}")
                :dotimes (let [i (identifier name)
@@ -883,8 +900,8 @@
             :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
             x (tree-seq coll? seq form)
             :when (:export (meta x))]
-      (check (and (= [:c-header] outputs) (identical? x name))
-             "Use ^:export on a function name in a native header" x))
+      (check (and (or (= [:c-header] outputs) (= 'static (:fn-prefix opts))) (identical? x name))
+             "Use ^:export on a function name with static linkage" x))
     (when (contains? opts :fn-prefix)
       (check (and (every? #{:c :cpp :objc :objcpp} outputs) (simple-symbol? (:fn-prefix opts)))
              "Expected one function prefix identifier on native source outputs" decl))
@@ -950,6 +967,9 @@
                             (when initialized?
                               (str " = " (emit-expr target (expression {:target target :native? true} {} value))))
                             ";\n"))])
+        pp/define
+        (do (check (and (simple-symbol? arg) (empty? more)) "Expected #(define FLAG)" form)
+            [globals (conj lines (str "#define " (identifier arg) "\n"))])
         pp/include
         (let [[option names] more]
           (check (and (string? arg) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.h" arg))
@@ -980,10 +1000,10 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [[decls forms] (split-with #(and (seq? %) (#{'pp/include 'using 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
+  (let [[decls forms] (split-with #(and (seq? %) (#{'pp/define 'pp/include 'using 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
         _ (when shared?
             (doseq [decl decls]
-              (check (not= 'using (first decl)) "C++ aliases require a native-only module" decl)))
+              (check (not (#{'using 'pp/define} (first decl))) "Expected a native-only module" decl)))
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))

@@ -256,7 +256,12 @@ and `bb tools/cjc/generate.clj --q1` honor that declaration. In the emitted
 header, `(VectorSubtract p->org r-origin delta)` becomes
 `VectorSubtract(p->org, r_origin, delta);`. The C preprocessor expands it.
 
+A native source module with `:fn-prefix static` can mark its public functions
+with `^:export` too. See [Portal’s offscreen renderer](../../src/portal/flex/still.m.cjc)
+for a complete `.m.cjc` example with `main` as the only public function.
+
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
+Use `argv :- (* (* char))` for `char **argv`.
 Write `p :- (* (const float))` for `const float *p`, or
 `p :- (* (const camera))` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
@@ -348,6 +353,14 @@ A header takes its language from the file that includes it. For example,
 [hdr-walk.m](../../src/witness/hdr-walk.m) includes `cubemap.inc`, which
 includes the generated `capture.h`. Clang therefore reads the Metal messages
 in [capture.h.cjc](../../src/witness/capture.h.cjc) as Objective-C.
+For a variadic method, put `&` after the last labeled argument.
+`#[NSString :stringWithFormat @"%@: %@" & message path]` emits
+`[NSString stringWithFormat:@"%@: %@", message, path]`. The trailing values keep their order.
+
+`(objc/autoreleasepool ...)` wraps statements in an Objective-C autorelease
+pool. `(objc/bridge CFDataRef rows)` emits a non-transferring `__bridge`
+cast. Keep the owning object alive while its borrowed pointer is in use.
+
 Use `@"project"` for an NSString literal and `"project"` for a C string.
 Neither spelling depends on the receiving method. Keep Objective-C messages
 and literals out of headers shared with plain C or C++ callers.
@@ -493,6 +506,10 @@ are complete native modules, each with its own declarations. Use
 #(include "stddef.h")
 #(include "projection.h" :refer [flex-hud-projection flex-projection-ray])
 ```
+
+Before an include, `#(define GL_SILENCE_DEPRECATION)` emits a valueless
+flag. Test presence with `(defined GL_SILENCE_DEPRECATION)`. Replacement
+text and macro parameters stay in the native host.
 
 Use the optional `:refer` vector to show which names a module uses from a
 project header. Write unqualified CJC symbols, including struct tags, functions

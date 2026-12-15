@@ -114,8 +114,12 @@
 
 (defn standalone-outputs [{:keys [root builds] :as project} target input]
   (let [include-paths (:include-paths (builds target))
+        ;; A source module can replace the same stem's embedded header.
+        previous (str/replace input #"\.(?:c|cpp|m|mm)\.cjc$" ".h.cjc")
+        sections (cond-> [input]
+                   (not (fs/exists? (fs/path root previous))) (conj previous))
         options (cond-> (assoc (module-options project target input)
-                               :origin input :section-banner (str banner input "\n"))
+                               :origin input :section-banners (mapv #(str banner % "\n") sections))
                   include-paths (assoc :include-paths include-paths))
         source (fs/file root input)]
     (compile/standalone source (fs/path (fs/parent source) "_cjc") #{} options)))
