@@ -17,6 +17,7 @@
 
 (def port-sources
   {:doom ["src/doom/flex/angles.h.cjc"]
+   :portal ["src/portal/flex/portal_matrix.h.cjc"]
    :q1 ["src/q1/WinQuake/flex/particle.h.cjc"]
    :q2 ["src/q2/flex/particle.h.cjc" "src/q2/flex/palette.h.cjc"
         "src/q2/flex/capture.h.cjc"]
@@ -115,12 +116,13 @@
     ["--check"] (refresh true all-targets)
     ["--common"] (refresh false #{:common})
     ["--marathon"] (refresh false #{:common :marathon})
+    ["--portal"] (refresh false #{:common :portal})
     ["--q1"] (refresh false #{:common :q1})
     ["--doom"] (refresh false #{:common :doom})
     ["--q2"] (refresh false #{:common :q2})
     ["--film"] (refresh false #{:film})
     ["--manifold"] (refresh false #{:common :aim})
-    (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check|--common|--doom|--film|--manifold|--marathon|--q1|--q2]" {}))))
+    (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check|--common|--doom|--film|--manifold|--marathon|--portal|--q1|--q2]" {}))))
 
 (when (= *file* (System/getProperty "babashka.file"))
   (compile/run-cli main))

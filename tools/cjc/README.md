@@ -12,7 +12,8 @@ comparison suite. Run these commands from the repository root.
 
 Run `bb tools/cjc/generate.clj` before building directly in an engine tree.
 The launcher, patcher, film editor and CJC checks generate their inputs
-automatically. Use `--common` for shared files. `--doom`, `--q1`, `--q2`, `--marathon` and `--manifold`
+automatically. Use `--common` for shared files. `--doom`, `--q1`, `--q2`,
+`--portal`, `--marathon` and `--manifold`
 include the shared files plus the selected port's headers. Use `--film`
 for the film shader alone. With `--check`, the command
 checks all outputs without writing and reports missing or stale files.

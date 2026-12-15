@@ -523,7 +523,38 @@ static int particles(void) {
     return 0;
 }
 
+#ifdef __clang__
+typedef float V3 __attribute__((ext_vector_type(3)));
+typedef struct { V3 forward, right, up; float sx, sy; } PortalProjection;
+static float dot3(V3 a, V3 b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+#include "../../src/portal/flex/_cjc/portal_matrix.h"
+
+static int check_portal_matrix(void) {
+    for (int i = 0; i < 32; ++i) {
+        float a = i * 0.2f, c = cosf(a), s = sinf(a);
+        PortalProjection source = {{1,0,0}, {0,c,s}, {0,-s,c}, 0.7f+a, 1.2f};
+        for (int j = 0; j < 32; ++j) {
+            float b = j * 0.2f, x = cosf(b), y = sinf(b);
+            PortalProjection view = {{x,y,0}, {-y,x,0}, {0,0,1}, 1.4f, 0.5f+b};
+            float matrix[9];
+            portal_ray_matrix(matrix, view, source);
+            V3 axes[] = {source.right/source.sx, -source.up/source.sy, source.forward};
+            for (int k = 0; k < 3; ++k) {
+                if (matrix[k] != view.sx * dot3(view.right, axes[k]) ||
+                    matrix[3+k] != -view.sy * dot3(view.up, axes[k]) ||
+                    matrix[6+k] != dot3(view.forward, axes[k])) return 1;
+            }
+        }
+    }
+    puts("1024 Portal ray matrices identical");
+    return 0;
+}
+#endif
+
 static int coverage(void) {
+#ifdef __clang__
+    if (check_portal_matrix()) return 1;
+#endif
     if (check_doom_angles() || check_quake_views() || check_palette()) return 1;
     if (table_test(0) != 3 || table_test(1) != 18) return 1;
     if (particles() || remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
