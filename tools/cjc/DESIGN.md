@@ -237,7 +237,11 @@ source has constant initialization in C and C++. This keeps timers such as
 
 Every camera function needs the same export macro. Declare it once with
 `:fn-prefix` in the namespace. The host compiler expands the identifier.
-Reserve this for modules whose functions all share that requirement.
+Reserve the namespace option for modules whose functions all share
+that requirement. When only individual definitions need an attribute,
+place the same key in the function's attribute map. For example, only
+two [capture diagnostics](../../src/_common/capture_debug.h.cjc) functions
+need to survive dead code removal for JavaScript callers.
 The CJC compiler needs no Emscripten-specific logic.
 
 Keep linkage in the module so direct compilation and repository builds

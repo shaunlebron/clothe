@@ -94,7 +94,9 @@ C translation unit. Run `bb tools/cjc/generate.clj --common` to generate
 
 The optional `:fn-prefix` places one identifier before every function's
 return type. Here it makes Emscripten retain and export `degrees` as
-`_degrees`. Use `:fn-prefix` only on native source outputs.
+`_degrees`. The namespace option requires native source outputs. For a single native
+definition, use `(defn read-frame {:fn-prefix EMSCRIPTEN_KEEPALIVE} [:-> int] ...)`
+as in [capture diagnostics](../../src/_common/capture_debug.h.cjc).
 
 ### Native definitions and prototypes
 
@@ -400,6 +402,10 @@ The native compiler checks the declarations.
   See the [billboard comparison](../../src/_common/billboard.h.cjc) for a complete example.
 
 Put dimensions in C order. An initializer needs one vector per row.
+A static array without an initializer may use an enum constant for the
+length, as in `(static previous :- (array int FLEX_DEBUG_SERIAL))`.
+Parameter dimensions and initialized arrays still require numeric lengths.
+
 Use a function-local `static` to keep a table between calls. The native
 compiler checks the target's requirements for static initializers.
 

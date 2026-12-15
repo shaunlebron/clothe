@@ -95,7 +95,7 @@
   (let [common "../../../../../../src/_common/"]
     (into {"flexfov_shader.h" "../flexfov_shader.h"
            "web_shared.h" "../../../web/src/web_shared.h"
-           "capture_debug.h" (str common "capture_debug.h")}
+           "capture_debug.h" (str common "_cjc/capture_debug.h")}
           (for [name ["resolution.h" "zoom.h" "endpoint.h" "stock_fit.h" "guide.h"]]
             [name (str common "_cjc/" name)]))))
 
@@ -108,11 +108,12 @@
   (when (targets :common)
     (doseq [header camera-headers]
       (generate-header header (if check? #{"--check"} #{})))
-    (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc" "bake_resolution.c.cjc" "quake_board.h.cjc"
+    (doseq [source ["resolution.h.cjc" "capture_debug.h.cjc" "bake_sample.h.cjc" "bake_resolution.c.cjc" "quake_board.h.cjc"
                     "webgl/camera.c.cjc"]
             :let [file (fs/file root "src/_common" source)]]
       (compile/compile! file (fs/path (fs/parent file) "_cjc") (if check? #{"--check"} #{})
-                        {:include-paths {"resolution_table.h" "../resolution_table.h"}})))
+                        {:include-paths {"resolution_table.h" "../resolution_table.h"
+                                         "freeze.h" "../freeze.h"}})))
   ;; Always assemble from the tracked template, including all projection.h sections.
   (doseq [[name sections] (group-by first (outputs targets))
           :let [file (fs/file root (output-path name))

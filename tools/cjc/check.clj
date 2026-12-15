@@ -461,6 +461,9 @@ int main(void) {
                "(extern f [a :- int, a :- int, :-> void]) (defn g [:-> int] 0)"
                "(extern f [x :- int]) (defn g [:-> int] 0)"
                "(extern a :- int 2)"
+               "(defn f {:fn-prefix \"bad\"} [:-> int] 1)"
+               "(defn f {:typo API} [:-> int] 1)"
+               "(defn f [:-> int] (var a :- (array int (+ 2 3))) 0)"
                "(defn f [n :- size_t, :-> void] (dotimes [i n] (break)))"
                "(defn f [n :- int, :-> void] (dotimes [i :- size_t, n] (break)))"
                "(defn f [n :- int, :-> int] (static x :- int n) x)"
@@ -529,7 +532,8 @@ int main(void) {
                          "bb" script %)
         targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
-                                   "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc" "src/_common/bake_resolution.c.cjc"
+                                   "src/_common/resolution.h.cjc" "src/_common/capture_debug.h.cjc"
+                                   "src/_common/bake_sample.h.cjc" "src/_common/bake_resolution.c.cjc"
                                    "src/_common/quake_board.h.cjc" "src/_common/webgl/camera.c.cjc"]
                                   (mapcat val cjc.generate/port-sources)
                                   (map #(str % ".cjc") cjc.generate/camera-headers)
@@ -675,6 +679,10 @@ int main(void) {
       (println "C++" (run {} (out "cpp")))
       (apply run {} "emcc" "-sSINGLE_FILE" "-sENVIRONMENT=node" (concat flags [(out "wasm.js")]))
       (println "Wasm" (run {} "node" (out "wasm.js"))))
+    (run {} "emcc" "-O2" "-sSINGLE_FILE" "-sENVIRONMENT=node" "-I" (path "src/_common")
+         (str (file "capture_debug.c")) "-o" (out "capture-debug.js"))
+    (run {} "node" (out "capture-debug.js"))
+    (println "Freeze generation, capture serial and skipped faces passed")
     (doseq [test ["software" "present"]]
       (run {} "cc" "-std=c99" "-O2" "-I" (path "src/_common")
            (path (str "tools/checks/quake/" test ".c")) "-o" (out test))

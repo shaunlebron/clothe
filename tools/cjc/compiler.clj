@@ -43,9 +43,10 @@
   (when (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (host-name? (second t)))
     (second t)))
 
-(defn array-type [t]
-  (check (and (seq? t) (= 'array (first t)) (<= 3 (count t)) (every? pos-int? (drop 2 t)))
-         "Expected (array type positive-length ...)" t)
+(defn array-type [t & [static?]]
+  (check (and (seq? t) (= 'array (first t)) (<= 3 (count t))
+              (every? #(or (pos-int? %) (and static? (simple-symbol? %))) (drop 2 t)))
+         "Expected positive lengths or named constants for static storage" t)
   (let [[_ element & lengths] t
         readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
@@ -442,7 +443,7 @@
         (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
         (let [x (second form)
               t (or (when (= op 'static) (binding-type (last form)))
-                    (struct-type (last form)) (array-type (last form)))]
+                    (struct-type (last form)) (array-type (last form) (= op 'static)))]
           (check (and (:native? ctx) (simple-symbol? x) (not= 'void t)
                       (not (:readonly t)) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
@@ -462,14 +463,14 @@
                  scope more (conj nodes (assoc decl :static? static?))))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
-(defn typed-names [form args]
+(defn typed-names [form args & [static?]]
   (check (zero? (mod (count args) 3)) "Expected name :- type" form)
   (mapv (fn [[x sep t]]
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
           (let [type (or (binding-type t) (typedef-name t)
                          (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
                            {:qualified (second t) :readonly true})
-                         (when (and (seq? t) (= 'array (first t))) (array-type t)))]
+                         (when (and (seq? t) (= 'array (first t))) (array-type t static?)))]
             (check type "Invalid parameter or field type" t)
             (vary-meta x assoc :tag type)))
         (partition 3 args)))
@@ -481,29 +482,34 @@
     [(vary-meta f assoc :tag (or (struct-type result) result))
      (typed-names f args)]))
 
-(defn analyze [{:keys [target scalar-only?] :as ctx} [op f params & body :as form]]
-  (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
-  (check (not (#{'call 'call-in} f)) "Reserved call form" f)
-  (let [[f params] (signature-vector f params)
-        built-in (cond-> '#{double bool}
-                 (not scalar-only?) (into '#{vec2 vec3})
-                 (= target :c) (into '[int float])
-                 (:native? ctx) (conj 'unsigned))
-        valid? #(or (built-in %) (and (:native? ctx) (or (:struct %) (host-name? %))))
-        ids (map identifier params)]
-    (check (or (valid? (tag f))
-               (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
-    (doseq [p params]
-      (check (or (valid? (tag p))
-                 (and (:native? ctx) (or (:qualified (tag p)) (:record (tag p)) (:pointer (tag p)) (:element (tag p)))))
-             "Invalid parameter type or missing array length" p)
-      (check-fresh (:globals ctx) p))
-    (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
-    {:name f :params params :source form
-     :body (analyze-block (cond-> (assoc ctx :return-type (tag f))
-                            (:native? ctx) (assoc-in [:functions f] (mapv tag (cons f params))))
-                          (merge (:globals ctx) (zipmap params (map tag params)))
-                          body (when-not (= 'void (tag f)) f))}))
+(defn analyze [{:keys [target scalar-only? native?] :as ctx} [op f & tail :as form]]
+  (let [options (when (map? (first tail)) (first tail))
+        [params & body] (if options (next tail) tail)]
+    (when options
+      (check (and native? (= [:fn-prefix] (keys options)) (simple-symbol? (:fn-prefix options)))
+             "Expected {:fn-prefix identifier} on a native function" form))
+    (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
+    (check (not (#{'call 'call-in} f)) "Reserved call form" f)
+    (let [[f params] (signature-vector f params)
+          built-in (cond-> '#{double bool}
+                   (not scalar-only?) (into '#{vec2 vec3})
+                   (= target :c) (into '[int float])
+                   (:native? ctx) (conj 'unsigned))
+          valid? #(or (built-in %) (and (:native? ctx) (or (:struct %) (host-name? %))))
+          ids (map identifier params)]
+      (check (or (valid? (tag f))
+                 (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
+      (doseq [p params]
+        (check (or (valid? (tag p))
+                   (and (:native? ctx) (or (:qualified (tag p)) (:record (tag p)) (:pointer (tag p)) (:element (tag p)))))
+               "Invalid parameter type or missing array length" p)
+        (check-fresh (:globals ctx) p))
+      (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
+      {:name f :params params :source form :prefix (:fn-prefix options)
+       :body (analyze-block (cond-> (assoc ctx :return-type (tag f))
+                              (:native? ctx) (assoc-in [:functions f] (mapv tag (cons f params))))
+                            (merge (:globals ctx) (zipmap params (map tag params)))
+                            body (when-not (= 'void (tag f)) f))})))
 
 (defn type-name [target t]
   (case [target t]
@@ -586,7 +592,8 @@
 (defn array-declaration [name t]
   (loop [item t, suffix ""]
     (if (:element item)
-      (recur (:element item) (str suffix "[" (:length item) "]"))
+      (let [n (:length item)]
+        (recur (:element item) (str suffix "[" (if (symbol? n) (identifier n) n) "]")))
       (str (when (:readonly t) "const ") (type-name :c item) " " name suffix))))
 
 ;; A declaration can use a brace initializer in both C and C++. Keep the
@@ -646,8 +653,9 @@
   (let [decl #(declaration target %)]
     (str (decl name) "(" (if (and (= target :c) (empty? params)) "void" (str/join ", " (map decl params))) ")")))
 
-(defn emit-function [target linkage file {:keys [name params source body]}]
-  (str (line-directive file source) linkage (prototype target name params) " {\n"
+(defn emit-function [target linkage file {:keys [name params source body prefix]}]
+  (str (line-directive file source) linkage (when prefix (str (identifier prefix) " "))
+       (prototype target name params) " {\n"
        (emit-block target file "    " body) "}\n"))
 
 ;; C++, Objective-C and Objective-C++ accept the same native subset.
@@ -753,7 +761,7 @@
         (let [initialized? (not= 2 (count more))
               [x value] (if initialized?
                           (single-binding (rest form) form)
-                          [(first (typed-names form (rest form))) nil])
+                          [(first (typed-names form (rest form) true)) nil])
               t (tag x)]
           (check (and (= arg x) (not= t 'void) (not (:readonly t)))
                  "Expected a native storage declaration" form)
