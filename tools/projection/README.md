@@ -43,6 +43,22 @@ Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. Selecting a native extension does not enable
 C++ classes or Objective-C messages.
 
+## Native loop trial
+
+[resolution.h.cjc](resolution.h.cjc) tests the tier selection loop. Inspect
+its output in a scratch directory with
+`bb tools/projection/compile.clj tools/projection/resolution.h.cjc build/trial`.
+This header defines only the tier helper. Games use the full handwritten
+[resolution.h](../../src/_common/resolution.h).
+
+- A native function can end in a `loop` with one accumulator. A tail
+  `recur` assigns a value of the same type and continues the C loop.
+  A value in that position returns from the function.
+- Loop branches support boolean `if` conditions and single-binding `let`.
+  Binary `and` short-circuits. Use `float` for explicit int-to-float conversions.
+- For native integers, binary `+`, `*` and `quot` follow C `int` arithmetic.
+  Division truncates toward zero. Inputs must avoid overflow and zero divisors.
+
 ## Shared projection
 
 [The projection module](../../src/_common/projection.clj) uses the same

@@ -3,6 +3,38 @@
 #include "projection.h"
 #include "reference.h"
 
+#include "resolution.h"
+#define flex_resolution_tier candidate_tier
+#include "trial/resolution.h"
+#undef flex_resolution_tier
+
+static int tiers(void) {
+    int count = 0;
+    for (int size = 64; size <= 16384; size *= 2) {
+        int mid = (size * 181 + 64) / 128;
+        int edges[] = {size, mid};
+        int caps[] = {0, 32, 64, size - 1, size, size + 1, mid - 1, mid, mid + 1, 32768};
+        for (size_t e = 0; e < sizeof edges / sizeof *edges; ++e) {
+            float edge = (float)edges[e];
+            float samples[] = {nextafterf(edge, -INFINITY), edge, nextafterf(edge, INFINITY)};
+            for (size_t i = 0; i < sizeof samples / sizeof *samples; ++i) {
+                for (size_t j = 0; j < sizeof caps / sizeof *caps; ++j) {
+                    int expected = flex_resolution_tier(samples[i], caps[j]);
+                    int actual = candidate_tier(samples[i], caps[j]);
+                    if (actual != expected) {
+                        fprintf(stderr, "tier pixels=%.9g cap=%d original=%d generated=%d\n",
+                                samples[i], caps[j], expected, actual);
+                        return 1;
+                    }
+                    ++count;
+                }
+            }
+        }
+    }
+    printf("%d tier comparisons identical\n", count);
+    return 0;
+}
+
 #include "endpoint.h"
 #define flex_transition_update candidate_transition
 #include "transition.h"
@@ -89,5 +121,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || panini() || rays() || transitions();
+    return worst > 1e-15 || panini() || rays() || transitions() || tiers();
 }

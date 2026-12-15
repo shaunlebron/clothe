@@ -78,7 +78,13 @@
     (println "Verified module output selection, native compilation and unchanged rebuilds")))
 
 (defn negative-tests []
-  (doseq [[target input options] [[:glsl "(defn ^float f [^flex-endpoint* state] (.progress state))" endpoint]
+  (doseq [[target input options] [[:c "(defn ^int f [] (recur 1))" {}]
+                                  [:c "(defn ^int f [] (loop [i 1] (recur 1.0)))" {}]
+                                  [:c "(defn ^int f [] (loop [i 1] (+ (recur i) 1)))" {}]
+                                  [:c "(defn ^int f [] (loop [i 1] (if (< i 2) (recur 2) 1.0)))" {}]
+                                  [:c "(defn ^int f [^int x-y] (loop [x_y 1] x_y))" {}]
+                                  [:glsl "(defn ^double f [] (loop [x 1.0] x))" {}]
+                                  [:glsl "(defn ^float f [^flex-endpoint* state] (.progress state))" endpoint]
                                   [:glsl "(defn ^double f [^double x] (mix x (vec2 x x) x))" {}]
                                   [:c "(defn ^double f [^double x] y)" {}]
                                   [:c "(defn ^double f [^double x] (let [a-b x a_b x] x))" {}]
@@ -111,6 +117,7 @@
 (defn native [dir]
   (let [out #(str (fs/path dir %))
         code (transition)]
+    (run {} "bb" (str (file "compile.clj")) (str (file "resolution.h.cjc")) (out "trial"))
     (assert (= code (transition)))
     (spit (out "transition.h") code)
     (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]

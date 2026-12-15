@@ -23,13 +23,17 @@
     normalize [vec3 vec3]})
 
 (defn signature [{:keys [target functions]} op [a b c :as types]]
-  (let [scalar? (#{'double 'float} a)]
+  (let [scalar? (#{'double 'float} a)
+        integer? (and (= target :c) (= a 'int))]
     (case op
       (+ * - /) (cond
+                  (and integer? (#{'+ '*} op)) '[int int int]
                   (and (= op '*) (= types '[vec2 double])) '[vec2 vec2 double]
                   (and (= op '-) scalar? (= 1 (count types))) [a a]
                   (and scalar? (<= 2 (count types)) (every? #{a} types)) (cons a types))
-      (< >) (when scalar? ['bool a a])
+      quot (when integer? '[int int int])
+      (< > <=) (when (or scalar? integer?) ['bool a a])
+      and (when (= target :c) '[bool bool bool])
       (min max) (when scalar? [a a a])
       float (when (and (= target :c) (#{'double 'int} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
@@ -63,6 +67,48 @@
     (check (and (:field field) (= (:type field) (:type value))) "Invalid field assignment" form)
     [field value]))
 
+(defn check-fresh [env x]
+  (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
+
+;; A native loop has one accumulator. Only a tail branch can jump back.
+(defn loop-tail [ctx env x result form]
+  (let [op (when (seq? form) (first form))]
+    (case op
+      let (let [[_ bindings body] form]
+            (check (and (= 3 (count form)) (vector? bindings) (= 2 (count bindings)))
+                   "Expected one loop-local binding" form)
+            (let [[y init] bindings
+                  value (expression ctx env init)]
+              (check-fresh env y)
+              {:binding y :value value
+               :body (loop-tail ctx (assoc env y (:type value)) x result body)}))
+      if (let [[_ test yes no] form
+               pred (expression ctx env test)]
+           (check (and (= 4 (count form)) (= 'bool (:type pred))) "Invalid loop condition" form)
+           (let [a (loop-tail ctx env x result yes)
+                 b (loop-tail ctx env x result no)]
+             (if (and (:return a) (:return b))
+               {:return {:op 'if :type result :args [pred (:return a) (:return b)]}}
+               {:test pred :yes a :no b})))
+      recur (let [value (expression ctx env (second form))]
+              (check (and (= 2 (count form)) (= (env x) (:type value))) "Invalid recur" form)
+              {:update x :value value})
+      (let [value (expression ctx env form)]
+        (check (= result (:type value)) "Wrong loop return type" form)
+        {:return value}))))
+
+(defn analyze-result [ctx env f form]
+  (if (and (seq? form) (= 'loop (first form)))
+    (let [[_ bindings body] form]
+      (check (and (= :c (:target ctx)) (= 3 (count form))
+                  (vector? bindings) (= 2 (count bindings))) "Expected a native loop with one binding" form)
+      (let [[x init] bindings
+            value (expression ctx env init)]
+        (check-fresh env x)
+        {:type (tag f) :binding x :value value
+         :body (loop-tail ctx (assoc env x (:type value)) x (tag f) body)}))
+    (expression ctx env form)))
+
 (defn analyze [{:keys [target fields scalar-only?] :as ctx} [op f params body :as form]]
   (check (and (= op 'defn) (= 4 (count form)) (vector? params)) "Expected defn" form)
   (let [[bindings & statements] (if (and (seq? body) (= 'let (first body)))
@@ -78,7 +124,7 @@
       (if-let [[x init] (first pairs)]
         (let [node (expression ctx env init)]
           (recur (assoc env x (:type node)) (next pairs) (conj decls [x node])))
-        (let [result (expression ctx env (last statements))]
+        (let [result (analyze-result ctx env f (last statements))]
           (check (= (tag f) (:type result)) "Wrong return type" f)
           {:name f :params params :decls decls :result result
            :writes (mapv #(assignment ctx env %) (butlast statements))})))))
@@ -107,9 +153,11 @@
           c? (= target :c)]
       (case op
         if (str "(" a " ? " b " : " t ")")
+        quot (str "(" a " / " b ")")
+        and (str "(" a " && " b ")")
         float (str "(float)" a)
         (min max) (call (if c? (str "f" op (when (= type 'float) "f")) (str op)))
-        (+ * - / > <) (cond
+        (+ * - / > < <=) (cond
                         (and c? (= type 'vec2)) (call "flex_scale2")
                         (nil? b) (str "(-" a ")")
                         :else (str "(" (str/join (str " " op " ") xs) ")"))
@@ -124,6 +172,17 @@
         atan2 (call (if c? "atan2" "atan"))
         (call (or (and c? (c-names op)) (identifier op)))))))
 
+(defn emit-tail [indent {:keys [binding value body test yes no update return]}]
+  (let [deeper (str indent "    ")]
+    (cond
+      binding (str indent (type-name :c (:type value)) " " (identifier binding) " = " (emit-expr :c value) ";\n"
+                   (emit-tail indent body))
+      test (str indent "if (" (emit-expr :c test) ") {\n" (emit-tail deeper yes)
+                indent "}\n" (emit-tail indent no))
+      update (str indent (identifier update) " = " (emit-expr :c value) ";\n"
+                  indent "continue;\n")
+      :else (str indent "return " (emit-expr :c return) ";\n"))))
+
 (defn emit-function [target linkage {:keys [name params decls writes result]}]
   (let [decl (fn [t x] (str (type-name target t) " " (identifier x)))]
     (str linkage (decl (:type result) name)
@@ -132,7 +191,11 @@
                       (str "    " (decl (:type node) x) " = " (emit-expr target node) ";\n")))
          (apply str (for [[field value] writes]
                       (str "    " (emit-expr target field) " = " (emit-expr target value) ";\n")))
-         "    return " (emit-expr target result) ";\n}\n")))
+         (if-let [x (:binding result)]
+           (str "    " (decl (:type (:value result)) x) " = " (emit-expr target (:value result)) ";\n"
+                "    for (;;) {\n" (emit-tail "        " (:body result)) "    }\n")
+           (str "    return " (emit-expr target result) ";\n"))
+         "}\n")))
 
 ;; C++, Objective-C and Objective-C++ accept the same native subset.
 (def formats

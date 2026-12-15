@@ -1,0 +1,11 @@
+(ns flex.resolution.h {:outputs [:c-header]})
+
+;; Round up to a power of sqrt(2) in physical pixels, subject to the cap.
+(defn ^int flex-resolution-tier [^float pixels ^int cap]
+  (loop [size 64]
+    (if (and (< (float size) pixels) (< size cap))
+      (let [intermediate (quot (+ (* size 181) 64) 128)]
+        (if (<= pixels (float intermediate))
+          (if (< intermediate cap) intermediate cap)
+          (recur (* size 2))))
+      (if (< size cap) size cap))))
