@@ -254,10 +254,11 @@
       (= op 'objc/send)
       (let [[receiver & parts] args
             unary? (= 1 (count parts))
-            labels (take-nth 2 parts)]
+            labels (take-nth 2 parts)
+            label? (if unary? simple-symbol? simple-keyword?)]
         (check (and (:native? ctx) (seq parts) (or unary? (even? (count parts)))
-                    (every? #(and (simple-keyword? %) (re-matches #"[A-Za-z_]\w*" (name %))) labels))
-               "Expected (objc/send receiver :selector) or keyword and argument pairs" form)
+                    (every? #(and (label? %) (re-matches #"[A-Za-z_]\w*" (name %))) labels))
+               "Expected #[receiver method] or #[receiver :label value ...]" form)
         {:op :message :type :native :owner (expression ctx locals receiver)
          :labels (mapv name labels)
          :args (mapv #(expression ctx locals %) (take-nth 2 (rest parts)))})

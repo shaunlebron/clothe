@@ -11,7 +11,7 @@
 ;; Consume every character, including invalid input. The last alternative
 ;; catches an unterminated quote or a stray dispatch character at its origin.
 (def token-pattern
-  #"[\s,]+|;[^\r\n]*|\"(?:[^\"\\]++|\\.)*+\"|#\(|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
+  #"[\s,]+|;[^\r\n]*|\"(?:[^\"\\]++|\\.)*+\"|#\(|#\[|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
 
 (defn scanner [source]
   (let [tokens (re-matcher token-pattern source)
@@ -74,16 +74,19 @@
       (do
         (when (#{"pp/if" "pp/when" "pp/include"} text)
           (fail loc "Write a preprocessor directive as #(...)"))
+        (when (= text "objc/send")
+          (fail loc "Write an Objective-C message as #[...]"))
         (with-meta (symbol text) loc))
       :else (fail loc (str "Unexpected token " text)))))
 
-(def closing {"(" ")" "#(" ")" "[" "]" "{" "}"})
+(def closing {"(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
 (def directives '{include pp/include when pp/when if pp/if})
 
 (defn collection-value [open items loc]
   (case open
     "(" (with-meta (apply list items) loc)
     "[" (with-meta items loc)
+    "#[" (with-meta (cons 'objc/send items) loc)
     "{" (do
           (when (odd? (count items)) (fail loc "Expected a value for each map key"))
           (let [result (apply array-map items)]

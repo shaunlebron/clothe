@@ -310,8 +310,8 @@ using Rows = std::array<Row,2>;
                    (catch clojure.lang.ExceptionInfo _ true))))
     (let [forms (compiler/read-forms
                   "(defn ^:export render [encoder :- id, :-> int]
-                     (objc/send encoder :bind (objc/send encoder :source) :atIndex 2)
-                     (objc/send encoder :count))")
+                     #[encoder :bind #[encoder source] :atIndex 2]
+                     #[encoder count])")
           code (compiler/emit :c forms {})]
       (assert (str/includes? code "[encoder bind:[encoder source] atIndex:2]"))
       (spit client (str "@interface Encoder
@@ -436,6 +436,10 @@ using Rows = std::array<Row,2>;
     (assert (= '(pp/when A (pp/if B (draw) (hide))) form))
     (assert (= {:row 2 :col 3 :end-row 3 :end-col 27} (meta form)) (meta form))
     (assert (= 5 (:col (meta (last form))))))
+  (let [[message] (compiler/read-forms "; #[ignored label]\n  #[#[a device] :bind (get xs 0)]")]
+    (assert (= '(objc/send (objc/send a device) :bind (get xs 0)) message))
+    (assert (= {:row 2 :col 3} (select-keys (meta message) [:row :col])))
+    (assert (= 5 (:col (meta (second message))))))
   (let [[name arg data] (compiler/read-forms "^:export run, cam->view.x {:values [0x1f +1 -2 1e3 true false 012 -0x20]}")]
     (assert (and (= name 'run) (:export (meta name)) (= 1 (:col (meta name)))))
     (assert (= 'cam->view.x arg))
@@ -444,7 +448,7 @@ using Rows = std::array<Row,2>;
              (compiler/read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
   (assert (= ["-0.0f" "1.234567890123456789f" "1e-05f"]
              (mapv :text (compiler/read-forms "-0f,1.234567890123456789F 1e-05f"))))
-  (doseq [[source col] [["(x" 1] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
+  (doseq [[source col] [["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
                         ["\"open" 1] ["\"\\z\"" 1] ["#()" 1] ["#(foo 2)" 1]
                         ["#pp (when A (draw))" 1] ["#=(eval 1)" 1] ["^:export" 1]
                         ["0x" 1] ["09" 1] ["-1e" 1] ["1.0ff" 1] ["1e999" 1] ["1/2" 1]]]
@@ -634,10 +638,14 @@ using Rows = std::array<Row,2>;
                "(enum A A) (defn f [:-> int] A)"
                "(enum [A 1] A)"
                "(enum [A])"
-               "(defn f [:-> void] (objc/send enc))"
-               "(defn f [:-> void] (objc/send enc bind 1))"
-               "(defn f [:-> void] (objc/send enc :bind 1 :atIndex))"
-               "(defn f [:-> void] (objc/send enc :not-valid 1))"
+               "(defn f [:-> void] #[])"
+               "(defn f [:-> void] #[enc])"
+               "(defn f [:-> void] #[enc :bind])"
+               "(defn f [:-> void] #[enc bind 1])"
+               "(defn f [:-> void] #[enc :bind 1 :atIndex])"
+               "(defn f [:-> void] #[enc :bind 1 atIndex 2])"
+               "(defn f [:-> void] #[enc :not-valid 1])"
+               "(defn f [:-> void] #[enc not-valid])"
                "(defn f [:-> void] (local row :- (& (const Row)) source) (set! row.count 1))"
                "(defn f [state :- (& void), :-> int] 0)"
                "(defn f [state :- (& (const Status)), :-> void] (set! state.value 2))"

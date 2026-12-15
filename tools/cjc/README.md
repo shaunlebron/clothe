@@ -12,7 +12,7 @@ language suite. Run these commands from the repository root.
 The [reader](reader.clj) runs in Babashka. In CJC, `#(...)` marks a
 preprocessor directive. It accepts `include`, `if` and `when` and supports
 nesting. A Clojure editor may interpret the same spelling as an anonymous
-function. Use the CJC compiler to check the source.
+function. `#[...]` sends an Objective-C message. Use the CJC compiler to check the source.
 
 ## Using CJC in another project
 
@@ -304,12 +304,20 @@ across calls within the translation unit. Both forms also accept arrays.
 For a function-local scalar that persists, give `static` a literal value,
 as in `(static progress 0f)` or `(static released :- double -1000.0)`.
 Its value is mutable. Calls and other expressions cannot initialize it.
-For Objective-C messages, write `(objc/send queue :commandBuffer)` or
-`(objc/send enc :setFragmentTexture t :atIndex i)`. The second form emits
-`[enc setFragmentTexture:t atIndex:i]`. Use exact selector labels. Each
-keyword takes one argument except for a lone keyword in a no-argument
-message. Clang checks the method and types. The translation unit including
-the generated header must support Objective-C.
+
+For Objective-C messages, put the receiver first. Use a bare method name
+when there are no arguments. Otherwise each keyword names the selector
+part for the value that follows it.
+
+```clojure
+#[queue commandBuffer]
+#[enc :setFragmentTexture detail :atIndex 6]
+#[#[queue commandBuffer] commit]
+```
+
+The second form emits `[enc setFragmentTexture:detail atIndex:6]`.
+Preserve the label spelling and order. Clang checks the method and types.
+Use this syntax only in native modules compiled as Objective-C or Objective-C++.
 
 For C++ reference parameters and initialized `local` bindings, `state :- (& FRenderState)` emits
 `FRenderState &state`. Use a dot to call methods on the reference.
