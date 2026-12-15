@@ -880,10 +880,8 @@
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
-        _ (check (or (empty? storage)
-                     (and (not shared?) (or (:source-output? options) (seq exports)
-                                            (not-any? #(= 'var (first %)) decls))))
-                 "External storage requires a native source or a header with exported definitions" (first storage))
+        _ (check (or (empty? storage) (not shared?))
+                 "File storage requires a native-only module" (first storage))
         [globals lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))]
     (check (or (seq forms) (and native? (some #(#{'extern 'enum 'defstruct} (first %)) decls)))
@@ -928,8 +926,7 @@
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
                                 (assoc options :linkage linkage :exports (set exports)
-                                       :shared? (boolean (some #{:glsl} outputs))
-                                       :source-output? (and (= target :c) (not= kind :c-header))))
+                                       :shared? (boolean (some #{:glsl} outputs))))
                           (catch clojure.lang.ExceptionInfo e
                             (throw (ex-info (str kind " " (ex-message e))
                                             (assoc (ex-data e) :output kind) e))))}))

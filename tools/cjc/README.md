@@ -115,7 +115,9 @@ header included by one translation unit.
   declaration. The native compiler checks calls against that prototype.
 - File-level `var` defines externally visible storage. File-level `static`
   keeps a private copy per translation unit. Use file-level `var` only in a
-  native source or a single-owner header with exported definitions.
+  native source or a header included by exactly one translation unit.
+  Other translation units can use `extern`. A header can own storage
+  while all its functions remain private.
   Omitted initializers get C's zero initialization.
 - Inside a function, `(static rgba :- (* (typedef Uint32)))` starts as a
   null pointer and persists between calls. `(cast size_t w)` converts

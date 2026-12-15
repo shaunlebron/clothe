@@ -369,8 +369,13 @@ use one copy per plug-in. Keep locks and event hookup in the host. Choose
 Native flag typedefs can participate in bit operations. The host compiler
 checks the underlying integer type.
 
-A header with exported definitions already has one owning translation
-unit. Allow file storage there too. In [Quake II](../../src/q2/flex/software.h.cjc),
+File-level `var` defines storage independently of function linkage. A native
+header with such a definition needs a single owning translation unit.
+[Doom’s scene](../../src/doom/flex/scene.h.cjc) keeps its helpers private,
+while [sprite construction](../../src/doom/flex/sprite_mesh.h.cjc) reads
+the same view state through `extern`. Use the host’s `DoomViewFlag` alias
+to preserve C++ `bool` across files because CJC’s `bool` emits `int`.
+In [Quake II](../../src/q2/flex/software.h.cjc),
 `var` defines the basis that other renderer files read. File-level
 `static` keeps menu state private. The upload buffer and capacity are
 function-local statics. Preserve the cast to `size_t` before multiplication

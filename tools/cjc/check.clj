@@ -343,6 +343,16 @@ using Rows = std::array<Row,2>;
     (doseq [bad [":exports [missing]" ":exports [f f]" ":exports f"]]
       (assert (try (emit bad "(defn f [:-> int] 1)") false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
+    ;; Shared storage can have a single owner even when the owner exports no functions.
+    (let [forms "(var shared-count :- int) (defn count-up [:-> void] (set! shared-count (+ shared-count 1)))"
+          owner (fs/file dir "owner.c")]
+      (spit owner (str (emit "" forms) "void step(void) { count_up(); }"))
+      (spit source (str (emit "" "(extern shared-count :- int) (extern step [:-> void])")
+                        "int main(void) { step(); return shared_count != 1; }"))
+      (run {} "clang" "-std=c99" "-fno-common" (str owner) (str source) "-o" exe)
+      (run {} exe)
+      (assert (try (compiler/emit :c (compiler/read-forms forms) {:shared? true}) false
+                   (catch clojure.lang.ExceptionInfo _ true))))
     (assert (str/includes? code "read_x(const Pair *p)"))
     (assert (str/includes? code "read_y(struct Pair *p)"))
     (spit source (str "#include <string.h>\ntypedef unsigned char Byte;\ntypedef struct Pair { int x, y; } Pair; static Pair saved;\n" code
@@ -478,7 +488,6 @@ using Rows = std::array<Row,2>;
                "(defn f [:-> void] (dotimes [i (count-rows)] (break)))"
                "(defn f [:-> int] (local a :- (array int 2) [1 2.0]) (get a 0))"
                "(defn f [:-> int] (local a :- (array (const int) 1) [1]) (set! a 0 2) (get a 0))"
-               "(var x :- float) (defn f [:-> float] x)"
                "(defn f [a :- (array float 3) :-> void] (set! a 0 1f))
                 (defn g [x :- (array (const float) 3) :-> void] (f x))"
                "(defn f [a :- (array int 3) :-> int] (get a 0))
