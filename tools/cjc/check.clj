@@ -332,15 +332,18 @@ static int current(void) { return count; }")
         (assert (= (str original "\n// keep") (slurp f)))))
     (assert (zero? (:exit (invoke "--check"))))))
 
-;; Extract the original type and function without loading the game's Win64 hooks.
-(defn aim-trial [dir]
+;; Compare the complete Win64 camera and extract the pure helper for
+;; native C, C++ and Wasm tests that cannot import the game's Win64 hooks.
+(defn aim-tests [dir]
+  (run {} "bb" (str (file "manifold.clj")))
   (let [rotation (re-find #"(?m)^typedef struct \{[^}]+\} Rotation;"
                           (slurp (path "src/manifold/camera.c")))
-        similarity (re-find #"(?ms)^static float similarity\(.*?^\}"
-                            (slurp (path "src/manifold/Aim.h")))]
-    (assert (and rotation similarity) "Review the Manifold Garden reference in Aim.h and camera.c")
-    (spit (fs/file dir "reference_aim.h") (str rotation "\n" similarity "\n"))
-    (run {} "bb" (str (file "compile.clj")) (str (file "aim.h.cjc")) (str (fs/path dir "trial")))))
+        similarity #(re-find #"(?ms)^static float similarity\(.*?^\}" (slurp %))
+        original (similarity (file "manifold/reference.h"))
+        generated (similarity (path "src/manifold/Aim.h"))]
+    (assert (and rotation original generated) "Review Manifold Garden's Rotation and similarity")
+    (spit (fs/file dir "reference_aim.h") (str rotation "\n" original "\n"))
+    (spit (fs/file dir "generated_aim.h") generated)))
 
 (defn native [dir]
   (let [out #(str (fs/path dir %))]
@@ -348,7 +351,7 @@ static int current(void) { return count; }")
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common")
            (path "src/_common/tests/test_resolution.c")))
-    (aim-trial dir)
+    (aim-tests dir)
     (doseq [header cjc.generate/camera-headers
             :let [source (str header ".cjc")
                   code (cjc.generate/camera-code header {:debug-file source})

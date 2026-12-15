@@ -13,6 +13,13 @@
 (def projection "src/_common/projection.clj")
 (def camera-headers ["src/_common/endpoint.h" "src/_common/zoom.h"])
 
+;; Aim.h supplies these declarations, state variables and external entry points.
+(def aim-options
+  {:native-types '#{Position Rotation Object View _Bool}
+   :native-globals '#{changing wallTurn extendedLook originalMin originalMax lastRay tracked
+                      finalView keepAim spring departure flexActive}
+   :exports '#{GravityHeld AimJump CompareTurn TurnDelta}})
+
 (defn replace-block [source text code]
   (let [begin (str "// BEGIN GENERATED from " source)
         end (str "// END GENERATED from " source)
@@ -22,12 +29,15 @@
       (throw (ex-info "Expected one ordered pair of generation markers" {:source source})))
     (str (subs text 0 i) begin "\n" code (subs text j))))
 
-(defn camera-code [header options]
+(defn header-code [header options]
   (let [source (str header ".cjc")
         module (compiler/read-module (slurp (fs/file root source)))]
     (when-not (= [:c-header] (:outputs module))
       (throw (ex-info "Expected one camera header" {:source source})))
-    (:code (first (compiler/compile-module module source (assoc options :standalone true :gnu89? true))))))
+    (:code (first (compiler/compile-module module source options)))))
+
+(defn camera-code [header options]
+  (header-code header (assoc options :standalone true :gnu89? true)))
 
 (defn outputs []
   (let [source (fs/file root projection)
@@ -42,7 +52,9 @@
               [name original (replace-block input original code) input]))
           (concat (for [{:keys [filename code]} shared]
                     [(str "src/_common/" filename) projection code])
-                  [["film/web/vertex.glsl" projection film]]
+                  [["film/web/vertex.glsl" projection film]
+                   ["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
+                    (header-code "src/manifold/Aim.h" aim-options)]]
                   (for [header camera-headers]
                     [header (str header ".cjc") (camera-code header {})])))))
 

@@ -1,7 +1,8 @@
 # CJC native and shader modules
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
-shared projection, resolution and camera files and `check.clj` to test both from the repository root.
+shared helpers and Manifold Garden aim code, and `check.clj` for the
+comparison suite. Run these commands from the repository root.
 
 For one output, include its file extension in both the source filename and
 the namespace. For example, `camera.cpp.cjc` starts with
@@ -53,7 +54,8 @@ for grammar. Earlier `^type`
 signatures still work. Use one style per function. In native modules,
 `state :- (* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
 For an existing typedef passed by value, use `a :- (typedef Rotation)`,
-as in the [Manifold Garden trial](aim.h.cjc). This emits `Rotation a`.
+which emits `Rotation a`. Embedded modules can register the typedef once
+and write `a :- Rotation`.
 Supply the declaration with an `include` or in the enclosing translation unit.
 
 Write `state->last-ms` for `state->last_ms` and `point.x` for a value member.
@@ -206,7 +208,20 @@ Prefer CJC when a calculation must agree across C and GLSL or when it
 benefits from the same tested operations as resolution. Leave short
 game-specific helpers and native state handling in C when a
 translation adds declarations or casts without sharing code.
-The Manifold Garden aim trial runs only in the comparison suite.
+Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
+whole gravity turn in CJC. Its [header](../../src/manifold/Aim.h) keeps
+the foreign declarations, storage and build-specific address helpers in C.
+The `aim-options` in [generate.clj](generate.clj) describe the surrounding
+translation unit. Use the generator for this module. Compiling it as a
+standalone file would lack those declarations.
+
+`bb tools/cjc/manifold.clj` compares eight optimized Win64 camera builds
+with the [original header](manifold/reference.h) using the installed Clang.
+It runs as part of the suite without launching the game. This is a strict
+migration check. If the compiler changes register allocation or you change
+the algorithm, inspect the assembly difference before updating the reference.
+See the [gravity circuit](../../src/manifold/README.flexfov.md#gravity-circuit)
+for the hidden game tests.
 
 - `bb tools/cjc/generate.clj --check` checks freshness without writing.
 - `bb tools/cjc/check.clj` exercises all six outputs, checks unchanged

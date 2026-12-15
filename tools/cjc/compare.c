@@ -85,8 +85,8 @@ static int face_sizes(void) {
 }
 
 #include "reference_aim.h"
-#define similarity trial_similarity
-#include "trial/aim.h"
+#define similarity generated_similarity
+#include "generated_aim.h"
 #undef similarity
 
 static int aim_trials(void) {
@@ -98,7 +98,7 @@ static int aim_trials(void) {
         Rotation b = {0.6f*sinf(y), 0.8f*sinf(y), 0, cosf(y)};
         // Cycle the axes to exercise every component of the dot product.
         for (int axis = 0; axis < 3; ++axis) {
-            if (similarity(a, b) != trial_similarity(a, b)) {
+            if (similarity(a, b) != generated_similarity(a, b)) {
                 fprintf(stderr, "rotation mismatch i=%d j=%d axis=%d\n", i, j, axis);
                 return 1;
             }
