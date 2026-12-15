@@ -63,10 +63,16 @@
     {:owner owner :access access :field (symbol field) :type :native}))
 
 (defn variable [target locals form]
-  (let [[root & path] (if (= target :c) (str/split (str form) #"(?=->|\.)") [(str form)])
+  (let [[root & path] (str/split (str form) #"(?=->|\.)")
         x (symbol root)]
     (check (locals x) "Unknown variable" form)
-    (reduce member {:type (locals x) :name x} path)))
+    (reduce (fn [owner selector]
+              (cond
+                (and (= 'vec2 (:type owner)) (#{".x" ".y"} selector))
+                (assoc (member owner selector) :type 'double)
+                (and (= target :c) (not (#{'vec2 'vec3} (:type owner)))) (member owner selector)
+                :else (check false "Invalid shader selector" form)))
+            {:type (locals x) :name x} path)))
 
 (defn native-signature [op types]
   (when (some #{:native} types)
@@ -121,6 +127,7 @@
             (let [[y init] bindings
                   value (expression ctx env init)]
               (check-fresh env y)
+              (check (not= :native (:type value)) "Bind native field to a typed local first" init)
               {:binding y :value value
                :body (loop-tail ctx (assoc env y (:type value)) x result body)}))
       if (let [[_ test yes no] form
@@ -145,7 +152,7 @@
                   (vector? bindings) (= 2 (count bindings))) "Expected a native loop with one binding" form)
       (let [[x init] bindings
             value (expression ctx env init)]
-        (check (not (or (= 'ints (:type value)) (vector? (:type value)))) "Invalid loop accumulator" init)
+        (check (not (or (#{:native 'ints} (:type value)) (vector? (:type value)))) "Invalid loop accumulator" init)
         (check-fresh env x)
         {:type (tag f) :binding x :value value
          :body (loop-tail ctx (assoc env x (:type value)) x (tag f) body)}))
@@ -159,7 +166,7 @@
   (let [[op arg & body] form]
     (case op
       set! (let [lhs (expression ctx env arg)]
-             (check (or (:field lhs) (contains? mutable arg)) "Cannot assign to immutable binding" arg)
+             (check (or (and (:field lhs) (= :native (:type lhs))) (contains? mutable arg)) "Cannot assign to immutable binding" arg)
              (check (= 1 (count body)) "Expected (set! target value)" form)
              (let [rhs (expression ctx env (first body))]
                (check (or (:field lhs) (compatible? (:type lhs) (:type rhs))) "Assignment type mismatch" form)
@@ -171,9 +178,12 @@
                (check (= 'int (:type i) (:type value)) "Expected integer index and value" form)
                {:op :assign :lhs {:op 'aget :args [{:name arg} i]} :value value}))
       dotimes
-      (do (check (and (vector? arg) (= 2 (count arg)) (pos-int? (second arg)) (seq body))
-                 "Expected (dotimes [index positive-literal] body...)" form)
-          (let [[i bound] arg]
+      (do (check (and (vector? arg) (even? (count arg)) (pos-int? (second arg)) (<= (second arg) 2147483647) (seq body))
+                 "Expected (dotimes [index positive-literal ...] body...)" form)
+          (let [[i bound & pairs] arg
+                body (if (seq pairs)
+                       [(with-meta (list* 'dotimes (vec pairs) body) (meta form))]
+                       body)]
             (check-fresh env i)
             {:op :dotimes :name i :bound bound
              :body (analyze-block (assoc ctx :in-loop true) (assoc env i 'int) body)}))

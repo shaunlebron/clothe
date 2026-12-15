@@ -96,7 +96,8 @@ are a test reference only.
   Elements must be usable as C integers.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
 - `(dotimes [group 4] ...)` introduces a scoped integer index with a positive
-  literal bound. Loops can nest.
+  literal bound. `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
+  `break` and `continue` affect the innermost loop.
 - A `:-> void` function consists of statements. `sizes :- (array int 4)`
   declares an output parameter `int sizes[4]`. The reader accepts the older
   `^{:tag ints :length 4}` spelling too. Write an integer with
@@ -125,7 +126,8 @@ files. Use the same debug setting as the build being checked.
 declaration. Its host supplies vector helpers and stereographic functions.
 Use `bb tools/cjc/generate.clj` to refresh marked regions in the
 existing C header and shader, plus the sphere function in the film vertex
-shader. The games read those checked-in files directly.
+shader. Shared `vec2` components use `plane.x` and `plane.y` in both
+backends. The games read those checked-in files directly.
 
 - `bb tools/cjc/generate.clj --check` checks freshness without writing.
 - `bb tools/cjc/check.clj` exercises all six outputs, checks unchanged

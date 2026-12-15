@@ -105,6 +105,14 @@
                         (let [step 1] (set! seen (+ seen step)))
                         (when (< 4 seen) (break)))
                       (min seen limit))
+                    (defn grid [:-> int]
+                      (var total 0)
+                      (dotimes [i 2 j 3 k 4]
+                        (when (< k 1) (continue))
+                        (when (> k 2) (break))
+                        (set! total (+ total 1))
+                        (set! total (+ total k)))
+                      total)
                     (defn ^int twice [^int n]
                       (loop [x 1] (if (< x n) (recur (* 2 x)) x)))"))
     (assert (pos? (:exit (invoke "--check"))))
@@ -112,6 +120,9 @@
     (let [result (invoke "--debug")]
       (assert (zero? (:exit result)) (:err result)))
     (assert (str/includes? (slurp header) (str "#line 5 \"" src "\"")))
+    (let [line (inc (count (take-while #(not (str/includes? % "dotimes")) (str/split-lines (slurp src)))))]
+      (assert (= 3 (count (filter #(= % (str "#line " line " \"" src "\""))
+                                  (str/split-lines (slurp header)))))))
     (assert (zero? (:exit (invoke "--debug" "--check"))))
     (let [original (slurp src)
           snapshot (slurp header)
@@ -124,7 +135,7 @@
       (spit src original))
     (let [client (fs/file dir "blocks.c")]
       (spit client "#include \"blocks/blocks.h\"\nint main(void) {
-          return count_up(0) != 0 || count_up(3) != 2 || count_up(8) != 5 || twice(5) != 8;
+          return grid() != 30 || count_up(0) != 0 || count_up(3) != 2 || count_up(8) != 5 || twice(5) != 8;
         }")
       (doseq [lang ["c" "c++"]]
         (let [exe (str (fs/path dir (str "check-" lang)))]
@@ -173,6 +184,12 @@
                "(defn ^void f [^ints out] (aset out 0 1))"
                "(defn ^void f [^{:tag ints :length 4} out] (aset out 0 1.0))"
                "(defn ^void f [] (dotimes [i -1] (break)))"
+               "(defn ^void f [] (dotimes [i 1 j] (break)))"
+               "(defn ^void f [] (dotimes [i 1 j 0] (break)))"
+               "(defn ^void f [] (dotimes [a-b 1 a_b 2] (break)))"
+               "(defn ^void f [^int j] (dotimes [i 1 j 2] (break)))"
+               "(defn ^int f [] (dotimes [i 1 j 2] (break)) j)"
+               "(defn ^int f [] (dotimes [i 1] (var sampled 0)) sampled)"
                "(defn ^int f [] (dotimes [i 2] (continue)) i)"
                "(defn ^int f [] (dotimes [i 2] (set! i 1)) 1)"
                "(enum A A) (defn ^int f [] A)"
