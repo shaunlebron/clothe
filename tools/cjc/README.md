@@ -2,6 +2,7 @@
 
 See [Design and philosophy](DESIGN.md) for the current language decisions,
 where native code belongs and how to evaluate proposed syntax.
+See [Formatting](../../FORMATTING.md#cjc-syntax-vectors) for comma placement.
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
 shared helpers and Manifold Garden aim code, and `check.clj` for the
@@ -21,7 +22,7 @@ compiler checks both conventions against `:outputs`. Save this example as
 (ns flex.camera
   {:outputs [:c-header :glsl]})
 
-(defn half-angle [angle :- double :-> double]
+(defn half-angle [angle :- double, :-> double]
   (* angle 0.5))
 ```
 
@@ -54,7 +55,7 @@ C++ classes or Objective-C messages.
 
 ## Signatures and native fields
 
-Use `[name :- type ... :-> result]` for signatures. Keywords are reserved
+Use `[name :- type, ... :-> result]` for signatures. Keywords are reserved
 for grammar. Earlier `^type`
 signatures still work. Use one style per function. In native modules,
 `state :- (* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
@@ -81,8 +82,8 @@ conversion such as `(float elapsed)` when the expression needs a cast.
 ```clojure
 (local progress :- float state->progress)
 (var count 0)
-(let [position :- (struct point) (get points i)
-      distance :- float position.x]
+(let [position :- (struct point), (get points i)
+      distance :- float, position.x]
   (max distance 0f))
 ```
 
@@ -233,7 +234,7 @@ Replace older `aget` and `aset` forms with these operations.
 
 ### Tables and fixed arrays
 
-- `(include "resolution_table.h" [flex-density :- int 4])` includes a local
+- `(include "resolution_table.h" [flex-density :- int, 4])` includes a local
   header and declares a read-only table with four indices. The C compiler
   resolves the header. `(get-in flex-density [i j k group])` checks the rank and index types.
   Elements must be usable as C integers.
