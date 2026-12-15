@@ -426,6 +426,12 @@ The [Portal still renderer](../../src/portal/flex/still.h.cjc) calls
 bytes to OpenGL. Keep the owning object in scope through the upload.
 The template handles Objective-C literals and the Core Foundation bridge.
 
+In [Source](../../src/portal/flex/targets.h.cjc), keep `GLint` for queried
+bindings and `GLuint` for allocated object names. Cast the saved binding
+when choosing between them. The color copy restores separate read and
+draw targets. Pair each scalar uniform name directly with its value so
+adding a uniform does not require editing parallel arrays.
+
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
 passes a four-element color mask to `glGetBooleanv`. CJC’s scalar `bool`
 emits C `int`. An array of those would have the wrong stride. Preserve
