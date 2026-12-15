@@ -257,6 +257,39 @@ static int panini(void) {
     return worst > 1e-14;
 }
 
+#include "../../src/_common/billboard.h"
+#include "billboard.h"
+#include <string.h>
+
+static int boards(void) {
+    const float right[] = {1,0,0}, up[] = {0,1,0};
+    const float h[] = {-1,-0.7f,-1e-6f,0,0.999e-6f,1e-6f,1.001e-6f,0.6f,1};
+    int count = 0;
+    for (size_t i = 0; i < sizeof h / sizeof *h; ++i) {
+        float v = sqrtf(1-h[i]*h[i]);
+        for (int j = -16; j <= 16; ++j) {
+            float s = sinf(j*0.25f), c = cosf(j*0.25f);
+            for (int k = 0; k <= 32; ++k) {
+                float x[] = {c,s*h[i],s*v}, y[] = {-s,c*h[i],c*v};
+                float a[3], b[3];
+                memcpy(a,x,sizeof x);
+                memcpy(b,y,sizeof y);
+                flex_board_blend(right,up,x,y,k/32.f);
+                board_blend(right,up,a,b,k/32.f);
+                if (memcmp(x,a,sizeof x) || memcmp(y,b,sizeof y) ||
+                    !(fabsf(board_dot(a,a)-1) < 1e-5f && fabsf(board_dot(b,b)-1) < 1e-5f &&
+                      fabsf(board_dot(a,b)) < 1e-5f)) {
+                    fprintf(stderr,"board mismatch h=%g roll=%d weight=%d/32\n",h[i],j,k);
+                    return 1;
+                }
+                ++count;
+            }
+        }
+    }
+    printf("%d billboard frames identical\n",count);
+    return 0;
+}
+
 int main(void) {
     double worst = -1, at_y = 0, at_blend = 0;
     for (int i = -2048; i <= 2048; ++i) {
@@ -271,5 +304,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
+    return worst > 1e-15 || boards() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
 }

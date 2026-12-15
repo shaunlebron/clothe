@@ -237,6 +237,14 @@ static int current(void) { return count; }")
 (defn negative-tests []
   (doseq [bad ["(defn f [out :- (array int 0) :-> void] (aset out 0 1))"
                "(defn f [out :- (array float 4) :-> void] (aset out 0 1))"
+               "(defn f [a :- (array (const int) 3) :-> void] (aset a 0 1))"
+               "(defn f [a :- (array int 3) :-> int] (aget a 0 1))"
+               "(defn f [a :- (array int 3) :-> int] (aget a 0.5))"
+               "(defn f [:-> int] (var a :- (array (const int) 3)) (aget a 0))"
+               "(defn f [a :- (array float 3) :-> void] (aset a 0 1f))
+                (defn g [x :- (array (const float) 3) :-> void] (f x))"
+               "(defn f [a :- (array int 3) :-> int] (aget a 0))
+                (defn g [x :- (array int 2) :-> int] (f x))"
                "(defn f [out :- (array int n) :-> void] (aset out 0 1))"
                "(defn f [x :- float] x)"
                "(defn f [:-> int] (local x (external)) x)"
@@ -345,7 +353,24 @@ static int current(void) { return count; }")
     (spit (fs/file dir "reference_aim.h") (str rotation "\n" original "\n"))
     (spit (fs/file dir "generated_aim.h") generated)))
 
+(defn array-tests [dir]
+  (doseq [source ["billboard.h.cjc" "baker.h.cjc"]]
+    (cjc.compile/compile! (file source) dir #{}))
+  ;; Substitute only the UV calculation in a temporary copy of the actual baker.
+  (let [baker (common "bake_resolution.c")
+        start (str/index-of baker "static void face_uv(")
+        end (str/index-of baker "static void sample(")
+        trial (fs/file dir "bake.c")
+        exe (str (fs/path dir "trial-bake"))
+        table (fs/file dir "trial-table.h")]
+    (spit trial (str (subs baker 0 start) "#include \"baker.h\"\n" (subs baker end)))
+    (run {} "cc" "-O2" "-I" (path "src/_common") (str trial) "-o" exe)
+    (p/shell {:out table :shutdown p/destroy} exe)
+    (run {} "cmp" (path "src/_common/resolution_table.h") (str table))
+    (println "CJC face_uv produced an identical resolution table")))
+
 (defn native [dir]
+  (array-tests dir)
   (let [out #(str (fs/path dir %))]
     (run {} "bb" (str (file "compile.clj")) "--debug" (path "src/_common/resolution.h.cjc") (out "debug"))
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]

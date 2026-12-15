@@ -1,0 +1,5 @@
+(ns test.baker.h {:outputs [:c-header]})
+
+(defn face-uv [ray :- (array (const double) 3) axis :- int uv :- (array double 2) :-> void]
+  (aset uv 0 (/ (* 0.5 (aget ray (rem (+ axis 1) 3))) (aget ray axis)))
+  (aset uv 1 (/ (* 0.5 (aget ray (rem (+ axis 2) 3))) (aget ray axis))))

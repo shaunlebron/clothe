@@ -32,6 +32,15 @@
                    'when 'while 'dotimes 'break 'continue 'aset 'get 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
 
+(defn array-type [t]
+  (check (and (seq? t) (= 'array (first t)) (= 3 (count t)) (pos-int? (last t)))
+         "Expected (array type positive-length)" t)
+  (let [[_ element length] t
+        readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
+        base (if readonly (second element) element)]
+    (check (#{'int 'float 'double} base) "Invalid array element" element)
+    {:element base :rank 1 :length length :readonly (boolean readonly)}))
+
 (defn signature [{:keys [target functions native? native-types] :as ctx} op [a b c :as types]]
   (let [scalar? (#{'double 'float} a)
         integer? (and (= target :c) (= a 'int))]
@@ -45,7 +54,8 @@
                   (and scalar? (<= 2 (count types)) (every? #{a} types)) (cons a types))
       (addr deref) (when (and native? (= 1 (count types))) [:native a])
       not (when (and native? (= 1 (count types))) ['bool a])
-      quot (when integer? '[int int int])
+      (quot rem) (when integer? '[int int int])
+      atan2 (if (and native? (= types '[float float])) [:native 'float 'float] (builtins op))
       (< > <= >= = not=) (cond
                       (and native? (#{'= 'not=} op) (or (native-types a) (native-types b))) ['bool a b]
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
@@ -53,16 +63,16 @@
                       scalar? ['bool a a])
       (and or) (when (and (= target :c) (<= 2 (count types)) (every? #(or (#{'bool :native} %) (native-types %)) types))
                  (cons 'bool types))
-      (tanf atanf fabsf fminf fmaxf copysignf)
+      (tanf atanf fabsf sinf cosf hypotf fminf fmaxf copysignf)
       (when (and (= target :c)
-                 (= (count types) (if (#{'tanf 'atanf 'fabsf} op) 1 2))
+                 (= (count types) (if (#{'tanf 'atanf 'fabsf 'sinf 'cosf} op) 1 2))
                  (every? #{'float 'double 'int :native} types))
         (cons 'float types))
       int (when (and (= target :c) scalar?) ['int a])
       abs (when (and (= target :c) (= a 'float)) '[float float])
-      aget (when (and (= target :c) (vector? a) (= :array (first a))
-                      (= (second a) (dec (count types))) (every? #{'int} (rest types)))
-             (cons 'int types))
+      aget (when (and (= target :c) (:element a)
+                      (= (:rank a) (dec (count types))) (every? #{'int} (rest types)))
+             (cons (:element a) types))
       (min max) (when (or scalar? integer?) [a a a])
       float (when (and (= target :c) (#{'double 'int 'bool} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
@@ -72,7 +82,9 @@
 ;; Native members and unregistered calls have no CJC schema. Keep their type unknown until a
 ;; declaration or a call with a known result gives us a concrete type.
 (defn compatible? [expected actual]
-  (or (= expected actual) (= :native actual)))
+  (or (= expected actual) (= :native actual)
+      (and (:element expected) (:readonly expected) (:element actual)
+           (= expected (assoc actual :readonly true)))))
 
 (defn member [owner selector]
   (let [[_ access field] (re-matches #"(->|\.)([a-zA-Z][a-zA-Z0-9_-]*)" (str selector))]
@@ -185,7 +197,7 @@
                   (vector? bindings) (= 2 (count bindings))) "Expected a native loop with one binding" form)
       (let [[x init] bindings
             value (expression ctx env init)]
-        (check (not (or (#{:native 'ints} (:type value)) (vector? (:type value)))) "Invalid loop accumulator" init)
+        (check (not (or (= :native (:type value)) (:element (:type value)))) "Invalid loop accumulator" init)
         (check-fresh env x)
         {:type (tag f) :binding x :value value
          :body (loop-tail ctx (assoc env x (:type value)) x (tag f) body)}))
@@ -217,12 +229,14 @@
              (let [rhs (expression ctx env (first body))]
                (check (or (= :native (:type lhs)) (compatible? (:type lhs) (:type rhs))) "Assignment type mismatch" form)
                {:op :assign :lhs lhs :value rhs}))
-      aset (let [[index rhs] body]
-             (check (and (= 'ints (env arg)) (= 2 (count body))) "Expected (aset output index value)" form)
-             (let [i (expression ctx env index)
+      aset (let [[index rhs] body
+                 t (env arg)]
+             (check (and (:element t) (not (:readonly t)) (= 2 (count body)))
+                    "Expected (aset writable-array index value)" form)
+             (let [lhs (expression ctx env (list 'aget arg index))
                    value (expression ctx env rhs)]
-               (check (= 'int (:type i) (:type value)) "Expected integer index and value" form)
-               {:op :assign :lhs {:op 'aget :args [{:name arg} i]} :value value}))
+               (check (compatible? (:element t) (:type value)) "Array element type mismatch" form)
+               {:op :assign :lhs lhs :value value}))
       dotimes
       (do (check (and (vector? arg) (even? (count arg)) (pos-int? (second arg)) (<= (second arg) 2147483647) (seq body))
                  "Expected (dotimes [index positive-literal ...] body...)" form)
@@ -265,7 +279,7 @@
 (defn bind-local [ctx env x init]
   (check-fresh env x)
   (let [value (expression ctx env init)]
-    (check (not (or (= 'ints (:type value)) (vector? (:type value)))) "Expected a scalar or vector value" init)
+    (check (not (:element (:type value))) "Expected a scalar or vector value" init)
     (let [t (or (tag x) (:type value))]
       (check (and (not= :native t)
                   (or (= t (:type value))
@@ -297,6 +311,12 @@
         (let [result (analyze-result ctx env returning form)]
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
+        (and (= 'var op) (= 4 (count form)) (= :- (nth form 2)))
+        (let [x (second form)
+              t (array-type (last form))]
+          (check (and (:native? ctx) (not (:readonly t)) (not (tag x))) "Expected writable native array" form)
+          (check-fresh env x)
+          (recur ctx (assoc env x t) more (conj nodes {:op :array :name x :type t :source form})))
         (#{'var 'local} op)
         (let [[x init] (single-binding (rest form) form)
               _ (check (= :c (:target ctx)) "Expected native local declaration" form)
@@ -308,7 +328,9 @@
 ;; Normalize signature vectors into the same annotated symbols as legacy forms.
 (defn signature-vector [f params native-types]
   (if-not (some keyword? params)
-    [f params]
+    [f (mapv #(if (= 'ints (tag %))
+                (vary-meta % assoc :tag (array-type (list 'array 'int (:length (meta %)))))
+                %) params)]
     (let [[arrow result] (take-last 2 params)
           args (drop-last 2 params)]
       (check (and (= :-> arrow) (simple-symbol? result) (not (tag f))
@@ -324,8 +346,8 @@
                  (vary-meta x assoc :tag (if (native-types (second t))
                                           {:pointer (second t)}
                                           {:record (second t)}))
-                 (and (seq? t) (= '(array int) (take 2 t)) (= 3 (count t)) (pos-int? (last t)))
-                 (vary-meta x assoc :tag 'ints :length (last t))
+                 (and (seq? t) (= 'array (first t)))
+                 (vary-meta x assoc :tag (array-type t))
                  :else (check false "Invalid parameter type" t)))
              (partition 3 args))])))
 
@@ -343,7 +365,7 @@
                  (and (= target :c) (or (simple-symbol? (:record (tag p)))
                                         (simple-symbol? (:typedef (tag p)))
                                         ((:native-types ctx) (:pointer (tag p)))))
-                 (and (= target :c) (= 'ints (tag p)) (pos-int? (:length (meta p)))))
+                 (and (:native? ctx) (:element (tag p))))
              "Invalid parameter type or missing array length" p)
       (check-fresh (:globals ctx) p))
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
@@ -381,6 +403,7 @@
         not (str "(!" a ")")
         init (str "(" (identifier type) "){" (str/join ", " xs) "}")
         if (str "(" a " ? " b " : " t ")")
+        rem (str "(" a " % " b ")")
         quot (str "(" a " / " b ")")
         (and or) (str "(" (str/join (if (= op 'and) " && " " || ") xs) ")")
         = (str "(" a " == " b ")")
@@ -421,12 +444,16 @@
   (when-let [row (and file (:row (meta form)))]
     (str "#line " row " " (pr-str (str file)) "\n")))
 
+(defn array-declaration [x {:keys [element length readonly]}]
+  (str (when readonly "const ") (identifier element) " " (identifier x) "[" length "]"))
+
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]
     (apply str
-      (for [{:keys [op name lhs value test body otherwise source bound gnu89?]} nodes]
+      (for [{:keys [op name type lhs value test body otherwise source bound gnu89?]} nodes]
         (str (line-directive file source) indent
              (case op
+               :array (str (array-declaration name type) ";")
                :declare (str (type-name target (:type value)) " " (identifier name) " = " (expr value) ";")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
@@ -459,8 +486,8 @@
 
 (defn emit-function [target linkage file {:keys [name params source body]}]
   (let [decl (fn [x]
-               (if (= 'ints (tag x))
-                 (str "int " (identifier x) "[" (:length (meta x)) "]")
+               (if (:element (tag x))
+                 (array-declaration x (tag x))
                  (str (type-name target (tag x)) (when-not (or (:record (tag x)) (:pointer (tag x))) " ") (identifier x))))]
     (str (line-directive file source) linkage (decl name)
          "(" (str/join ", " (map decl params)) ") {\n"
@@ -536,7 +563,7 @@
                          (check (and (= 'int (tag x)) (pos-int? rank))
                                 "Expected [table :- int rank]" form)
                          (check-fresh env x)
-                         (assoc env x [:array rank])))
+                         (assoc env x {:element 'int :rank rank :readonly true})))
                      globals more)
              (conj lines (str "#include \"" arg "\"\n"))])
         enum

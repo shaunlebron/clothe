@@ -44,7 +44,7 @@ identical files and refuses to overwrite handwritten files. Use a separate
 build directory for modules with the same filename. Removing a format from
 `:outputs` leaves any old file in the build directory.
 
-Standalone native modules support scalar math, read-only integer tables and integer array outputs. The language includes typed
+Standalone native modules support scalar math, read-only integer tables and fixed arrays. The language includes typed
 `defn`, scoped `let`, `if`, `->`, arithmetic and math intrinsics.
 Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. Selecting a native extension does not enable
@@ -161,10 +161,10 @@ are a test reference only.
   A value in that position returns from the function.
 - Loop branches support boolean `if` conditions and single-binding `let`.
   Boolean `and` and `or` short-circuit. Use `float` to convert native integers, doubles or booleans to float.
-- For native integers, binary `+`, `*` and `quot` follow C `int` arithmetic.
-  Division truncates toward zero. Inputs must avoid overflow and zero divisors.
+- For native integers, binary `+`, `*`, `rem` and `quot` follow C `int` arithmetic.
+  Division truncates toward zero. `rem` emits `%` and follows the dividend’s sign. Inputs must avoid overflow and zero divisors.
 
-### Tables and output arrays
+### Tables and fixed arrays
 
 - `(include "resolution_table.h" [flex-density :- int 4])` includes a local
   header and declares a read-only table with four indices. The C compiler
@@ -179,6 +179,14 @@ are a test reference only.
   `^{:tag ints :length 4}` spelling too. Write an integer with
   `(aset sizes group value)`. The caller supplies storage. CJC does not add
   runtime bounds checks.
+- Use `a :- (array (const float) 3)` for a read-only input.
+  `(aget a i)` reads an element. Writable arrays can also be read and
+  passed to read-only parameters. CJC checks element types and lengths
+  between known functions. Native callers remain responsible for capacity.
+- `(var normal :- (array float 3))` declares uninitialized local storage.
+  Fill every element before reading it. CJC does no initialization analysis.
+  The supported element types are `int`, `float` and `double`.
+  See the [billboard comparison](billboard.h.cjc) for a complete example.
 
 ## Diagnostics and freshness
 

@@ -100,10 +100,19 @@ generation markers.
 See the [native source survey](../../goals/survey-cjc-native-coverage.md)
 for the file-by-file assessment and proposed experiments.
 
+## Native storage
+
+Write the qualifier on the element, as in `(array (const float) 3)`.
+Passing a writable array to a reader preserves its storage and identity.
+A parameter borrows storage. A local array reserves space for its block
+without initializing it. Neither form allocates a collection or adds a
+length argument. Keep the caller's and callee's declared lengths consistent.
+
 ## Decision history
 
 | Decision | Evidence |
 | --- | --- |
+| Extend arrays to read-only inputs and local scratch space | [Billboard](billboard.h.cjc) and [baker](baker.h.cjc) comparisons |
 | Build in Babashka and share only the portable core | [Projection experiments](../../goals/replace-c-with-lightweight-clojure.md) |
 | Support explicit mutation and ordinary native control flow | [Resolution adoption](../../goals/adopt-cjc-resolution.md) |
 | Prefer signature vectors, explicit selectors and a small analyzer over Clang introspection | [Language audit](../../goals/audit-cjc-language-design.md) and [Sqwift follow-up](../../goals/simplify-cjc-with-sqwift.md) |
