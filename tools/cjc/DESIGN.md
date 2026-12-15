@@ -443,6 +443,13 @@ uses its own heading. Both use the same roll calculation.
 The [view template](../../src/portal/flex/portal_views.h.in) keeps the
 thread-local current view separate from the per-face matrix history.
 
+The [Source world draw](../../src/portal/flex/world.h.cjc) keeps guest
+addresses in `uint32_t` and uses `GPTR` at host access sites. Keep the
+argument words beside each guest call. A named view stack carries the
+Portal 2 material context through push and pop. The template-free
+[host](../../src/portal/flex/live.m) checks the camera layout with
+`offsetof` and owns thread-local storage and AppKit block lifetimes.
+
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
 passes a four-element color mask to `glGetBooleanv`. CJC’s scalar `bool`
 emits C `int`. An array of those would have the wrong stride. Preserve
