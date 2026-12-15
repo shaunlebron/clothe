@@ -57,7 +57,7 @@ once per face group and survive all eight samples.
 | Can every form target every language? | A module requesting GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Selecting `.mm` does not imply support for Objective-C messages or C++ templates. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
-For example, the same `mix` in [projection](../../src/_common/projection.clj)
+For example, the same `mix` in [projection](../../src/_common/projection.cjc)
 can become GLSL `mix`, scalar C arithmetic or a vector helper. This is where
 type information buys something. Calling an existing C function named
 `fminf` needs no such decision. Check known signatures and pass other
@@ -82,11 +82,10 @@ installer and debugger directives to the patcher. This preserves the exact
 edits reviewers see and keeps patch replay independent of the CJC reader.
 
 Use `foo.h.cjc` and a namespace ending in `.h` for a single header output.
-Use `foo.cjc` for multiple outputs. Existing embedded sources such as
-`projection.clj` retain their established paths. Track CJC inputs and handwritten
+Use `foo.cjc` for multiple outputs. Track CJC inputs and handwritten
 `.in` templates. Write generated headers and shaders into the ignored
 `_cjc/` subdirectory of the module or template directory. Prefer one self-contained module. Use a template only when combining
-handwritten code and generated functions. Each `#include_cjc "src/_common/projection.clj"`
+handwritten code and generated functions. Each `#include_cjc "src/_common/projection.cjc"`
 names a registered input from the repository root. Expand it once during generation.
 
 ## How a proposal becomes a decision
@@ -170,7 +169,7 @@ before a shift or complement. See the [visibility implementation](../../src/_com
 
 | Decision | Evidence |
 | --- | --- |
-| Keep the inverse search in a native module alongside the shared forward map | [HUD projection](../../src/_common/projection.h.cjc) and [forward projection](../../src/_common/projection.clj) |
+| Keep the inverse search in a native module alongside the shared forward map | [HUD projection](../../src/_common/projection.h.cjc) and [forward projection](../../src/_common/projection.cjc) |
 | Keep the static cache in a small wrapper and pass it explicitly to the update function | [Stock fit](../../src/_common/stock_fit.h.cjc) |
 | Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.cjc) and [visibility](../../src/_common/visibility.h.cjc) |
 | Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.cjc) and [resolution sampler](../../src/_common/bake_sample.h.cjc) |

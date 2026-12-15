@@ -17,8 +17,8 @@ and `_cjc/Aim.h`, or `--film` for the film shader alone. With `--check`, the com
 checks all outputs without writing and reports missing or stale files.
 
 Commit the CJC sources. For mixed files, commit a handwritten `.in` template
-with one `#include_cjc "src/_common/projection.clj"` or similar line per input.
-The generator expands registered, repository-relative `.cjc` and `.clj` includes
+with one `#include_cjc "src/_common/projection.cjc"` or similar line per input.
+The generator expands registered, repository-relative `.cjc` includes
 and leaves ordinary C includes alone. It writes the results into an ignored
 `_cjc/` directory beside each module or template. For example,
 `src/_common/zoom.h.cjc` produces `src/_common/_cjc/zoom.h`. The film shader
@@ -314,7 +314,7 @@ files. Use the same debug setting as the build being checked.
 
 ## Shared projection
 
-[The projection module](../../src/_common/projection.clj) uses the same
+[The projection module](../../src/_common/projection.cjc) uses the same
 declaration. Its host supplies vector helpers and stereographic functions.
 Use `bb tools/cjc/generate.clj` to regenerate the
 projection header and shader, plus the sphere function in the film vertex
