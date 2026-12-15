@@ -108,7 +108,7 @@
   (when (targets :common)
     (doseq [header camera-headers]
       (generate-header header (if check? #{"--check"} #{})))
-    (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc" "quake_board.h.cjc"
+    (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc" "bake_resolution.c.cjc" "quake_board.h.cjc"
                     "webgl/camera.c.cjc"]
             :let [file (fs/file root "src/_common" source)]]
       (compile/compile! file (fs/path (fs/parent file) "_cjc") (if check? #{"--check"} #{})

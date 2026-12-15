@@ -281,7 +281,8 @@ are a test reference only.
 
 The same generator updates `_cjc/bake_sample.h`
 from [bake_sample.h.cjc](../../src/_common/bake_sample.h.cjc). This is
-the offline sampler. Run the [baking instructions](../../src/_common/README.md)
+the offline sampler. The [baker](../../src/_common/bake_resolution.c.cjc)
+generates `_cjc/bake_resolution.c` alongside it. Run the [baking instructions](../../src/_common/README.md)
 to refresh the density table after changing the math. The CJC suite
 compares the entire baker output with the checked-in table.
 

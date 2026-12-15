@@ -529,7 +529,7 @@ int main(void) {
                          "bb" script %)
         targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
-                                   "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"
+                                   "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc" "src/_common/bake_resolution.c.cjc"
                                    "src/_common/quake_board.h.cjc" "src/_common/webgl/camera.c.cjc"]
                                   (mapcat val cjc.generate/port-sources)
                                   (map #(str % ".cjc") cjc.generate/camera-headers)
@@ -684,7 +684,7 @@ int main(void) {
       (run {} "c++" "-std=c++17" "-O2" "-I" (path "src/_common")
            (path (str "tools/checks/marathon/" test ".cpp")) "-o" (out test))
       (println "Marathon" (run {} (out test))))
-    (run {} "cc" "-O2" (path "src/_common/bake_resolution.c") "-o" (out "bake"))
+    (run {} "cc" "-O2" (path "src/_common/_cjc/bake_resolution.c") "-lm" "-o" (out "bake"))
     (p/shell {:out (fs/file dir "table.h") :shutdown p/destroy} (out "bake"))
     (run {} "cmp" (path "src/_common/resolution_table.h") (out "table.h"))
     (println "Resolution table identical")))
