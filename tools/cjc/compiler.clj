@@ -639,12 +639,18 @@
         opts (when (seq? decl) (nth decl 2 nil))
         outputs (:outputs opts)]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
-                (#{3 4} (count decl)) (map? opts) (every? #{:outputs :fn-prefix} (keys opts)))
+                (#{3 4} (count decl)) (map? opts) (every? #{:outputs :fn-prefix :exports} (keys opts)))
            "Expected (ns name {:outputs [...]} ...) with an optional :globals clause" decl)
     (check (and (vector? outputs) (seq outputs) (every? formats outputs)
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
     (when (= 4 (count decl)) (check-globals (last decl)))
+    (when (contains? opts :exports)
+      (let [names (:exports opts)
+            functions (into #{} (keep #(when (and (seq? %) (= 'defn (first %))) (second %))) forms)]
+        (check (and (= [:c-header] outputs) (name-vector? names) (= (count names) (count (set names))))
+               "Expected :exports to list distinct functions in a native header" decl)
+        (doseq [x names] (check (functions x) "Unknown exported function" x))))
     (when (contains? opts :fn-prefix)
       (check (and (every? #{:c :cpp :objc :objcpp} outputs) (simple-symbol? (:fn-prefix opts)))
              "Expected one function prefix identifier on native source outputs" decl))
@@ -741,7 +747,7 @@
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."
-  [{:keys [outputs forms fn-prefix] :as module} filename options]
+  [{:keys [outputs forms fn-prefix exports] :as module} filename options]
   (let [stem (if (:standalone options)
                (module-stem module filename)
                (fs/strip-ext (fs/file-name filename)))]
@@ -753,7 +759,8 @@
                             (if (and (:standalone options) (not (:c89? options))) "static inline " "static "))]
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
-                                (assoc options :linkage linkage :shared? (boolean (some #{:glsl} outputs))
+                                (assoc options :linkage linkage :exports (set exports)
+                                       :shared? (boolean (some #{:glsl} outputs))
                                        :source-output? (and (= target :c) (not= kind :c-header))))
                           (catch clojure.lang.ExceptionInfo e
                             (throw (ex-info (str (when-not (:standalone options) (str filename " "))

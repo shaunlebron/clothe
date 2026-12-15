@@ -262,9 +262,10 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo e (= :c-header (:output (ex-data e)))))))))
 
 (defn host-tests [dir]
-  (let [options {:exports '#{store} :linkage "static "}
-        emit #(compiler/emit :c (compiler/read-forms %) options)
-        code (emit "(defn make-pair [x :- int, :-> Pair] (init Pair x 2))
+  (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:c-header] " %1 "})\n" %2))
+                  (compiler/compile-module "host.h.cjc" {:standalone true}) first :code)
+        code (emit ":exports [store]"
+                   "(defn make-pair [x :- int, :-> Pair] (init Pair x 2))
                     (defn read-x [p :- (* (const (typedef Pair))), :-> int] p->x)
                     (defn read-y [p :- (* Pair), :-> int] p->y)
                     (defn store [p :- (* (typedef Pair)), :-> void]
@@ -278,6 +279,10 @@ int main(void) {
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
     (assert (str/includes? code "\nvoid store(Pair *p)"))
+    (assert (str/includes? code "static inline Pair make_pair"))
+    (doseq [bad [":exports [missing]" ":exports [f f]" ":exports f"]]
+      (assert (try (emit bad "(defn f [:-> int] 1)") false
+                   (catch clojure.lang.ExceptionInfo _ true)) bad))
     (assert (str/includes? code "read_x(const Pair *p)"))
     (assert (str/includes? code "read_y(struct Pair *p)"))
     (spit source (str "typedef struct Pair { int x, y; } Pair; static Pair saved;\n" code
@@ -292,7 +297,7 @@ int main(void) {
                  "(defn f [x :- Pair, :-> void] (set! x saved))"
                  "(defn f [:-> Pair] (init Other 0))"
                  "(defn f [:-> Pair] (init Pair))"]]
-      (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
+      (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
 
 (defn float-tests []
   (let [forms (compiler/read-forms

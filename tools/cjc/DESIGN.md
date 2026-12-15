@@ -195,6 +195,11 @@ its function, as with the independent frame visibility timer.
 
 Every camera function needs the same export macro. Declare it once with
 `:fn-prefix` in the namespace. The host compiler expands the identifier.
+
+Keep linkage in the module so direct compilation and repository builds
+agree. In a native header, `:exports [FlexParticle]` gives that definition
+external linkage. Other helpers stay private. Unlike `:globals`, this option
+affects the emitted code.
 Reserve this for modules whose functions all share that requirement.
 The CJC compiler needs no Emscripten-specific logic.
 

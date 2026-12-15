@@ -184,13 +184,10 @@ when the module reads and updates it.
 CJC checks the syntax only. It never opens the named files or uses these
 lists to resolve names, restrict access or generate code.
 
-For native-only headers, the embedding script can use `:exports` to list
-functions needing external linkage. The surrounding C supplies the foreign
-declarations and layouts.
-
-For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
-uses `particle-options` in [generate.clj](generate.clj) to export
-`FlexParticle`. Run `bb tools/cjc/generate.clj --q1` to apply that option. In the emitted
+A native header can give selected functions external linkage. Include it in
+one translation unit when using this option. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
+declares `:exports [FlexParticle]` in its namespace. Both direct compilation
+and `bb tools/cjc/generate.clj --q1` honor that declaration. In the emitted
 header, `(VectorSubtract p->org r-origin delta)` becomes
 `VectorSubtract(p->org, r_origin, delta);`. The C preprocessor expands it.
 
@@ -413,7 +410,7 @@ translation adds declarations or casts without sharing code.
 Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
 whole gravity turn in CJC. Its [template](../../src/manifold/Aim.h.in) keeps
 the foreign declarations, storage and build-specific address helpers in C.
-The `aim-options` in [generate.clj](generate.clj) select the functions with
+The namespace’s `:exports` select the functions with
 external linkage. Use the generator to assemble them with the template.
 
 `bb tools/cjc/manifold.clj` compares eight optimized Win64 camera builds
