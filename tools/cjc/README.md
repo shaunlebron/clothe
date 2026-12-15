@@ -369,7 +369,9 @@ For a variadic method, put `&` after the last labeled argument.
 `#[NSString :stringWithFormat @"%@: %@" & message path]` emits
 `[NSString stringWithFormat:@"%@: %@", message, path]`. The trailing values keep their order.
 
-For a selector value, omit the receiver and arguments. A symbol names a
+An Objective-C selector is the method name, including its argument labels.
+You can look it up without sending a message. Omit the receiver and argument
+values from the message. A symbol names a
 zero-argument method. Each keyword adds a colon, including the last one.
 `(objc/selector count)` emits `@selector(count)`, and
 `(objc/selector :orderWindow :relativeTo)` emits `@selector(orderWindow:relativeTo:)`.

@@ -399,8 +399,11 @@ distinct from a reference binding. Likewise `(* float)` declares a pointer,
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The host owns
 the predicate lambda and Objective-C block that installs the hook once.
-The pipeline builder takes an explicit Metal device and returns success.
-The host keeps the autorelease pool around device creation and hook setup.
+CJC declares the shared capture array and condition variable. Each worker's
+weak destination stays in native thread-local storage. The C++ installer
+runs after Unity's view map has been constructed. It calls CJC's `start`,
+which creates the device in an autorelease pool and installs the render
+callback only after the pipeline builds successfully.
 
 ## C++ qualified calls
 
