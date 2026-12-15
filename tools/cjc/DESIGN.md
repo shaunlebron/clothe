@@ -71,7 +71,7 @@ what the pointer can access.
 | `[x :- float, :-> float]` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Reserve keywords for grammar. Put the result at the end of the parameter vector. Use the same annotation for fields and locals. |
 | `(* T)`, `(const T)`, `(array int 4)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
-| `pp/when`, `pp/if` | CJC combines Clojure’s qualified names and branching forms with the C preprocessor’s `#if` | The prefix marks a build decision. A flag with value zero disables the branch. |
+| `#pp (when ...)`, `#pp (if ...)` | CJC combines Clojure’s tagged literals and branching forms with the C preprocessor’s `#if` | The prefix marks a build decision. A flag with value zero disables the branch. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
@@ -84,7 +84,7 @@ what the pointer can access.
 | `(array (* (typedef Gfx)) 7)` | CJC composes the jank-inspired array and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* (array float 4))` for the opposite nesting. |
 | `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
-| `(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
+| `#pp (include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `(defn ^:export f ...)` | [ClojureScript’s export metadata](https://clojurescript.org/reference/advanced-compilation#access-from-javascript) | Put visibility beside the definition. CJC gives the function external linkage in a native header. |
 | `:globals`, `:reads`, `:writes`, `:outputs`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
 
@@ -244,16 +244,17 @@ protect a CJC guarantee, or repeat something the host already checks?
 
 ## Native build conditions
 
-Use `pp/when` or `pp/if` when a statement depends on symbols that only exist
+Use `#pp (when ...)` or `#pp (if ...)` when a statement depends on symbols that only exist
 in particular builds. The [Manifold camera](../../src/manifold/Camera.h.cjc)
 can call `trackAim` only in the play and gravity builds. CJC checks both
 branches and emits scoped blocks. Clang evaluates the flags. Use ordinary
 `when` and `if` for decisions made during play.
 
-Keeping the directive inside the list lets the reader handle arguments and
-source locations normally. A leading `#` in Clojure introduces reader syntax
-such as a tag on the next form. Keep platform includes, macro definitions
-and conditional declarations in the surrounding native file.
+The `#pp` reader tag applies to one complete list. It distinguishes a
+preprocessor condition from an ordinary branch before the reader reaches
+the test. It also keeps `:refer` inside the tagged include. The tag itself
+is a CJC convention. The template marker `#include_cjc` belongs to the
+generator and disappears when the template is assembled.
 
 ## Native macros
 

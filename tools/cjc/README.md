@@ -87,7 +87,7 @@ C translation unit. Run `bb tools/cjc/generate.clj --common` to generate
   {:outputs [:c]
    :fn-prefix EMSCRIPTEN_KEEPALIVE})
 
-(include "emscripten.h")
+#pp (include "emscripten.h")
 (static angle :- float)
 
 (defn degrees [:-> float] angle)
@@ -132,7 +132,7 @@ Use native names directly in value declarations and return types.
 For example, `a :- Rotation` emits `Rotation a`. The host compiler resolves
 the name. A parameter can also spell the type `(typedef Rotation)`.
 Use `(struct flex-range)` for a named struct passed or returned by value.
-Supply the declaration with an `include` or in the enclosing translation unit.
+Supply the declaration through `#pp (include ...)` or the enclosing translation unit.
 
 Write `state->last-ms` for `state->last_ms` and `point.x` for a value member.
 Chains such as `camera->position.x` and computed receivers such as
@@ -381,23 +381,23 @@ Replace older `aget` and `aset` forms with these operations.
 Use these statements inside native functions when a build omits a dependency.
 
 ```clojure
-(pp/when (or PORTAL WRAP) (set! view face))
-(pp/if WRAP
-  (SetRotation transform (addr initial) 0)
-  (SetRotation transform (addr q) 0))
+#pp (when (or PORTAL WRAP) (set! view face))
+#pp (if WRAP
+      (SetRotation transform (addr initial) 0)
+      (SetRotation transform (addr q) 0))
 ```
 
 These emit `#if PORTAL || WRAP` and `#if WRAP` with an `#else` for the
 second form. Undefined and zero-valued flags both select the false branch.
 Combine flag names with `and`, `or` and `not`. Each branch has its own scope.
-`pp/when` takes one or more statements. Give `pp/if` two statements and
+`#pp (when ...)` takes one or more statements. Give `#pp (if ...)` two statements and
 use `do` to group several. See [the camera](../../src/manifold/Camera.h.cjc).
 
 ### Native includes
 
 ```clojure
-(include "stddef.h")
-(include "projection.h" :refer [flex-hud-projection flex-projection-ray])
+#pp (include "stddef.h")
+#pp (include "projection.h" :refer [flex-hud-projection flex-projection-ray])
 ```
 
 Use the optional `:refer` vector to show which names a module uses from a
@@ -405,10 +405,13 @@ project header. Write unqualified CJC symbols, including struct tags, functions
 and tables. Usually leave standard library includes bare.
 
 Both forms emit an ordinary C `#include`. Include paths may have
-subdirectories, as in `(include "_cjc/projection.h" :refer [flex-latitude])`.
+subdirectories, as in `#pp (include "_cjc/projection.h" :refer [flex-latitude])`.
 The host compiler searches its include paths. CJC checks the shape of the list
 only. Listed names create no bindings, and unlisted names remain available.
 The native compiler checks the declarations.
+
+In a native `.in` template, `#include_cjc` marks where the generator inserts
+compiled code. The template marker disappears before native compilation.
 
 ### Tables and fixed arrays
 
@@ -418,7 +421,7 @@ The native compiler checks the declarations.
 - Use `(array char 4096)` for a log buffer. For an array of a native alias,
   `(array (typedef GLboolean) 4)` preserves the API’s element width.
 
-- `(include "resolution_table.h" :refer [flex-density])` documents the table.
+- `#pp (include "resolution_table.h" :refer [flex-density])` documents the table.
   Write `(get-in flex-density [i j k group])` to read the table. The native
   compiler uses the header to check the access, including whether a write
   is legal. CJC checks known index types. It cannot check bounds or tell

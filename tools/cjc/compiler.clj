@@ -245,7 +245,7 @@
 (defn analyze-call [ctx locals [op & args :as form] statement?]
   (check (symbol? op) "Expected a function name, member, call or call-in" form)
   (check (not= op 'case) "case is a statement" form)
-  (check (not (#{'pp/when 'pp/if} op)) "Preprocessor branches are statements" form)
+  (check (not (#{'pp/when 'pp/if 'pp/include} op)) "Invalid preprocessor directive in expression" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
       (namespace op)
@@ -758,6 +758,14 @@
    :objcpp   [:c ".mm"]
    :glsl     [:glsl ".glsl"]})
 
+(defrecord Directive [form])
+(def directives '{include pp/include when pp/when if pp/if})
+
+(defn read-directive [form loc]
+  (let [op (when (seq? form) (directives (first form)))]
+    (check op "Expected #pp followed by an include, when or if form" (with-meta (list 'pp form) loc))
+    (with-meta (cons op (rest form)) loc)))
+
 ;; Edamame accepts decimal M suffixes. Substitute one character only on
 ;; numeric tokens so locations stay exact. Recover the spelling from the
 ;; source to preserve negative zero and let C round directly to float.
@@ -767,12 +775,16 @@
         input (str/replace source tokens (fn [[token n]] (if n (str n "M") token)))]
     (reader/parse-string-all input
       {:meta true
+       :readers {'pp ->Directive}
        :postprocess
        (fn [{:keys [obj loc]}]
+         (when (and (symbol? obj) (#{'pp/when 'pp/if 'pp/include} obj))
+           (check false "Write a preprocessor directive as #pp (...)" (vary-meta obj merge loc)))
          (when-let [m (not-empty (dissoc (meta obj) :row :col :end-row :end-col))]
            (check (and (simple-symbol? obj) (= m {:export true}))
                   "Only ^:export on a function name is supported" obj))
          (cond
+           (instance? Directive obj) (read-directive (:form obj) loc)
            (decimal? obj)
            (let [{:keys [row col end-col]} loc
                  token (subs (nth lines (dec row)) (dec col) (dec end-col))
@@ -877,7 +889,7 @@
                             (when initialized?
                               (str " = " (emit-expr target (expression {:target target :native? true} {} value))))
                             ";\n"))])
-        include
+        pp/include
         (let [[option names] more]
           (check (and (string? arg) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.h" arg))
                  "Expected a local header name" form)
@@ -907,7 +919,7 @@
 
 (defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
+  (let [[decls forms] (split-with #(and (seq? %) (#{'pp/include 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))

@@ -1,6 +1,6 @@
 (ns test.coverage.h {:outputs [:c-header]})
 
-(include "stock_fit.h")
+#pp (include "stock_fit.h")
 
 (defn static-test [:-> double]
   (static count 0)
