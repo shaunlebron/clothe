@@ -741,6 +741,15 @@
              s))
     (if suffix (fs/strip-ext stem) stem)))
 
+(defn enum-entry [target globals entry]
+  (if (vector? entry)
+    (let [[x value] entry]
+      (check (= 2 (count entry)) "Expected [name value]" entry)
+      (let [ctx {:target target :native? true :functions builtins :declared #{}}
+            node (expression ctx globals value)]
+        [x (str (identifier x) " = " (emit-expr target node))]))
+    [entry (identifier entry)]))
+
 ;; The native compiler resolves includes and checks their declarations.
 (defn preamble [target forms include-paths]
   (reduce
@@ -784,19 +793,22 @@
                  "Expected :refer followed by a vector of unqualified names" form)
           [globals (conj lines (str "#include \"" (get include-paths arg arg) "\"\n"))])
         defstruct
-        (let [[fields] more]
-          (check (and (simple-symbol? arg) (= 1 (count more)) (vector? fields) (seq fields))
+        (let [[fields] more
+              alias (typedef-name arg)
+              tag (or alias arg)]
+          (check (and (simple-symbol? tag) (= 1 (count more)) (vector? fields) (seq fields))
                  "Expected (defstruct name [field :- type ...])" form)
           (let [members (typed-names form fields)]
             (check (apply distinct? (map identifier members)) "Duplicate struct field" form)
-            [globals (conj lines (str "struct " (identifier arg) " {\n"
+            [globals (conj lines (str (if alias "typedef struct" (str "struct " (identifier tag))) " {\n"
                                       (apply str (for [x members] (str "    " (declaration target x) ";\n")))
-                                      "};\n"))]))
+                                      "}" (when alias (str " " (identifier alias))) ";\n"))]))
         enum
-        (let [names (rest form)]
+        (let [entries (mapv #(enum-entry target globals %) (rest form))
+              names (map first entries)]
           (check (seq names) "Expected enum constants" form)
           [(reduce (fn [env x] (check-fresh env x) (assoc env x 'int)) globals names)
-           (conj lines (str "enum { " (str/join ", " (map identifier names)) " };\n"))])))
+           (conj lines (str "enum { " (str/join ", " (map second entries)) " };\n"))])))
     [{} []] forms))
 
 (defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?
@@ -810,7 +822,8 @@
                  "External storage requires a native source or a header with exported definitions" (first storage))
         [globals lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))]
-    (check (or (seq forms) (and native? (some #(= 'extern (first %)) decls))) "Expected a function or extern" forms)
+    (check (or (seq forms) (and native? (some #(#{'extern 'enum 'defstruct} (first %)) decls)))
+           "Expected a function, type, enum or extern" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals globals

@@ -76,6 +76,7 @@ what the pointer can access.
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
+| `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
 | `(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `:globals`, `:reads`, `:writes`, `:outputs`, `:exports`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
 
@@ -261,6 +262,15 @@ emits C `int`. An array of those would have the wrong stride. Preserve
 the named element type. Shader logs use `char` arrays and Clojure string
 escapes for tabs and line endings. Emit those as C escapes so each call
 still occupies one source line.
+
+## Declaration-only headers
+
+[Manifold Garden’s channel](../../src/manifold/Channel.h.cjc) carries
+plain C packets between Win64 and macOS. A named `defstruct` emits a
+struct tag. Wrapping the name in `typedef` emits an anonymous struct with
+that alias. Keep explicit enum values as expressions so `GradeOffset`
+follows both packet sizes. Let the host check constant expressions.
+Check sizes and field offsets against the independent protocol layout.
 
 ## Native storage
 

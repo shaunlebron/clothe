@@ -21,13 +21,32 @@
             [mode 0 0])
           [["SWEEP" 0 1]]))
 
+(defn check-channel [dir]
+  ;; The Windows camera and the Metal plug-in exchange these bytes directly.
+  (let [fields {"Request" ["serial" "width" "height" "fov" "pitchSine" "gameTime" "paused"]
+                "Reply" ["serial" "mask" "side" "detail" "freeze" "snapshot" "hud"]
+                "Grade" ["intensity" "vignette" "brightness" "contrast"]}
+        checks (concat ["Slots == 32" "TagWidth == 137" "TagHeight == 31" "GradeOffset == 56"]
+                       (for [[t names] fields] (str "sizeof(" t ") == " (* 4 (count names))))
+                       (for [[t names] fields [i field] (map-indexed vector names)]
+                         (str "__builtin_offsetof(" t ", " field ") == " (* 4 i))))]
+    (doseq [[lang assertion flags] [["c" "_Static_assert" ["-target" "x86_64-pc-windows-msvc" "-ffreestanding"]]
+                                    ["c++" "static_assert" ["-std=c++17"]]]]
+      (spit (fs/file dir "channel.c")
+            (str "#include \"_cjc/Channel.h\"\n"
+                 (apply str (for [test checks] (str assertion "(" test ", \"" test "\");\n")))))
+      (apply p/shell {:dir dir :shutdown p/destroy}
+             "clang" "-x" lang "-I" (str src) "-fsyntax-only" "channel.c" flags))))
+
 (defn compare-camera []
   (fs/with-temp-dir [dir {}]
+    (check-channel dir)
     (doseq [file (concat (fs/glob src "*.h") [(fs/path src "camera.c")])]
       (fs/copy file (fs/path dir (fs/file-name file))))
     (fs/create-dirs (fs/path dir "_cjc"))
     (spit (fs/file dir "_cjc/Aim.h") (slurp (fs/file here "manifold/reference.h")))
     (fs/copy (fs/path here "manifold/reference_face.h") (fs/path dir "_cjc/Face.h"))
+    (fs/copy (fs/path here "manifold/reference_channel.h") (fs/path dir "_cjc/Channel.h"))
     (doseq [[mode aim oversized] builds]
       (let [reference (camera dir mode aim oversized)
             actual (camera src mode aim oversized)]

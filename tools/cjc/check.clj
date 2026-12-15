@@ -476,6 +476,10 @@ int main(void) {
                "(defn f [:-> int] (static x :- int (next-value)) x)"
                "(defn f [:-> int] (static x 1) (set! x 1.5) x)"
                "(enum A A) (defn f [:-> int] A)"
+               "(enum [A 1] A)"
+               "(enum [A])"
+               "(enum [A 1 2])"
+               "(defstruct (typedef int) [x :- int])"
                "(include \"../other.h\") (defn f [:-> int] 1)"]]
     (let [input (str "(ns test.h {:outputs [:c-header]}) (include \"table.h\") " bad)]
       (assert (try (compiler/compile-module (compiler/read-module input) "test.h.cjc" {:standalone true})

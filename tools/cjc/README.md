@@ -259,7 +259,9 @@ and subdivides screen regions to find visible faces.
 [Stock fit](../../src/_common/stock_fit.h.cjc) computes edge bounds, performs
 the FOV search and updates the lower blend.
 
-Declare native structs before functions, for example
+A native header may contain only struct, enum or external declarations.
+Use `(defstruct (typedef Point) [x :- float, y :- float])` for an anonymous
+struct named by a typedef. For a tag, declare the struct before functions, for example
 `(defstruct flex-range [lo :- double, hi :- double])`. A block-local
 `(var r :- (struct flex-range))` needs its fields written before use.
 `(static last :- (struct flex-stock-cache))` starts zeroed and persists
@@ -384,6 +386,8 @@ The native compiler checks the declarations.
   is legal. CJC checks known index types. It cannot check bounds or tell
   whether a partial access was intentional.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
+  Use `(enum [Slots 32] [TagWidth 137])` for explicit values. The native
+  compiler evaluates constant expressions such as `(sizeof Request)`.
 - `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive
   literal or an immutable `int` name as the bound. For a `size_t` count,
   write `(dotimes [i :- size_t, n] ...)` to keep the full index width. To evaluate a call once,
