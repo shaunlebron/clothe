@@ -649,7 +649,11 @@ its function, as with the independent frame visibility timer.
 `(std/map int View)`. Insert a value-initialized `(View)` on open to zero
 the timers and texture slots. Look up delayed render events with `find`
 so they cannot recreate a closed view. Use `at` when the caller owns a
-live view. The [Metal cache](../../src/_common/unity/metal/render.h.cjc)
+live view. `FlexOpen` installs one AppKit event monitor for the first view.
+`FlexClose` removes it when the map becomes empty. The block returns the
+original event unless the active player handles it. Clang manages its lifetime.
+
+The [Metal cache](../../src/_common/unity/metal/render.h.cjc)
 uses the same template with a pixel format key and a protocol-qualified
 value type named with `using` in CJC. Cache a null pipeline on failure to avoid
 compiling the same broken shader every frame.
