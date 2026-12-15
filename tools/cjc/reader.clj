@@ -88,8 +88,8 @@
       (do
         (when (#{"pp/define" "pp/if" "pp/when" "pp/include"} text)
           (fail loc "Write a preprocessor directive as #(...)"))
-        (when (= text "objc/send")
-          (fail loc "Write an Objective-C message as #[...]"))
+        (when (#{"objc/send" "objc/selector"} text)
+          (fail loc "Write an Objective-C message or selector as #[...]"))
         (with-meta (symbol text) loc))
       :else (fail loc (str "Unexpected token " text)))))
 
@@ -100,7 +100,7 @@
   (case open
     "(" (with-meta (apply list items) loc)
     "[" (with-meta items loc)
-    "#[" (with-meta (cons 'objc/send items) loc)
+    "#[" (with-meta (cons (if (keyword? (first items)) 'objc/selector 'objc/send) items) loc)
     "{" (do
           (when (odd? (count items)) (fail loc "Expected a value for each map key"))
           (let [result (apply array-map items)]

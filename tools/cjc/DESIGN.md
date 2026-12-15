@@ -575,10 +575,13 @@ A strong local holds the layer only while the callback uses it.
 ## Objective-C selectors
 
 [Hidden.h.cjc](../../src/_common/Hidden.h.cjc) looks up a window method
-before replacing it. Standalone selectors have no argument
-values. In `objc/selector`, a bare symbol has no colon. Each keyword
-contributes one colon, so `(objc/selector :orderWindow :relativeTo)`
-matches `#[window :orderWindow mode :relativeTo other]`. Clang checks
+before replacing it. Both spellings follow Objective-C's message order
+and CJC's convention of marking literal names. A leading keyword in
+`#[…]` names a selector. A receiver expression starts a send. Replace each
+labeled argument with `_` to preserve the colons in Objective-C's
+`@selector`. This keeps `#[:count]` distinct from `#[:count _]` without
+using a bare symbol for a literal method name. The placeholder has this
+meaning only inside a standalone selector. Clang checks
 the selector. A C++ `using` alias keeps the saved implementation and
 the cast from `IMP` on the same function pointer type.
 

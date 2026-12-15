@@ -372,8 +372,9 @@ int main(void) {
              "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)))
     (let [forms (compiler/read-forms
-                  "(defn ^:export countMethod [:-> SEL] (objc/selector count))
-                   (defn ^:export bindMethod [:-> SEL] (objc/selector :bind :atIndex))
+                  "(defn ^:export countMethod [:-> SEL] #[:count])
+                   (defn ^:export setCountMethod [:-> SEL] #[:count _])
+                   (defn ^:export bindMethod [:-> SEL] #[:bind _ :atIndex _])
                    (defn ^:export render [encoder :- id, :-> int]
                      #[encoder :bind #[encoder :source] :atIndex 2]
                      #[encoder :bind @\"name; #[]\" :atIndex 3]
@@ -381,6 +382,7 @@ int main(void) {
                      #[encoder :count])")
           code (compiler/emit :c forms {})]
       (assert (str/includes? code "@selector(count)"))
+      (assert (str/includes? code "@selector(count:)"))
       (assert (str/includes? code "@selector(bind:atIndex:)"))
       (assert (str/includes? code "[encoder count:1]"))
       (assert (str/includes? code "[encoder count]"))
@@ -668,7 +670,8 @@ int main(void) {
   (assert (= ["-0.0f" "1.234567890123456789f" "1e-05f"]
              (mapv :text (compiler/read-forms "-0f,1.234567890123456789F 1e-05f"))))
   (doseq [[source col] [["@foo" 1] ["@\"open" 1] ["*1" 1] ["&nil" 1] ["**p" 1]
-                        ["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
+                        ["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2]
+                        ["(objc/selector count)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
                         ["\"open" 1] ["\"\\z\"" 1] ["#()" 1] ["#(foo 2)" 1]
                         ["#pp (when A (draw))" 1] ["#=(eval 1)" 1] ["^:export" 1]
                         ["0x" 1] ["09" 1] ["-1e" 1] ["1.0ff" 1] ["1e999" 1] ["1/2" 1]]]
@@ -869,9 +872,11 @@ int main(void) {
                "(defn f [:-> void] (objc/autoreleasepool))"
                "(defn f [:-> int] (objc/autoreleasepool (run)))"
                "(defn f [:-> int] (objc/bridge id))"
-               "(defn f [:-> SEL] (objc/selector))"
-               "(defn f [:-> SEL] (objc/selector :bind atIndex))"
-               "(defn f [:-> SEL] (objc/selector :bad-name))"
+               "(defn f [:-> SEL] #[:bind value])"
+               "(defn f [:-> SEL] #[:bind _ :atIndex])"
+               "(defn f [:-> SEL] #[:bind _ & value])"
+               "(defn f [:-> SEL] #[:bad-name])"
+               "(defn f [:-> SEL] #[:bind :atIndex])"
                "(defn f [:-> void] #[enc :count & 1])"
                "(defn f [:-> void] #[enc :bind 1 &])"
                "(defn f [:-> void] #[enc :bind 1 & 2 & 3])"

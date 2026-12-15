@@ -377,11 +377,15 @@ For a variadic method, put `&` after the last labeled argument.
 `[NSString stringWithFormat:@"%@: %@", message, path]`. The trailing values keep their order.
 
 An Objective-C selector is the method name, including its argument labels.
-A standalone selector contains no argument values to tell `count` and
-`count:` apart. In `objc/selector`, a symbol names a zero-argument method.
-Each keyword adds a colon, including the last one.
-`(objc/selector count)` emits `@selector(count)`, and
-`(objc/selector :orderWindow :relativeTo)` emits `@selector(orderWindow:relativeTo:)`.
+When `#[…]` starts with a keyword, it names a selector. Leave out the
+receiver and replace each labeled argument with `_`. Omit variadic extras.
+
+| Message | Selector | Generated selector |
+|---|---|---|
+| `#[obj :count]` | `#[:count]` | `@selector(count)` |
+| `#[obj :count n]` | `#[:count _]` | `@selector(count:)` |
+| `#[window :orderWindow mode :relativeTo other]` | `#[:orderWindow _ :relativeTo _]` | `@selector(orderWindow:relativeTo:)` |
+
 The [shared window helper](../../src/_common/Hidden.h.cjc) uses the selector
 to look up a method and `using` to name the callback type for the replacement.
 

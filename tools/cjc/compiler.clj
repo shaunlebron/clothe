@@ -273,8 +273,8 @@
     (cond-> {:type result :op op :args nodes}
       (= op 'deref) (assoc :readonly (:readonly (first types))))))
 
-(defn objc-label? [pred label]
-  (and (pred label) (re-matches #"[A-Za-z_]\w*" (name label))))
+(defn objc-label? [label]
+  (and (simple-keyword? label) (re-matches #"[A-Za-z_]\w*" (name label))))
 
 (defn analyze-call [ctx locals [op & args :as form] statement?]
   (check (symbol? op) "Expected a function name, member, call or call-in" form)
@@ -296,28 +296,29 @@
           {:op :objc-block :type :native :result (tag (:name node))
            :params (:params node) :body (:body node)}))
 
-      (= op 'objc/selector)
-      (let [unary? (and (= 1 (count args)) (simple-symbol? (first args)))
-            label? (if unary? simple-symbol? simple-keyword?)]
-        (check (and (:native? ctx) (seq args) (every? #(objc-label? label? %) args))
-               "Expected (objc/selector method) or (objc/selector :label ...)" form)
-        {:type :native
-         :value (str "@selector(" (if unary? (name (first args))
-                                     (apply str (map #(str (name %) ":") args))) ")")})
-
-      (= op 'objc/send)
-      (let [[receiver & operands] args
+      (#{'objc/selector 'objc/send} op)
+      (let [selector? (= op 'objc/selector)
+            operands (if selector? args (rest args))
             [parts tail] (split-with #(not= '& %) operands)
             unary? (= 1 (count parts))
-            labels (take-nth 2 parts)]
+            labels (take-nth 2 parts)
+            values (take-nth 2 (rest parts))]
         (check (and (:native? ctx) (seq parts)
-                    (or (empty? tail) (and (not unary?) (next tail) (not-any? #{'&} (rest tail))))
                     (or unary? (even? (count parts)))
-                    (every? #(objc-label? simple-keyword? %) labels))
-               "Expected #[receiver :method] or #[receiver :label value ...]" form)
-        {:op :message :type :native :owner (expression ctx locals receiver)
-         :labels (mapv name labels)
-         :args (mapv #(expression ctx locals %) (concat (take-nth 2 (rest parts)) (rest tail)))})
+                    (every? objc-label? labels)
+                    (if selector?
+                      (and (empty? tail) (every? #{'_} values))
+                      (or (empty? tail) (and (not unary?) (next tail) (not-any? #{'&} (rest tail))))))
+               (if selector?
+                 "Expected #[:method] or #[:label _ ...]"
+                 "Expected #[receiver :method] or #[receiver :label value ...]") form)
+        (if selector?
+          {:type :native
+           :value (str "@selector(" (if unary? (name (first labels))
+                                      (apply str (map #(str (name %) ":") labels))) ")")}
+          {:op :message :type :native :owner (expression ctx locals (first args))
+           :labels (mapv name labels)
+           :args (mapv #(expression ctx locals %) (concat values (rest tail)))}))
 
       (= op 'cpp/new)
       (let [[t & values] args]
