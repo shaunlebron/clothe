@@ -145,7 +145,9 @@ and shared operations such as `min` and `max`.
 
 Edit [endpoint.h.cjc](../../src/_common/endpoint.h.cjc) for endpoint transitions
 and [zoom.h.cjc](../../src/_common/zoom.h.cjc) for magnification and zoom return.
-The public headers supply their own structs and include guards.
+[Billboard](../../src/_common/billboard.h.cjc) supplies sprite rotation.
+[Guide](../../src/_common/guide.h.cjc) supplies the slider and fade.
+The public headers supply their own structs, environment handling and include guards.
 Use `bb tools/cjc/generate.clj` to update the marked sections. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
 Commit each source and header together. The original C functions in
@@ -239,7 +241,7 @@ Replace older `aget` and `aset` forms with these operations.
   Fill every element before reading it. CJC does no initialization analysis.
   Elements can be `int`, `float`, `double` or a host record such as
   `(array (struct flex-range) 3)`. Include its native definition first.
-  See the [billboard comparison](billboard.h.cjc) for a complete example.
+  See the [billboard comparison](../../src/_common/billboard.h.cjc) for a complete example.
 
 ## Diagnostics and freshness
 

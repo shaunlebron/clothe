@@ -399,8 +399,7 @@ static int current(void) { return count; }")
     (spit (fs/file dir "generated_aim.h") generated)))
 
 (defn native [dir]
-  (doseq [source ["billboard.h.cjc" "coverage.h.cjc"]]
-    (cjc.compile/compile! (file source) dir #{}))
+  (cjc.compile/compile! (file "coverage.h.cjc") dir #{})
   (let [out #(str (fs/path dir %))]
     (run {} "bb" (str (file "compile.clj")) "--debug" (path "src/_common/resolution.h.cjc") (out "debug"))
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]

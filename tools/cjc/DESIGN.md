@@ -130,7 +130,7 @@ before a shift or complement. See the [coverage trials](coverage.h.cjc).
 | Decision | Evidence |
 | --- | --- |
 | Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.cjc) and [visibility](coverage.h.cjc) |
-| Extend arrays to read-only inputs and local scratch space | [Billboard](billboard.h.cjc) and [resolution sampler](../../src/_common/bake_sample.h.cjc) |
+| Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.cjc) and [resolution sampler](../../src/_common/bake_sample.h.cjc) |
 | Build in Babashka and share only the portable core | [Projection experiments](../../goals/replace-c-with-lightweight-clojure.md) |
 | Support explicit mutation and ordinary native control flow | [Resolution adoption](../../goals/adopt-cjc-resolution.md) |
 | Prefer signature vectors, explicit selectors and a small analyzer over Clang introspection | [Language audit](../../goals/audit-cjc-language-design.md) and [Sqwift follow-up](../../goals/simplify-cjc-with-sqwift.md) |

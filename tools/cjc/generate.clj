@@ -11,7 +11,8 @@
 
 (def options {:externs '{flex-stereo-forward [vec2 vec3] flex-stereo-inverse [vec3 vec2]}})
 (def projection "src/_common/projection.clj")
-(def camera-headers ["src/_common/endpoint.h" "src/_common/zoom.h"])
+(def camera-headers ["src/_common/endpoint.h" "src/_common/zoom.h"
+                     "src/_common/billboard.h" "src/_common/guide.h"])
 
 ;; Aim.h supplies these declarations, state variables and external entry points.
 (def aim-options

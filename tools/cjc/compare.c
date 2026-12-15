@@ -257,9 +257,27 @@ static int panini(void) {
     return worst > 1e-14;
 }
 
-#include "../../src/_common/billboard.h"
 #include "billboard.h"
-#include <string.h>
+#include "reference_billboard.h"
+#include "guide.h"
+#include "reference_guide.h"
+
+static int guides(void) {
+    const float angles[] = {-1,0,1,60,90,179.99f,180,230,360};
+    int count = 0;
+    for (size_t i=0; i<sizeof angles/sizeof *angles; ++i)
+        for (size_t j=0; j<sizeof angles/sizeof *angles; ++j)
+            for (int d=-100; d<=100; ++d) {
+                float selected=angles[i], home=angles[j], delta=d*0.01f;
+                if (flex_slider_step(selected,home,delta) != reference_slider_step(selected,home,delta))
+                    return 1;
+                ++count;
+            }
+    for (int ms=-50; ms<=300; ++ms)
+        if (flex_guide_fade(ms) != reference_guide_fade(ms)) return 1;
+    printf("%d slider and 351 fade comparisons identical\n",count);
+    return 0;
+}
 
 static int boards(void) {
     const float right[] = {1,0,0}, up[] = {0,1,0};
@@ -274,11 +292,11 @@ static int boards(void) {
                 float a[3], b[3];
                 memcpy(a,x,sizeof x);
                 memcpy(b,y,sizeof y);
-                flex_board_blend(right,up,x,y,k/32.f);
-                board_blend(right,up,a,b,k/32.f);
+                reference_board_blend(right,up,x,y,k/32.f);
+                flex_board_blend(right,up,a,b,k/32.f);
                 if (memcmp(x,a,sizeof x) || memcmp(y,b,sizeof y) ||
-                    !(fabsf(board_dot(a,a)-1) < 1e-5f && fabsf(board_dot(b,b)-1) < 1e-5f &&
-                      fabsf(board_dot(a,b)) < 1e-5f)) {
+                    !(fabsf(flex_board_dot(a,a)-1) < 1e-5f && fabsf(flex_board_dot(b,b)-1) < 1e-5f &&
+                      fabsf(flex_board_dot(a,b)) < 1e-5f)) {
                     fprintf(stderr,"board mismatch h=%g roll=%d weight=%d/32\n",h[i],j,k);
                     return 1;
                 }
@@ -331,5 +349,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || boards() || coverage() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
+    return worst > 1e-15 || guides() || boards() || coverage() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
 }
