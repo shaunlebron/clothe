@@ -217,6 +217,13 @@ source modules so the state has one owner. Putting it in a header would
 give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
+A header with exported definitions already has one owning translation
+unit. Allow file storage there too. In [Quake II](../../src/q2/flex/software.h.cjc),
+`var` defines the basis that other renderer files read. File-level
+`static` keeps menu state private. The upload buffer and capacity are
+function-local statics. Preserve the cast to `size_t` before multiplication
+so the width and height are multiplied at the native allocation width.
+
 A function-local `static` scalar has the same literal type rule as `var`
 and keeps its value across calls. Require a literal initializer so the same
 source has constant initialization in C and C++. This keeps timers such as

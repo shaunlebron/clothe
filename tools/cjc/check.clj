@@ -456,7 +456,10 @@ int main(void) {
                "(defstruct point []) (defn f [:-> int] 0)"
                "(defstruct point [a-b :- float, a_b :- int]) (defn f [:-> int] 0)"
                "(defstruct point [x :-]) (defn f [:-> int] 0)"
-               "(defn f [:-> int] (static x :- int) 0)"
+               "(defn f [:-> int] (static x :- void) 0)"
+               "(defn f [:-> int] (cast int 1 2))"
+               "(extern f [a :- int, a :- int, :-> void]) (defn g [:-> int] 0)"
+               "(extern f [x :- int]) (defn g [:-> int] 0)"
                "(defn f [n :- int, :-> int] (static x :- int n) x)"
                "(defn f [:-> int] (static x :- int (next-value)) x)"
                "(defn f [:-> int] (static x 1) (set! x 1.5) x)"
@@ -669,6 +672,10 @@ int main(void) {
       (println "C++" (run {} (out "cpp")))
       (apply run {} "emcc" "-sSINGLE_FILE" "-sENVIRONMENT=node" (concat flags [(out "wasm.js")]))
       (println "Wasm" (run {} "node" (out "wasm.js"))))
+    (run {} "cc" "-std=c99" "-O2" "-I" (path "src/_common")
+         (path "tools/checks/quake/software.c") "-o" (out "software"))
+    (run {} (out "software"))
+    (println "Quake II buffer growth, reuse, failure and menu upload passed")
     (doseq [test ["lens" "arcboard"]]
       (run {} "c++" "-std=c++17" "-O2" "-I" (path "src/_common")
            (path (str "tools/checks/marathon/" test ".cpp")) "-o" (out test))

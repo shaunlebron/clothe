@@ -23,7 +23,7 @@
    :portal ["src/portal/flex/portal_matrix.h.cjc"]
    :q1 ["src/q1/WinQuake/flex/particle.h.cjc"]
    :q2 ["src/q2/flex/particle.h.cjc" "src/q2/flex/palette.h.cjc"
-        "src/q2/flex/capture.h.cjc"]
+        "src/q2/flex/capture.h.cjc" "src/q2/flex/software.h.cjc"]
    :sm64 ["src/sm64/src/game/camera_frame.h.cjc" "src/sm64/src/game/fog.h.cjc"]
    :marathon ["src/marathon/flex/mercator.h.cjc" "src/marathon/flex/lens.h.cjc"]})
 

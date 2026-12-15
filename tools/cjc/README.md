@@ -94,9 +94,27 @@ C translation unit. Run `bb tools/cjc/generate.clj --common` to generate
 
 The optional `:fn-prefix` places one identifier before every function's
 return type. Here it makes Emscripten retain and export `degrees` as
-`_degrees`. File-level `static` declares zero-initialized scalar, struct
-or fixed array storage before the first function. Both features require
-native source outputs (`.c`, `.cpp`, `.m` or `.mm`).
+`_degrees`. Use `:fn-prefix` only on native source outputs.
+
+### Native definitions and prototypes
+
+[Quake II](../../src/q2/flex/software.h.cjc) defines its renderer in a
+header included by one translation unit.
+
+```clojure
+(extern q2-flex-upload [slot :- int, w :- int, h :- int, pixels :- (* (const void)), :-> void])
+(var flex-face -1)
+(static flex-menu :- qboolean)
+```
+
+- `extern` emits a function prototype. Use it when the caller supplies the
+  declaration. The native compiler checks calls against that prototype.
+- File-level `var` defines externally visible storage. File-level `static`
+  keeps it private. Use these in native sources or a single-owner header
+  with exported definitions. Omitted initializers get C's zero initialization.
+- Inside a function, `(static rgba :- (* (typedef Uint32)))` starts as a
+  null pointer and persists between calls. `(cast size_t w)` converts
+  before multiplication. `(const vec3_t)` qualifies a native parameter.
 
 ## Signatures and native fields
 
