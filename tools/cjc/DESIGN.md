@@ -306,6 +306,11 @@ still occupies one source line.
 
 ## Declaration-only headers
 
+[Mario’s public interface](../../src/sm64/src/game/flexfov.h.cjc) uses
+`extern` for both objects and functions. Preserve each engine typedef.
+For example, `(* (typedef Vec4f))` points to the whole four-element array.
+Replacing that with a pointer to one float would change indexing.
+
 [Manifold Garden’s channel](../../src/manifold/Channel.h.cjc) carries
 plain C packets between Win64 and macOS. A named `defstruct` emits a
 struct tag. Wrapping the name in `typedef` emits an anonymous struct with

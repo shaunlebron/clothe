@@ -27,7 +27,8 @@
         "src/q1/WinQuake/flex/state.h.cjc" "src/q1/WinQuake/flex/capture.h.cjc"]
    :q2 ["src/q2/flex/particle.h.cjc" "src/q2/flex/palette.h.cjc"
         "src/q2/flex/capture.h.cjc" "src/q2/flex/software.h.cjc"]
-   :sm64 ["src/sm64/src/game/camera_frame.h.cjc" "src/sm64/src/game/fog.h.cjc"]
+   :sm64 ["src/sm64/src/game/flexfov.h.cjc"
+          "src/sm64/src/game/camera_frame.h.cjc" "src/sm64/src/game/fog.h.cjc"]
    :marathon ["src/marathon/flex/mercator.h.cjc" "src/marathon/flex/lens.h.cjc"
               "src/marathon/flex/mesh.h.cjc" "src/marathon/flex/passes.h.cjc"]})
 
@@ -114,7 +115,10 @@
     (let [file (fs/file root source)]
       (compile/compile! file (fs/path (fs/parent file) "_cjc")
                         (if check? #{"--check"} #{})
-                        (when (= port :halo) {:include-paths halo-includes}))))
+                        (case port
+                          :halo {:include-paths halo-includes}
+                          :sm64 {:include-paths {"freeze.h" "../../../../../src/_common/freeze.h"}}
+                          nil))))
   (when (targets :common)
     (doseq [header camera-headers]
       (generate-header header (if check? #{"--check"} #{})))
