@@ -1,0 +1,140 @@
+(ns manifold.Aim.h {:outputs [:c-header]})
+
+(defn member [obj :- Object offset :- int :-> Object]
+  (deref (ObjectAt obj offset)))
+
+(defn dot [a :- Position b :- Position :-> float]
+  (+ (* a.x b.x) (* a.y b.y) (* a.z b.z)))
+
+;; For unit quaternions |dot| is cos(half the shortest rotation angle).
+(defn similarity [a :- Rotation b :- Rotation :-> float]
+  (local d :- float (+ (* a.x b.x) (* a.y b.y) (* a.z b.z) (* a.w b.w)))
+  (* d d))
+
+(defn compose [a :- Rotation b :- Rotation :-> Rotation]
+  (init Rotation
+    (- (+ (* a.w b.x) (* a.x b.w) (* a.y b.z)) (* a.z b.y))
+    (+ (- (* a.w b.y) (* a.x b.z)) (* a.y b.w) (* a.z b.x))
+    (+ (- (+ (* a.w b.z) (* a.x b.y)) (* a.y b.x)) (* a.z b.w))
+    (- (* a.w b.w) (* a.x b.x) (* a.y b.y) (* a.z b.z))))
+
+;; Accept a new press during a turn without repeating the landing press.
+(defn GravityHeld [key :- Object method :- Object :-> _Bool]
+  (local held :- _Bool (HeldInput key method))
+  (when (or (not held) (not flexActive) (and (not changing) (not spring.player)))
+    (return held))
+  (ButtonDown key method))
+
+;; Decay only the landing discontinuity. Walking and looking around apply
+;; in full on every frame, including the first one on the new floor.
+(defn applySpring [view :- (* View) time :- float :-> void]
+  (local x :- float (* 24f (- time spring.start)))
+  (when (or (< x 0) (>= x 12))
+    (set! spring.player 0)
+    (return))
+  ;; Approximate exp(-x) by squaring exp(-x/256) eight times.
+  (local u (/ x 256f))
+  (var decay (- 1 (* u (- 1 (* u (- 0.5f (/ u 6)))))))
+  (dotimes [i 8] (set! decay (* decay decay)))
+  (local weight (* (+ 1 x) decay))
+  (local e :- Position spring.offset.eye)
+  (set! view->eye.x (+ view->eye.x (* weight e.x)))
+  (set! view->eye.y (+ view->eye.y (* weight e.y)))
+  (set! view->eye.z (+ view->eye.z (* weight e.z)))
+  (local delta :- Rotation (Slerp (init Rotation 0 0 0 1) spring.offset.pose weight 0))
+  (set! view->pose (compose delta view->pose)))
+
+(defn AimJump
+  [player :- Object wall :- Position normal :- Position forced :- Object method :- Object :-> void]
+  (when (not flexActive)
+    (JumpTo player wall normal forced method)
+    (return))
+  (local transform :- Object (Transform (member player 0x38) 0))
+  (GetPosition transform (addr departure.eye) 0)
+  (GetRotation transform (addr departure.pose) 0)
+  (set! tracked departure.pose)
+  (when (= spring.player player) (applySpring (addr departure) (GameTime 0)))
+  (set! lastRay (Forward transform 0))
+  ;; Within 20 degrees of the new down direction prefer Relative Pitch.
+  (local vertical (dot lastRay normal))
+  (set! keepAim (or AIM_DIRECTION (<= (- vertical) 0.93969262f)))
+  (set! finalView (if (and (< vertical 0.999999f) (> vertical -0.999999f))
+                    (LookRotation lastRay normal 0)
+                    tracked))
+  (set! changing player)
+  (set! wallTurn 0)
+  (JumpTo player wall normal forced method)
+  (when (not wallTurn) (set! changing 0)))
+
+(defn CompareTurn [player :- Object turn :- Object method :- Object :-> Object]
+  (when (= changing player) (set! wallTurn turn))
+  (StartTurn player turn method))
+
+;; On the first tick choose the smaller full turn and request Instant once.
+(defn TurnDelta [turn :- Object :-> float]
+  (when (= turn wallTurn)
+    (local start :- Rotation (deref (RotationAt turn 0x5c)))
+    (local end :- Rotation (deref (RotationAt turn 0x7c)))
+    (when (and (not AIM_DIRECTION)
+               (<= (similarity tracked finalView) (+ (similarity start end) 1e-6f)))
+      (set! keepAim 0))
+    (set! (deref (IntAt turn 0x6c)) 1)
+    (set! wallTurn 0))
+  (UnscaledDelta 0))
+
+(defn alignAim [player :- Object d :- Position :-> void]
+  (local x (dot d (BodyRight player 0)))
+  (local z (dot d (BodyForward player 0)))
+  (local y (dot d (BodyUp player 0)))
+  (local flat :- float (__builtin_sqrtf (+ (* x x) (* z z))))
+  (local degrees 57.29578f)
+  (when (> flat 0.0015f)
+    (local body (member player 0x30))
+    (var angles :- Position (LocalAngles body 0))
+    (local yaw :- float (* degrees (AimAtan x z 0)))
+    (set! angles.y (+ angles.y yaw))
+    (set! (deref (FloatAt player 0x134)) angles.y)
+    (SetAngles body angles 0))
+  ;; Stock mouse look stops five degrees short of the new vertical.
+  (local look (member player 0x60))
+  (when (not= extendedLook look)
+    (set! originalMin (deref (FloatAt look 0x18)))
+    (set! originalMax (deref (FloatAt look 0x1c)))
+    (set! extendedLook look))
+  (set! (deref (FloatAt look 0x18)) -90f)
+  (set! (deref (FloatAt look 0x1c)) 90f)
+  (ForceLook look (* degrees (AimAtan y flat 0)) 0))
+
+(defn trackAim [transform :- Object original :- (* View) :-> int]
+  (local player :- Object (Player 0))
+  (when (and extendedLook (not flexActive))
+    (when (and player (= (member player 0x60) extendedLook))
+      (set! (deref (FloatAt extendedLook 0x18)) originalMin)
+      (set! (deref (FloatAt extendedLook 0x1c)) originalMax))
+    (set! extendedLook 0))
+  (when (or (not flexActive) (not= changing player))
+    (set! wallTurn 0)
+    (set! changing 0))
+  (when (or (not flexActive) (not= spring.player player)) (set! spring.player 0))
+  (local landed (and changing (not wallTurn) (not (Rotating player 0))))
+  (when (and (not landed) (not spring.player)) (return 0))
+  (local time :- float (GameTime 0))
+  (when landed
+    (set! changing 0)
+    (when keepAim (alignAim player lastRay)))
+  (GetPosition transform (addr original->eye) 0)
+  (GetRotation transform (addr original->pose) 0)
+  (when landed
+    (local a :- Position departure.eye)
+    (local b :- Position original->eye)
+    (local q :- Rotation original->pose)
+    (set! spring.player player)
+    (set! spring.start time)
+    (set! spring.offset.eye (init Position (- a.x b.x) (- a.y b.y) (- a.z b.z)))
+    (set! spring.offset.pose (compose departure.pose (init Rotation (- q.x) (- q.y) (- q.z) q.w))))
+  (var view :- View (deref original))
+  (applySpring (addr view) time)
+  (when (not spring.player) (return 0))
+  (SetPosition transform (addr view.eye) 0)
+  (SetRotation transform (addr view.pose) 0)
+  1)
