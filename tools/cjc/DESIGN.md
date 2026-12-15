@@ -74,6 +74,7 @@ what the pointer can access.
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
+| `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Preserve a named reference parameter so a callback operates on the caller’s state. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
@@ -254,6 +255,14 @@ Write `(options.complete mask)` for that case and `(call handlers i x)` for
 an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
 appears once in the emitted call. Native evaluation order applies.
+
+## C++ reference parameters
+
+[Doom’s scene](../../src/doom/flex/scene.h.cjc) passes `FRenderState &state`
+through several methods. Write `state :- (& FRenderState)` on the parameter
+and call `(state.SetViewport ...)`. The ampersand belongs to the declaration.
+Use `addr` for an address expression. This spelling is a CJC adaptation of
+C++ declarators. It carries no ownership or lifetime analysis.
 
 ## C++ qualified calls
 

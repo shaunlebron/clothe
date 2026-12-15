@@ -454,7 +454,7 @@
         (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
         (let [x (second form)
               t (or (when (= op 'static) (binding-type (last form)))
-                    (struct-type (last form)) (array-type (last form) (= op 'static)))]
+                    (typedef-name (last form)) (struct-type (last form)) (array-type (last form) (= op 'static)))]
           (check (and (:native? ctx) (simple-symbol? x) (not= 'void t)
                       (not (:readonly t)) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
@@ -479,6 +479,8 @@
   (mapv (fn [[x sep t]]
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
           (let [type (or (binding-type t) (typedef-name t)
+                         (when (and (symbol? form) (seq? t) (= '& (first t)) (= 2 (count t)) (host-name? (second t)))
+                           {:reference (second t)})
                          (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
                            {:qualified (second t) :readonly true})
                          (when (and (seq? t) (= 'array (first t))) (array-type t static?)))]
@@ -512,7 +514,7 @@
                  (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
       (doseq [p params]
         (check (or (valid? (tag p))
-                   (and (:native? ctx) (or (:qualified (tag p)) (:record (tag p)) (:pointer (tag p)) (:element (tag p)))))
+                   (and (:native? ctx) (or (:qualified (tag p)) (:reference (tag p)) (:record (tag p)) (:pointer (tag p)) (:element (tag p)))))
                "Invalid parameter type or missing array length" p)
         (check-fresh (:globals ctx) p))
       (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
@@ -529,6 +531,7 @@
     [:c vec2] "flex_vec2"
     [:c vec3] "flex_vec3"
     (cond
+      (:reference t) (str (identifier (:reference t)) " &")
       (:qualified t) (str "const " (identifier (:qualified t)))
       (:struct t) (str "struct " (identifier (:struct t)))
       (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t)) " *")
@@ -620,7 +623,7 @@
     (cond
       (:element t) (array-declaration (identifier x) t)
       (map? (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
-      :else (str (type-name target t) (when-not (or (:record t) (:pointer t)) " ") (identifier x)))))
+      :else (str (type-name target t) (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
 
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]

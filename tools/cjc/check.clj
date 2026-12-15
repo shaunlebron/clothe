@@ -250,10 +250,13 @@ int main(void) {
       (run {} exe))
     (let [forms (compiler/read-forms
                   "(defn limit [value :- int, :-> int] (std/clamp value 2 64))
-                   (defn apply-limit [:-> int] (sample-api/set-value (limit 65)) 0)")]
-      (spit client (str "#include <algorithm>\nnamespace sample_api { int v; void set_value(int i) { v=i; } }\n"
+                   (defn apply-limit [state :- (& Status), :-> void]
+                     (var value :- (typedef Sample))
+                     (sample-api/set-value (limit value.count))
+                     (set! state.result (sample-api/result)))")]
+      (spit client (str "#include <algorithm>\nnamespace sample_api { int v; void set_value(int i) { v=i; } int result() { return v; } }\nstruct Status { int result; }; struct Sample { int count = 65; };\n"
                         (compiler/emit :c forms {})
-                        "int main() { apply_limit(); return sample_api::v != 64; }"))
+                        "int main() { Status state{}; apply_limit(state); return state.result != 64; }"))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe)
       (assert (try (compiler/emit :c forms {:shared? true}) false
@@ -488,6 +491,8 @@ int main(void) {
                "(enum A A) (defn f [:-> int] A)"
                "(enum [A 1] A)"
                "(enum [A])"
+               "(defn f [state :- (& void), :-> int] 0)"
+               "(defn f [state :- (& Foo Bar), :-> int] 0)"
                "(enum [A 1 2])"
                "(defstruct (typedef int) [x :- int])"
                "(include \"../other.h\") (defn f [:-> int] 1)"]]

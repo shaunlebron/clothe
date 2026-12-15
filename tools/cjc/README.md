@@ -269,6 +269,11 @@ across calls within the translation unit. Both forms also accept arrays.
 For a function-local scalar that persists, give `static` a literal value,
 as in `(static progress 0f)` or `(static released :- double -1000.0)`.
 Its value is mutable. Calls and other expressions cannot initialize it.
+For C++ reference parameters, `state :- (& FRenderState)` emits
+`FRenderState &state`. Use a dot to call methods on the reference.
+`(var projection :- (typedef VSMatrix))` emits `VSMatrix projection;`
+and leaves initialization to the native type.
+
 In a native module compiled as C++ or Objective-C++, `(std/move flags)`
 emits `std::move(flags)`. Only a function name can carry this qualifier.
 Each part follows the usual hyphen-to-underscore rule. The host must
