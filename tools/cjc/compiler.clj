@@ -309,13 +309,12 @@
       (let [[receiver & operands] args
             [parts tail] (split-with #(not= '& %) operands)
             unary? (= 1 (count parts))
-            labels (take-nth 2 parts)
-            label? (if unary? simple-symbol? simple-keyword?)]
+            labels (take-nth 2 parts)]
         (check (and (:native? ctx) (seq parts)
                     (or (empty? tail) (and (not unary?) (next tail) (not-any? #{'&} (rest tail))))
                     (or unary? (even? (count parts)))
-                    (every? #(objc-label? label? %) labels))
-               "Expected #[receiver method] or #[receiver :label value ...]" form)
+                    (every? #(objc-label? simple-keyword? %) labels))
+               "Expected #[receiver :method] or #[receiver :label value ...]" form)
         {:op :message :type :native :owner (expression ctx locals receiver)
          :labels (mapv name labels)
          :args (mapv #(expression ctx locals %) (concat (take-nth 2 (rest parts)) (rest tail)))})

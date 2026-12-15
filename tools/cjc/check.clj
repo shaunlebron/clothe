@@ -350,17 +350,21 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
                   "(defn ^:export countMethod [:-> SEL] (objc/selector count))
                    (defn ^:export bindMethod [:-> SEL] (objc/selector :bind :atIndex))
                    (defn ^:export render [encoder :- id, :-> int]
-                     #[encoder :bind #[encoder source] :atIndex 2]
+                     #[encoder :bind #[encoder :source] :atIndex 2]
                      #[encoder :bind @\"name; #[]\" :atIndex 3]
-                     #[encoder count])")
+                     #[encoder :count 1]
+                     #[encoder :count])")
           code (compiler/emit :c forms {})]
       (assert (str/includes? code "@selector(count)"))
       (assert (str/includes? code "@selector(bind:atIndex:)"))
+      (assert (str/includes? code "[encoder count:1]"))
+      (assert (str/includes? code "[encoder count]"))
       (assert (str/includes? code "[encoder bind:[encoder source] atIndex:2]"))
       (assert (str/includes? code "[encoder bind:@\"name; #[]\" atIndex:3]"))
       (spit client (str "@interface Encoder
 - (id)source;
 - (void)bind:(id)source atIndex:(int)index;
+- (void)count:(int)n;
 - (int)count;
 @end\n" code))
       (doseq [lang ["objective-c" "objective-c++"]]
@@ -624,8 +628,8 @@ int main(void) {
   (let [literal (first (compiler/read-forms "  @\"a\\\"b\""))]
     (assert (= "a\"b" (:text literal)))
     (assert (= 3 (:col (meta literal)))))
-  (let [[message] (compiler/read-forms "; #[ignored label]\n  #[#[a device] :bind (get xs 0)]")]
-    (assert (= '(objc/send (objc/send a device) :bind (get xs 0)) message))
+  (let [[message] (compiler/read-forms "; #[ignored label]\n  #[#[a :device] :bind (get xs 0)]")]
+    (assert (= '(objc/send (objc/send a :device) :bind (get xs 0)) message))
     (assert (= {:row 2 :col 3} (select-keys (meta message) [:row :col])))
     (assert (= 5 (:col (meta (second message))))))
   (let [[name arg data] (compiler/read-forms "^:export run, cam->view.x {:values [0x1f +1 -2 1e3 true false 012 -0x20]}")]
@@ -841,15 +845,15 @@ int main(void) {
                "(defn f [:-> SEL] (objc/selector))"
                "(defn f [:-> SEL] (objc/selector :bind atIndex))"
                "(defn f [:-> SEL] (objc/selector :bad-name))"
-               "(defn f [:-> void] #[enc count & 1])"
+               "(defn f [:-> void] #[enc :count & 1])"
                "(defn f [:-> void] #[enc :bind 1 &])"
                "(defn f [:-> void] #[enc :bind 1 & 2 & 3])"
-               "(defn f [:-> void] #[enc :bind])"
+               "(defn f [:-> void] #[enc bind])"
                "(defn f [:-> void] #[enc bind 1])"
                "(defn f [:-> void] #[enc :bind 1 :atIndex])"
                "(defn f [:-> void] #[enc :bind 1 atIndex 2])"
                "(defn f [:-> void] #[enc :not-valid 1])"
-               "(defn f [:-> void] #[enc not-valid])"
+               "(defn f [:-> void] #[enc :not-valid])"
                "(defn f [:-> void] (local row :- (& (const Row)) source) (set! row.count 1))"
                "(defn f [state :- (& void), :-> int] 0)"
                "(defn f [state :- (& (const Status)), :-> void] (set! state.value 2))"

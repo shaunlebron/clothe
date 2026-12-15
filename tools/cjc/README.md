@@ -353,14 +353,15 @@ For a function-local scalar that persists, give `static` a literal value,
 as in `(static progress 0f)` or `(static released :- double -1000.0)`.
 Its value is mutable. Calls and other expressions cannot initialize it.
 
-For Objective-C messages, put the receiver first. Use a bare method name
-when there are no arguments. Otherwise each keyword names the selector
-part for the value that follows it.
+For Objective-C messages, put the receiver first. Always use a keyword
+for the method. A keyword by itself sends a zero-argument message. Each
+keyword followed by a value supplies one labeled argument. For example,
+`#[obj :count]` emits `[obj count]` and `#[obj :count n]` emits `[obj count:n]`.
 
 ```clojure
-#[queue commandBuffer]
+#[queue :commandBuffer]
 #[enc :setFragmentTexture detail :atIndex 6]
-#[#[queue commandBuffer] commit]
+#[#[queue :commandBuffer] :commit]
 #[lib :newFunctionWithName @"project"]
 ```
 
@@ -376,9 +377,9 @@ For a variadic method, put `&` after the last labeled argument.
 `[NSString stringWithFormat:@"%@: %@", message, path]`. The trailing values keep their order.
 
 An Objective-C selector is the method name, including its argument labels.
-You can look it up without sending a message. Omit the receiver and argument
-values from the message. A symbol names a
-zero-argument method. Each keyword adds a colon, including the last one.
+A standalone selector contains no argument values to tell `count` and
+`count:` apart. In `objc/selector`, a symbol names a zero-argument method.
+Each keyword adds a colon, including the last one.
 `(objc/selector count)` emits `@selector(count)`, and
 `(objc/selector :orderWindow :relativeTo)` emits `@selector(orderWindow:relativeTo:)`.
 The [shared window helper](../../src/_common/Hidden.h.cjc) uses the selector

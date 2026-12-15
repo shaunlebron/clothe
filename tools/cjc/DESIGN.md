@@ -466,15 +466,16 @@ the workers finish.
 ## Objective-C messages
 
 In [Unity’s Metal draw](../../src/_common/unity/metal/render.h.cjc),
-`#[enc endEncoding]` emits `[enc endEncoding]`. A message with
+`#[enc :endEncoding]` emits `[enc endEncoding]`. A message with
 arguments alternates selector keywords and values. Preserve the spelling
 of each keyword because it names part of a native method. The receiver can
 itself be a call, such as `(metal->buffer)`, or a nested message.
-A keyword’s leading colon becomes the selector’s trailing colon.
+Shaun chose keywords for every method component so a reader can always
+spot the method after the receiver. A value after a keyword adds the colon
+in Objective-C. A lone keyword sends a zero-argument message.
 [Clozure Common Lisp](https://ccl.clozure.com/manual/chapter14.4.html)
-also alternates labels and values. Sqwift also uses `:label value` for Swift argument labels. CJC preserves
-the first Objective-C selector component as a label when it takes an argument.
-It uses
+alternates labels and values. Sqwift uses `:label value` for Swift argument labels. CJC preserves
+the first Objective-C selector component even with no arguments. It uses
 `#[...]` to distinguish a send from a vector or a preprocessor directive. Clang checks the selector
 and ARC ownership rules. The Unity texture helper uses `(objc/bridge Texture (get view->textures index))`
 to borrow a Metal object from a plug-in slot without a transfer of ownership.
@@ -569,8 +570,8 @@ The weak session window stays in the Objective-C++ host.
 ## Objective-C selectors
 
 [Hidden.h.cjc](../../src/_common/Hidden.h.cjc) looks up a window method
-before replacing it. CJC’s `objc/selector` borrows the labels from our
-Objective-C message syntax. A bare symbol has no colon. Each keyword
+before replacing it. Standalone selectors have no argument
+values. In `objc/selector`, a bare symbol has no colon. Each keyword
 contributes one colon, so `(objc/selector :orderWindow :relativeTo)`
 matches `#[window :orderWindow mode :relativeTo other]`. Clang checks
 the selector. A C++ `using` alias keeps the saved implementation and
