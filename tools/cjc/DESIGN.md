@@ -71,7 +71,7 @@ what the pointer can access.
 | `[x :- float, :-> float]` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Reserve keywords for grammar. Put the result at the end of the parameter vector. Use the same annotation for fields and locals. |
 | `(* T)`, `(const T)`, `(array int 4)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
-| `#(when ...)`, `#(if ...)` | CJC uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A flag with value zero disables the branch. |
+| `#(when ...)`, `#(if ...)` | CJC uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
@@ -301,6 +301,13 @@ in particular builds. The [Manifold camera](../../src/manifold/Camera.h.cjc)
 can call `trackAim` only in the play and gravity builds. CJC checks both
 branches and emits scoped blocks. Clang evaluates the flags. Use ordinary
 `when` and `if` for decisions made during play.
+
+[Freeze](../../src/_common/freeze.h.cjc) needs either two browser
+prototypes or two desktop definitions with the same names. A single
+`#(if ...)` around the module body lets the compiler check each side
+independently. Keep separate declarations and function signatures
+inside each alternative. The native preprocessor still selects the
+implementation, so one generated header serves both builds.
 
 The [CJC reader](reader.clj) reserves `#(...)` for preprocessor directives.
 Clojure uses this spelling for anonymous functions, and Edamame rejects

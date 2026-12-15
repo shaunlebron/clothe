@@ -423,6 +423,17 @@ struct Row {
       (assert (try (compiler/emit :c (compiler/read-forms "(defn f [:-> void] #(when MODE (return)))")
                                   {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
+    ;; Alternatives can share an exported name. Both bodies must check.
+    (let [choice "#(if (defined MODE)
+                     (defn ^:export select-mode [:-> int] 1)
+                     (defn ^:export select-mode [:-> int] 0))"]
+      (spit source (str (emit "" choice) "\nint main(void) { return select_mode() != EXPECT; }"))
+      (doseq [[expect defs] [[0 []] [1 ["-DMODE=0"]] [1 ["-DMODE=1"]]]]
+        (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
+        (run {} exe))
+      (doseq [target [:c :glsl]]
+        (assert (try (compiler/emit target (compiler/read-forms choice) {:shared? true}) false
+                     (catch clojure.lang.ExceptionInfo _ true)))))
     (let [pointer "(defn identity-ptr [p :- (* (const char)), :-> (* (const char))] p)"]
       (spit source (str (emit "" (str "(extern label [:-> (* (const char))]) " pointer))
                         "const char *label(void) { return \"ok\"; }\n"
@@ -437,7 +448,13 @@ struct Row {
                       "int main(void) { store(0); return test() != 5; }"))
     (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
     (run {} exe)
-    (doseq [bad ["(defn f [:-> void] (return 1))"
+    (doseq [bad ["#(if MODE (defn f [:-> int] 0) (defn f [:-> int] (return)))"
+                 "#(if (defined A B) (extern f [:-> int]) (extern g [:-> int]))"
+                 "#(if MODE (do) (extern f [:-> int]))"
+                 "#(if MODE (extern f [:-> int]))"
+                 "(defn f [:-> void] (cast float 1))"
+                 "(defn f [:-> void] (cast void))"
+                 "(defn f [:-> void] (return 1))"
                  "(defn f [:-> void] (set! (deref) 1))"
                  "(defn f [:-> int] (local saved 0) (set! saved 1) saved)"
                  "(defn f [:-> int] (local last-ms 0) (set! last_ms 1) last-ms)"

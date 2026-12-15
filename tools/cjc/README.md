@@ -465,6 +465,19 @@ Combine flag names with `and`, `or` and `not`. Each branch has its own scope.
 `#(when ...)` takes one or more statements. Give `#(if ...)` two statements and
 use `do` to group several. See [the camera](../../src/manifold/Camera.h.cjc).
 
+A single `#(if ...)` can also wrap the entire body after `ns`. Both sides
+are complete native modules, each with its own declarations. Use
+`(defined NAME)` for a presence test, which succeeds even for `NAME=0`.
+
+```clojure
+#(if (defined __EMSCRIPTEN__)
+  (extern flex-game-frozen [:-> int])
+  (defn flex-game-frozen [:-> int] 0))
+```
+
+[Freeze](../../src/_common/freeze.h.cjc) groups several definitions with
+`do` and uses `(cast void delta)` to mark an unused parameter.
+
 ### Native includes
 
 ```clojure

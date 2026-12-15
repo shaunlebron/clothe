@@ -412,6 +412,8 @@
 (defn flag-condition [form]
   (cond
     (simple-symbol? form) (identifier form)
+    (and (seq? form) (= 'defined (first form)) (= 2 (count form)) (simple-symbol? (second form)))
+    (str "defined(" (identifier (second form)) ")")
     (and (seq? form) (= 'not (first form)) (= 2 (count form)))
     (str "!" (flag-condition (second form)))
     (and (seq? form) (#{'and 'or} (first form)) (<= 3 (count form)))
@@ -447,6 +449,9 @@
                            [(expression ctx env label) (analyze-block ctx env [branch])])
                          pairs)
          :otherwise (when (odd? (count body)) (analyze-block ctx env [(last body)]))})
+      cast
+      (do (check (= arg 'void) "Only a cast to void can stand alone" form)
+          {:op :call :value (expression ctx env form)})
       (set! set-in!)
       (let [direct? (and (= op 'set!) (= 1 (count body)))]
         (check (or direct? (= 2 (count body))) "Expected assignment target and value" form)
@@ -849,6 +854,17 @@
         (check (and (#{:reads :writes} access) (name-vector? names))
                "Expected :reads or :writes followed by a vector of unqualified names" entry)))))
 
+;; A whole-module conditional gives each implementation its own declarations
+;; and signatures. Neither branch contributes bindings to the other.
+(defn module-choice [forms]
+  (let [form (first forms)]
+    (when (and (seq? form) (= 'pp/if (first form)))
+      (check (and (= 1 (count forms)) (= 4 (count form)))
+             "Expected a single #(if flag then else) around the module body" form)
+      (let [[_ condition yes no] form
+            branch (fn [x] (if (and (seq? x) (= 'do (first x))) (rest x) [x]))]
+        [(flag-condition condition) (branch yes) (branch no)]))))
+
 (defn read-module [source]
   (let [[decl & forms] (read-forms source)
         opts (when (seq? decl) (nth decl 2 nil))
@@ -860,7 +876,7 @@
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
     (when (= 4 (count decl)) (check-globals (last decl)))
-    (doseq [form (cons decl forms)
+    (doseq [form (cons decl (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms))
             :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
             x (tree-seq coll? seq form)
             :when (:export (meta x))]
@@ -999,7 +1015,12 @@
 
 (defn emit [target forms options]
   (binding [*vector-names* (or (:vector-names options) {})]
-    (emit-forms target forms options)))
+    (if-let [[test yes no] (module-choice forms)]
+      (do (check (and (= target :c) (not (:shared? options)))
+                 "Module alternatives require a native-only target" (first forms))
+          (str "#if " test "\n" (emit-forms target yes options)
+               "\n#else\n" (emit-forms target no options) "\n#endif\n"))
+      (emit-forms target forms options))))
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."
