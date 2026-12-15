@@ -102,7 +102,12 @@ names a registered input from the repository root. Expand it once during generat
   the experiment. Keep unimplemented proposals in the goal.
 
 See the [native source survey](../../goals/survey-cjc-native-coverage.md)
-for the file-by-file assessment and proposed experiments.
+for the file-by-file assessment and proposed experiments. The
+[native trials](../../goals/cjc-native-boundaries.md) illustrate the boundary.
+Marathon's lens and mesh share a scale factor and can use the same
+projection code as the shader. Quake II's particle loop reads best beside
+its local tables. A host typedef can express a pointer to an array if a
+future module needs one.
 
 ## Native selectors
 
@@ -195,13 +200,13 @@ its function, as with the independent frame visibility timer.
 
 Every camera function needs the same export macro. Declare it once with
 `:fn-prefix` in the namespace. The host compiler expands the identifier.
+Reserve this for modules whose functions all share that requirement.
+The CJC compiler needs no Emscripten-specific logic.
 
 Keep linkage in the module so direct compilation and repository builds
 agree. In a native header, `:exports [FlexParticle]` gives that definition
 external linkage. Other helpers stay private. Unlike `:globals`, this option
 affects the emitted code.
-Reserve this for modules whose functions all share that requirement.
-The CJC compiler needs no Emscripten-specific logic.
 
 Write the qualifier on the element, as in `(array (const float) 3)`.
 Passing a writable array to a reader preserves its storage and identity.
