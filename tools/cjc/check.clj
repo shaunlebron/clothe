@@ -521,7 +521,7 @@ int main(void) {
         targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"
-                                   "src/_common/webgl/camera.c.cjc"]
+                                   "src/_common/quake_board.h.cjc" "src/_common/webgl/camera.c.cjc"]
                                   (mapcat val cjc.generate/port-sources)
                                   (map #(str % ".cjc") cjc.generate/camera-headers)
                                   (map #(str (first %) ".in") targets) (map second targets)))]

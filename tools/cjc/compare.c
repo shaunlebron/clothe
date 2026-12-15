@@ -526,6 +526,52 @@ static mspriteframe_t drawn;
 #define VectorCopy(a,b) memcpy(b,a,sizeof(float)*3)
 #define DotProduct(a,b) (a[0]*b[0]+a[1]*b[1]+a[2]*b[2])
 static float Length(float *v) { return sqrtf(DotProduct(v,v)); }
+static float VectorNormalize(float *v) {
+    float n = (float)sqrt(DotProduct(v,v));
+    if (n) for (int i=0; i<3; ++i) v[i] *= 1/n;
+    return n;
+}
+#define CrossProduct reference_board_cross
+#include "quake_board.h"
+#undef CrossProduct
+
+static int quake_boards(void) {
+    const float eye[] = {0,0,0}, forward[] = {1,0,0};
+    const float poses[][6] = {{0,-1,0,0,0,1}, {0,0,1,0,1,0}, {-0.f,0,-1,0,-1,0}};
+    const float offsets[] = {-1,-.0001f,-.00001f,0,.00001f,.0001f,1};
+    int count = 0;
+    for (int game=1; game<=2; ++game)
+    for (int pose=0; pose<3; ++pose)
+    for (int x=0; x<7; ++x)
+    for (int z=-1; z<=1; ++z)
+    for (int step=0; step<=8; ++step) {
+        const float *right = poses[pose], *up = right+3;
+        float origin[] = {offsets[x],0,(float)z}, weight = step/8.f;
+        float got[3][3], ref[3][3];
+        flex_quake_board(origin,eye,forward,right,up,weight,game==1 ? right[0] : 0,
+                         got[0],got[1],got[2]);
+        float *r=ref[0], *u=ref[1], *f=ref[2];
+        VectorCopy(origin,f);
+        if (!VectorNormalize(f)) VectorCopy(forward,f);
+        r[0]=f[1]; r[1]=-f[0]; r[2]=0;
+        if (VectorNormalize(r)<.0001f) {
+            r[0]=right[0]; r[1]=right[1]; r[2]=0;
+            if (!VectorNormalize(r)) {
+                if (game==2) r[0]=0;
+                r[1]=-1;
+            }
+        }
+        reference_board_cross(r,f,u);
+        VectorNormalize(u);
+        reference_board_blend(right,up,r,u,weight);
+        reference_board_cross(u,r,f);
+        if (memcmp(got,ref,sizeof got)) return 1;
+        ++count;
+    }
+    printf("%d Quake sprite frames identical\n",count);
+    return 0;
+}
+
 static void FlexBoard(float *origin, float *right, float *up, float *forward) {
     if (right != r_spritedesc.vright || up != r_spritedesc.vup || forward != r_spritedesc.vpn ||
         memcmp(origin,r_entorigin,sizeof r_entorigin)) abort();
@@ -591,7 +637,7 @@ static int coverage(void) {
 #ifdef __clang__
     if (check_portal_matrix()) return 1;
 #endif
-    if (check_doom_angles() || check_quake_views() || check_palette()) return 1;
+    if (check_doom_angles() || check_quake_views() || quake_boards() || check_palette()) return 1;
     if (table_test(0) != 3 || table_test(1) != 18) return 1;
     if (particles() || remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
     for (int mask=0; mask<64; ++mask) {
