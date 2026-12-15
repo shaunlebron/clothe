@@ -12,7 +12,7 @@ comparison suite. Run these commands from the repository root.
 
 Run `bb tools/cjc/generate.clj` before building directly in an engine tree.
 The launcher, patcher, film editor and CJC checks generate their inputs
-automatically. Use `--common` for shared files. Both `--q1` and `--manifold`
+automatically. Use `--common` for shared files. `--q1`, `--marathon` and `--manifold`
 include the shared files plus the selected port's header. Use `--film`
 for the film shader alone. With `--check`, the command
 checks all outputs without writing and reports missing or stale files.
@@ -336,7 +336,9 @@ Use the optional `:refer` vector to show which names a module uses from a
 project header. Write unqualified CJC symbols, including struct tags, functions
 and tables. Usually leave standard library includes bare.
 
-Both forms emit an ordinary C `#include`. CJC checks the shape of the list
+Both forms emit an ordinary C `#include`. Include paths may have
+subdirectories, as in `(include "_cjc/projection.h" :refer [flex-latitude])`.
+The host compiler searches its include paths. CJC checks the shape of the list
 only. Listed names create no bindings, and unlisted names remain available.
 The native compiler checks the declarations.
 

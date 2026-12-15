@@ -687,7 +687,7 @@
            (conj lines (str "static " (declaration target (vary-meta arg assoc :tag t)) ";\n"))])
         include
         (let [[option names] more]
-          (check (and (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
+          (check (and (string? arg) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.h" arg))
                  "Expected a local header name" form)
           ;; :refer documents dependencies without introducing bindings.
           (check (or (empty? more)

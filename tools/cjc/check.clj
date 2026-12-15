@@ -500,7 +500,8 @@ int main(void) {
         targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"
-                                   "src/_common/webgl/camera.c.cjc" cjc.generate/particle-source]
+                                   "src/_common/webgl/camera.c.cjc"]
+                                  (vals cjc.generate/port-sources)
                                   (map #(str % ".cjc") cjc.generate/camera-headers)
                                   (map #(str (first %) ".in") targets) (map second targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
@@ -629,6 +630,10 @@ int main(void) {
       (println "C++" (run {} (out "cpp")))
       (apply run {} "emcc" "-sSINGLE_FILE" "-sENVIRONMENT=node" (concat flags [(out "wasm.js")]))
       (println "Wasm" (run {} "node" (out "wasm.js"))))
+    (doseq [test ["lens" "arcboard"]]
+      (run {} "c++" "-std=c++17" "-O2" "-I" (path "src/_common")
+           (path (str "tools/checks/marathon/" test ".cpp")) "-o" (out test))
+      (println "Marathon" (run {} (out test))))
     (run {} "cc" "-O2" (path "src/_common/bake_resolution.c") "-o" (out "bake"))
     (p/shell {:out (fs/file dir "table.h") :shutdown p/destroy} (out "bake"))
     (run {} "cmp" (path "src/_common/resolution_table.h") (out "table.h"))
