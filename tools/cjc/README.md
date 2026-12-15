@@ -113,8 +113,9 @@ header included by one translation unit.
   `(extern flex-face :- int)`. A header may contain just declarations. Use it when the caller supplies the
   declaration. The native compiler checks calls against that prototype.
 - File-level `var` defines externally visible storage. File-level `static`
-  keeps it private. Use these in native sources or a single-owner header
-  with exported definitions. Omitted initializers get C's zero initialization.
+  keeps a private copy per translation unit. Use file-level `var` only in a
+  native source or a single-owner header with exported definitions.
+  Omitted initializers get C's zero initialization.
 - Inside a function, `(static rgba :- (* (typedef Uint32)))` starts as a
   null pointer and persists between calls. `(cast size_t w)` converts
   before multiplication. `(const vec3_t)` qualifies a native parameter.

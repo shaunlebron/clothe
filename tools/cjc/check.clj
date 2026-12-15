@@ -418,7 +418,7 @@ int main(void) {
                "(defn f [:-> void] (dotimes [i (count-rows)] (break)))"
                "(defn f [:-> int] (local a :- (array int 2) [1 2.0]) (get a 0))"
                "(defn f [:-> int] (local a :- (array (const int) 1) [1]) (set! a 0 2) (get a 0))"
-               "(static x :- float) (defn f [:-> float] x)"
+               "(var x :- float) (defn f [:-> float] x)"
                "(defn f [a :- (array float 3) :-> void] (set! a 0 1f))
                 (defn g [x :- (array (const float) 3) :-> void] (f x))"
                "(defn f [a :- (array int 3) :-> int] (get a 0))
@@ -533,6 +533,7 @@ int main(void) {
         targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/capture_debug.h.cjc"
+                                   "src/_common/controls.h.cjc"
                                    "src/_common/bake_sample.h.cjc" "src/_common/bake_resolution.c.cjc"
                                    "src/_common/quake_board.h.cjc" "src/_common/webgl/camera.c.cjc"]
                                   (mapcat val cjc.generate/port-sources)

@@ -148,7 +148,7 @@
                    int (when (= 1 n) 'int)
                    unsigned (when (= 1 n) 'unsigned)
                    (bit-and bit-or bit-xor bit-shift-left bit-shift-right)
-                   (when (and (= n 2) (every? #{:native 'int 'unsigned} types)) :native)
+                   (when (and (= n 2) (every? #(or (#{:native 'int 'unsigned} %) (host-name? %)) types)) :native)
                    if (when (and (= 3 n) (#{'bool 'int :native} (first types)))
                         (let [[_ yes no] types]
                           (cond
@@ -803,8 +803,10 @@
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
-        _ (check (or (empty? storage) (and (not shared?) (or (:source-output? options) (seq exports))))
-                 "File storage requires a native source or a header with exported definitions" (first storage))
+        _ (check (or (empty? storage)
+                     (and (not shared?) (or (:source-output? options) (seq exports)
+                                            (not-any? #(= 'var (first %)) decls))))
+                 "External storage requires a native source or a header with exported definitions" (first storage))
         [globals lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))]
     (check (or (seq forms) (and native? (some #(= 'extern (first %)) decls))) "Expected a function or extern" forms)

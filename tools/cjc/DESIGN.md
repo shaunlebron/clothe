@@ -223,6 +223,13 @@ source modules so the state has one owner. Putting it in a header would
 give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
+A native header can own private `static` state even when all its functions
+are private. Each translation unit gets its own copy. The [AppKit controls](../../src/_common/controls.h.cjc)
+use one copy per plug-in. Keep locks and event hookup in the host. Choose
+`advance-unity` or `advance-unreal` explicitly when stock FOV changes.
+Native flag typedefs can participate in bit operations. The host compiler
+checks the underlying integer type.
+
 A header with exported definitions already has one owning translation
 unit. Allow file storage there too. In [Quake II](../../src/q2/flex/software.h.cjc),
 `var` defines the basis that other renderer files read. File-level
