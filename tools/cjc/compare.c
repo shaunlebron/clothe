@@ -4,6 +4,12 @@
 #include "reference.h"
 
 #include "resolution.h"
+#define flex_resolution_tier reference_tier
+#define flex_face_sizes reference_sizes
+#include "reference_resolution.h"
+#undef flex_face_sizes
+#undef flex_resolution_tier
+
 #define flex_resolution_tier candidate_tier
 #include "trial/resolution.h"
 #undef flex_resolution_tier
@@ -19,7 +25,7 @@ static int tiers(void) {
             float samples[] = {nextafterf(edge, -INFINITY), edge, nextafterf(edge, INFINITY)};
             for (size_t i = 0; i < sizeof samples / sizeof *samples; ++i) {
                 for (size_t j = 0; j < sizeof caps / sizeof *caps; ++j) {
-                    int expected = flex_resolution_tier(samples[i], caps[j]);
+                    int expected = reference_tier(samples[i], caps[j]);
                     int actual = candidate_tier(samples[i], caps[j]);
                     if (actual != expected) {
                         fprintf(stderr, "tier pixels=%.9g cap=%d original=%d generated=%d\n",
@@ -32,6 +38,46 @@ static int tiers(void) {
         }
     }
     printf("%d tier comparisons identical\n", count);
+    return 0;
+}
+
+static int face_sizes(void) {
+    static const int views[][2] = {
+        {600, 800}, {799, 800}, {800, 800}, {1024, 768}, {1200, 800},
+        {1920, 1080}, {2400, 800}, {2401, 800}, {3840, 2160}, {600, 400}
+    };
+    static const float pitches[] = {-1.57079637f, -0.61f, 0, 0.39269908f, 0.93f, 1.57079637f};
+    static const int caps[] = {32, 384, 512, 600, 1024, 2048};
+    static const struct { float zoom, blend; int net; } modes[] = {
+        {-2, 0, 0}, {-2, 1, 0}, {-2, -0.01f, 0}, {-2, 0.01f, 0},
+        {-2, 0.99999994f, 0}, {-1, 0, 0}, {0.25f, 0, 0}, {-2, 0, 1}, {1, -1, 1}
+    };
+    int count = 0;
+#define EACH(i, array) for (size_t i = 0; i < sizeof(array) / sizeof((array)[0]); ++i)
+    for (int step = 1; step <= 24; ++step) {
+        float edge = step * 15.0f;
+        float angles[] = {nextafterf(edge, -INFINITY), edge, nextafterf(edge, INFINITY), edge - 7.5f};
+        EACH(i, angles) EACH(j, pitches) EACH(k, views) EACH(m, modes) EACH(c, caps) {
+            int width = views[k][0], height = views[k][1];
+            int expected[4], actual[4] = {-1, -1, -1, -1};
+            reference_sizes(expected, angles[i], pitches[j], width, height,
+                            modes[m].zoom, modes[m].blend, modes[m].net, caps[c]);
+            flex_face_sizes(actual, angles[i], pitches[j], width, height,
+                            modes[m].zoom, modes[m].blend, modes[m].net, caps[c]);
+            for (int group = 0; group < 4; ++group) {
+                if (actual[group] != expected[group]) {
+                    fprintf(stderr, "group=%d fov=%.9g pitch=%.9g %dx%d zoom=%g blend=%.9g "
+                            "net=%d cap=%d original=%d generated=%d\n", group, angles[i],
+                            pitches[j], width, height, modes[m].zoom, modes[m].blend,
+                            modes[m].net, caps[c], expected[group], actual[group]);
+                    return 1;
+                }
+                ++count;
+            }
+        }
+    }
+#undef EACH
+    printf("%d face sizes identical\n", count);
     return 0;
 }
 
@@ -121,5 +167,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || panini() || rays() || transitions() || tiers();
+    return worst > 1e-15 || panini() || rays() || transitions() || tiers() || face_sizes();
 }
