@@ -45,7 +45,7 @@ identical files and refuses to overwrite handwritten files. Use a separate
 build directory for modules with the same filename. Removing a format from
 `:outputs` leaves any old file in the build directory.
 
-Standalone native modules support scalar math, read-only integer tables and fixed arrays. The language includes typed
+Standalone native modules support scalar math, native tables and fixed arrays. The language includes typed
 `defn`, scoped `let`, `if`, `->`, arithmetic and math intrinsics.
 Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. A native-only function can also call itself
@@ -107,8 +107,10 @@ on both targets.
 
 This calls `sqrtf`, `ready` and `update_camera` directly. You can pass a
 result straight to another call or return it without a local. Bare uppercase identifiers
-such as `GL_TEXTURE_2D` pass through as native constants. Other variables
-must be bound. Use `--debug` to locate native compiler errors in the source.
+such as `GL_TEXTURE_2D` pass through as native constants. A simple name in
+receiver position in `get`, `get-in`, `set!` with a selector or `set-in!`
+can refer to native storage. Other variables must be bound. Use `--debug`
+to locate native compiler errors in the source.
 
 ### Embedding functions in a native host
 
@@ -234,10 +236,11 @@ Replace older `aget` and `aset` forms with these operations.
 
 ### Tables and fixed arrays
 
-- `(include "resolution_table.h" [flex-density :- int, 4])` includes a local
-  header and declares a read-only table with four indices. The C compiler
-  resolves the header. `(get-in flex-density [i j k group])` checks the rank and index types.
-  Elements must be usable as C integers.
+- `(include "resolution_table.h")` emits `#include "resolution_table.h"`.
+  Write `(get-in flex-density [i j k group])` to read the table. The native
+  compiler uses the header to check the access, including whether a write
+  is legal. CJC checks known index types. It cannot check bounds or tell
+  whether a partial access was intentional.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
 - `(dotimes [group 4] ...)` introduces a scoped integer index with a positive
   literal bound. `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.

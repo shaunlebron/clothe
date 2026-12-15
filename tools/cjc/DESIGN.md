@@ -20,8 +20,8 @@ and evidence in [goals](../../goals), and rendering behavior in the
    that difference because the declaration and every subsequent `set!`
    are easy to spot in a loop. A bare binding stays immutable.
 3. **Extend a pattern before inventing another one.** Keywords are grammar.
-   `x :- float` reads the same in a parameter list, a binding and a table
-   declaration. Put the result in that same signature vector with `:->`.
+   `x :- float` reads the same in a parameter list and a binding.
+   Put the result in that same signature vector with `:->`.
    Repeating index and bound pairs in `[i 2 j 2 k 2]` visibly adds loops.
 4. **Let native details stay visible where they matter.** The author chooses
    `point.x` or `state->progress`. A reader can see which access goes through
@@ -108,9 +108,34 @@ for the file-by-file assessment and proposed experiments.
 Follow Sqwift's single-step and path forms. Use `get` or `set!` for one
 index or field and `get-in` or `set-in!` for a literal path. For example,
 `(get-in r [axis .lo])` emits `r[axis].lo`. The author writes `->points`
-when the receiver is a pointer. This keeps native access visible and
-lets reads and writes share the same rules for ranks and read-only inputs.
+when the receiver is a pointer. CJC checks arrays it declares, including
+element types and read-only inputs. For a native table, include its header
+once and use its name directly. Repeating a rank and an approximate element
+type in CJC let the two declarations drift. For example, the resolution
+table stores `unsigned short` values and CJC used to describe them as `int`.
 See the [selector examples](README.md#native-selectors).
+
+## Compiler audit
+
+Use this test when reviewing a special case. Does it change emitted code,
+protect a CJC guarantee, or repeat something the host already checks?
+
+- **Native math calls.** Try passing the nine float functions listed in
+  [the guide](README.md) and native `atan2` through together. Removing only
+  the float signatures made the billboard's nested `cosf` and `sinf` calls
+  fail CJC's `atan2` check. Passing both groups through reproduced every
+  production output byte for byte. Before switching, move arity tests to
+  the native compiler and check callers that rely on known results for
+  `min`, `max` or `mix`. Shared GLSL still needs the two-argument `atan`.
+- **Older spellings.** No production module uses metadata signatures,
+  `^ints` arrays or `(.x v)` and `(.y v)`. Prefer `:-`, `(array int n)`
+  and `v.x` or `v.y`. Convert the remaining test fixtures before retiring
+  compatibility syntax so failures still exercise the intended checks.
+- **Host registrations.** Keep the writable globals list while direct
+  `set!` checks rebinding. Registered typedefs currently decide whether
+  `(* View)` emits `View *` or `struct View *`. An explicit pointer to a
+  typedef could remove that dependency. Keep shared vector signatures
+  where they select a C helper or a GLSL operation.
 
 ## Native storage
 

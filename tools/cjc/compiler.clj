@@ -44,7 +44,7 @@
         item (if readonly (second element) element)
         base (or (struct-type item) item)]
     (check (or (#{'int 'float 'double} base) (simple-symbol? (:struct base))) "Invalid array element" element)
-    {:element base :rank 1 :length length :readonly (boolean readonly)}))
+    {:element base :length length :readonly (boolean readonly)}))
 
 (def bit-operators
   '{bit-and "&" bit-or "|" bit-xor "^" bit-shift-left "<<" bit-shift-right ">>"})
@@ -136,31 +136,35 @@
 
 (defrecord FloatLiteral [text])
 
+(defn check-fresh [env x]
+  (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
+
 (declare analyze-call expression)
 
-;; Each selector adds one postfix operation. Keep known ranks and element
-;; qualifiers until the path reaches a field owned by the host compiler.
+;; A native table can live in a header. Resolve local arrays first so
+;; their element types and const qualifiers still govern reads and writes.
+(defn selection-root [ctx env receiver]
+  (if (and (:native? ctx) (simple-symbol? receiver) (not (contains? env receiver))
+           (not (re-find #"->|\." (name receiver))))
+    (do (check-fresh env receiver)
+        {:name receiver :type :native})
+    (expression ctx env receiver)))
+
 (defn selection [ctx env [op receiver selector :as form]]
   (let [path (if (#{'get-in 'set-in!} op) selector [selector])]
     (check (and (vector? path) (seq path)) "Expected a nonempty selector vector" form)
-    (let [result
-          (reduce
-            (fn [{t :type :as owner} step]
-              (if (and (simple-symbol? step) (re-find #"^(?:\.|->)" (name step)))
-                (member owner step)
-                (let [index (expression ctx env step)]
-                  (check (or (:element t) (= :native t) (:pointer t) (:record t) (:typedef t))
-                         "Expected an array or native receiver" form)
-                  (check (#{'int 'unsigned :native} (:type index)) "Expected an integer index" form)
-                  {:owner owner :index index
-                   :readonly (or (:readonly owner) (:readonly t))
-                   :type (cond
-                           (not (:element t)) :native
-                           (= 1 (:rank t)) (:element t)
-                           :else (update t :rank dec))})))
-            (expression ctx env receiver) path)]
-      (check (not (:element (:type result))) "Missing array indices" form)
-      result)))
+    (reduce
+      (fn [{t :type :as owner} step]
+        (if (and (simple-symbol? step) (re-find #"^(?:\.|->)" (name step)))
+          (member owner step)
+          (let [index (expression ctx env step)]
+            (check (or (:element t) (= :native t) (:pointer t) (:record t) (:typedef t))
+                   "Expected an array or native receiver" form)
+            (check (#{'int 'unsigned :native} (:type index)) "Expected an integer index" form)
+            {:owner owner :index index
+             :readonly (or (:readonly owner) (:readonly t))
+             :type (or (:element t) :native)})))
+      (selection-root ctx env receiver) path)))
 
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
 (defn expression [{:keys [target] :as ctx} locals form]
@@ -201,9 +205,6 @@
              "Bind integer min/max arguments to locals first" form))
     (cond-> {:type result :op op :args nodes}
       (= op 'deref) (assoc :readonly (:readonly (first types))))))
-
-(defn check-fresh [env x]
-  (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
 
 ;; Inspect the source token before expansion. A call or variable always needs a
 ;; declared type, even when its result is known to the expression checker.
@@ -616,26 +617,16 @@
              s))
     (if suffix (fs/strip-ext stem) stem)))
 
-;; A native preamble names existing read-only tables and public enum values.
-;; The C compiler resolves the include and checks the actual declarations.
+;; The native compiler resolves includes and checks their declarations.
 (defn preamble [target forms]
   (reduce
     (fn [[globals lines] [op arg & more :as form]]
       (check (= :c target) "Native declaration in shader" form)
       (case op
         include
-        (do (check (and (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
+        (do (check (and (empty? more) (string? arg) (re-matches #"[a-zA-Z0-9_-]+\.h" arg))
                    "Expected a local header name" form)
-            [(reduce (fn [env binding]
-                       (check (vector? binding) "Expected table declaration" binding)
-                       (let [[x rank] (single-binding binding form)]
-                         (check (and (or (tag (first binding)) (= :- (second binding)))
-                                     (= 'int (tag x)) (pos-int? rank))
-                                "Expected [table :- int rank]" form)
-                         (check-fresh env x)
-                         (assoc env x {:element 'int :rank rank :readonly true})))
-                     globals more)
-             (conj lines (str "#include \"" arg "\"\n"))])
+            [globals (conj lines (str "#include \"" arg "\"\n"))])
         enum
         (let [names (rest form)]
           (check (seq names) "Expected enum constants" form)

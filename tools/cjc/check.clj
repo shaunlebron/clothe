@@ -139,11 +139,12 @@
         compile-body
         (fn [body]
           (spit source (str "(ns fields.h {:outputs [:c-header]})\n"
-                            "(defn update-sample [p :- (* sample) :-> int]\n" body ")"))
+                            "(defn update-sample [p :- (* sample), :-> int]\n" body ")"))
           (let [module (compiler/read-module (slurp source))
                 options {:standalone true :debug-file source}
                 code (:code (first (compiler/compile-module module source options)))]
             (spit client (str "struct sample { struct { int last_ms; } pos; const int fixed; struct { int x; } points[2]; };\n"
+                              "extern const int host_table[2][2];\n"
                               "static int calls, indices;\n"
                               "int next_index(void) { ++indices; return 1; }\n"
                               "struct sample *fetch(struct sample *p) { ++calls; return p; }\n"
@@ -157,7 +158,9 @@
                        (get-in p [->points 1 .x])")
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)
-        (doseq [bad ["p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"]]
+        (doseq [bad ["p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"
+                     "(get missing-table 0)" "(get-in host-table [0 1 2])"
+                     "(set-in! host-table [0 1] 2)\n0"]]
           (compile-body bad)
           (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
                                            "clang" "-x" lang "-fsyntax-only" (str client))]
@@ -170,21 +173,24 @@
         exe (str (fs/path dir "calls"))]
     (spit header "#define OFFSET 2
 static int count;
+static const unsigned short sample_table[1][2] = {{0, 2}};
+static int results[1];
 static int next_value(void) { return ++count; }
 static int active(void) { return count == 1; }
 static void increment(int x) { count += x; }
 static int current(void) { return count; }")
     (spit source "(ns calls.h {:outputs [:c-header]})
 (include \"native.h\")
-(defn update-camera [i :- int :-> void] (increment i))
+(defn update-camera [i :- int, :-> void] (increment i))
 (defn run-test [:-> int]
   (local distance :- float (sqrtf 9f))
   (local first :- int (next-value))
   (when (and (active) (= first 1)) (update-camera (+ first OFFSET)))
   (increment (int distance))
-  (current))")
+  (set! results 0 (get-in sample-table [0 1]))
+  (+ (current) (get results 0)))")
     (run {} "bb" (str (file "compile.clj")) (str source) dir)
-    (spit client "#include \"calls.h\"\nint main(void) { return run_test() != 7; }")
+    (spit client "#include \"calls.h\"\nint main(void) { return run_test() != 9; }")
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
@@ -308,9 +314,9 @@ static int current(void) { return count; }")
                "(defn f [p :- (* sample) :-> int] (local y p->field) y)"
                "(defn f [p :- (* sample) :-> int] p->)"
                "(defn f [p :- (* sample) :-> int] p..value)"
-               "(defn ^int f [] (get table 1))"
+               "(include \"table.h\" [table :- int, 2]) (defn f [:-> int] 0)"
                "(defn ^int f [] (get-in table [0 1.0]))"
-               "(defn ^void f [] (set-in! table [0 1] 1))"
+               "(defn f [my-table :- (array (const int) 2), :-> void] (set! my_table 0 1))"
                "(defn ^void f [^ints out] (set! out 0 1))"
                "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1.0))"
                "(defn ^void f [] (dotimes [i -1] (break)))"
@@ -324,7 +330,7 @@ static int current(void) { return count; }")
                "(defn ^int f [] (dotimes [i 2] (set! i 1)) 1)"
                "(enum A A) (defn ^int f [] A)"
                "(include \"../other.h\") (defn ^int f [] 1)"]]
-    (let [input (str "(ns test.h {:outputs [:c-header]}) (include \"table.h\" [^int table 2]) " bad)]
+    (let [input (str "(ns test.h {:outputs [:c-header]}) (include \"table.h\") " bad)]
       (assert (try (compiler/compile-module (compiler/read-module input) "test.h.cjc" {:standalone true})
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
