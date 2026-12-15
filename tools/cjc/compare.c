@@ -410,13 +410,55 @@ static int face_masks(void) {
     return 0;
 }
 
-static int coverage(void) {
-    if (remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
+/* Exercise the generated particle function without requiring a Quake checkout.
+   Capture the sprite while its stack frame is live. */
+typedef struct { float org[3], color; } particle_t;
+typedef struct { int width, height; float up, down, left, right; unsigned char pixels[4]; } mspriteframe_t;
+static struct { int width; } vid;
+static struct { mspriteframe_t *pspriteframe; float vright[3], vup[3], vpn[3]; } r_spritedesc;
+static float r_origin[3] = {1,2,3}, flex_player_forward[3] = {1,0,0}, r_entorigin[3], modelorg[3];
+static float flex_stock_scale = 256, flex_board_weight;
+static int sprite_width, sprite_height, draws;
+static mspriteframe_t drawn;
+#define PARTICLE_Z_CLIP 8.0
+#define VectorSubtract(a,b,c) do { for (int i=0;i<3;i++) c[i]=a[i]-b[i]; } while (0)
+#define VectorCopy(a,b) memcpy(b,a,sizeof(float)*3)
+#define DotProduct(a,b) (a[0]*b[0]+a[1]*b[1]+a[2]*b[2])
+static float Length(float *v) { return sqrtf(DotProduct(v,v)); }
+static void FlexBoard(float *origin, float *right, float *up, float *forward) {
+    if (right != r_spritedesc.vright || up != r_spritedesc.vup || forward != r_spritedesc.vpn ||
+        memcmp(origin,r_entorigin,sizeof r_entorigin)) abort();
+}
+static void R_SetupAndDrawSprite(void) { drawn = *r_spritedesc.pspriteframe; draws++; }
+#include "../../src/q1/WinQuake/flex/_cjc/particle.h"
+
+static int particles(void) {
     for (int width=1; width<2720; ++width) {
-        float depth = 1 + width%251;
-        int pixels = (int)(32768/depth) >> (8-(int)(width/320.f+.5f));
-        if (particle_pixels(depth,width) != pixels) return 1;
+        vid.width = width;
+        /* A 3:4:5 triangle makes forward and radial depths exact. */
+        int n = 1 + width%83;
+        particle_t p = {{1.f+3*n, 2.f+4*n, 3.f}, (width%256)+.25f};
+        for (int k=0; k<=2; k++) {
+            flex_board_weight = k*.5f;
+            draws = sprite_width = sprite_height = 0;
+            FlexParticle(&p);
+            float depth = (3+k)*n;
+            if (draws != (depth >= 8)) return 1;
+            if (!draws) continue;
+            int pixels = (int)(32768/depth) >> (8-(int)(width/320.f+.5f));
+            pixels = fmaxf(fmaxf(1,width/320), fminf(pixels,(int)(width/80.f+.5f)));
+            float side = pixels*depth/flex_stock_scale;
+            if (drawn.right != side || drawn.down != -side || drawn.up || drawn.left ||
+                drawn.width != 1 || drawn.height != 1 || sprite_width != 1 || sprite_height != 1 ||
+                drawn.pixels[0] != width%256 || modelorg[0] != -3*n || modelorg[1] != -4*n || modelorg[2]) return 1;
+        }
     }
+    puts("8157 Quake particle cases passed");
+    return 0;
+}
+
+static int coverage(void) {
+    if (particles() || remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
     for (int mask=0; mask<64; ++mask) {
         if (detail_mask(mask,0) != mask || detail_mask(mask,1) != (mask|64)) return 1;
         for (int j=0; j<=16; ++j) {
@@ -431,7 +473,7 @@ static int coverage(void) {
                     return 1;
         }
     }
-    puts("Masks, pixel shifts, 1088 visibility boxes and 2176 edge tests identical");
+    puts("Masks, 1088 visibility boxes and 2176 edge tests identical");
     return 0;
 }
 

@@ -468,7 +468,7 @@ int main(void) {
         targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"
-                                   "src/_common/webgl/camera.c.cjc"]
+                                   "src/_common/webgl/camera.c.cjc" cjc.generate/particle-source]
                                   (map #(str % ".cjc") cjc.generate/camera-headers)
                                   (map #(str (first %) ".in") targets) (map second targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
@@ -478,6 +478,8 @@ int main(void) {
       (assert (pos? (:exit (invoke "--check"))))
       (assert (not (fs/exists? header)))
       (generate)
+      (let [particle "src/q1/WinQuake/flex/_cjc/particle.h"]
+        (assert (= (slurp (path particle)) (slurp (fs/file dir particle)))))
       (assert (= (common "webgl/_cjc/camera.c") (slurp (fs/file dir "src/_common/webgl/_cjc/camera.c"))))
       (assert (= (common "_cjc/resolution.h") (slurp header)))
       (spit header "// stale\n" :append true)

@@ -153,6 +153,15 @@ protect a CJC guarantee, or repeat something the host already checks?
   them valid assignment targets and prevents a parameter from shadowing
   them. The list contains no C types or layouts.
 
+## Native macros
+
+Write a function-like C macro as a native call. The host preprocessor
+expands it in the translation unit that includes the generated header.
+[Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc) uses
+`VectorSubtract` as a statement and `DotProduct` as an expression.
+Neither requires a compiler entry. A macro can use an argument more than
+once. Bind any side effect that should run once to a local first.
+
 ## Calling a selected function
 
 [Sqwift](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md)

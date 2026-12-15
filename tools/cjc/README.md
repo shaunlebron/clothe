@@ -12,8 +12,9 @@ comparison suite. Run these commands from the repository root.
 
 Run `bb tools/cjc/generate.clj` before building directly in an engine tree.
 The launcher, patcher, film editor and CJC checks generate their inputs
-automatically. Use `--common` for shared files, `--manifold` for shared files
-and `_cjc/Aim.h`, or `--film` for the film shader alone. With `--check`, the command
+automatically. Use `--common` for shared files. Both `--q1` and `--manifold`
+include the shared files plus the selected port's header. Use `--film`
+for the film shader alone. With `--check`, the command
 checks all outputs without writing and reports missing or stale files.
 
 Commit the CJC sources. For mixed files, commit a handwritten `.in` template
@@ -160,6 +161,13 @@ For generated sections in a C translation unit, the embedding script
 can provide sets of writable host variables (`:native-globals`) and functions needing external linkage
 (`:exports`). These options apply to native-only modules. The surrounding
 C supplies the foreign declarations and layouts.
+
+For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
+uses `particle-options` in [generate.clj](generate.clj). The host declares
+`FlexParticle` with external linkage and supplies ten globals. Run
+`bb tools/cjc/generate.clj --q1` to apply those options. In the emitted
+header, `(VectorSubtract p->org r-origin delta)` becomes
+`VectorSubtract(p->org, r_origin, delta);`. The C preprocessor expands it.
 
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
 Write `p :- (* (const float))` for `const float *p`, or

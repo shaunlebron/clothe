@@ -2,12 +2,9 @@
 
 (include "stock_fit.h")
 
-(defn remainder-test [x :- int :-> int] (rem x 3))
-(defn toggle [mask :- unsigned i :- int :-> unsigned]
+(defn remainder-test [x :- int, :-> int] (rem x 3))
+(defn toggle [mask :- unsigned, i :- int, :-> unsigned]
   (bit-xor mask (bit-shift-left (unsigned 1) i)))
 
-(defn detail-mask [mask :- int detail :- float :-> int]
+(defn detail-mask [mask :- int, detail :- float, :-> int]
   (bit-or mask (if (> detail 0) 64 0)))
-
-(defn particle-pixels [depth :- float width :- int :-> int]
-  (bit-shift-right (int (/ 32768 depth)) (- 8 (int (+ (/ width 320f) 0.5f)))))
