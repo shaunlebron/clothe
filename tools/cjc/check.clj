@@ -149,7 +149,8 @@
                 options {:standalone true :debug-file source}
                 code (:code (first (compiler/compile-module module source options)))]
             (spit client (str "struct sample { struct { int last_ms; } pos; const int fixed; struct { int x; } points[2]; };\n"
-                              "extern const int host_table[2][2];\n"
+                              "extern const int host_table[2][2], fixed_global;\n"
+                              "extern int known(int); extern int (*handlers[])(int);\n"
                               "static int calls, indices;\n"
                               "int next_index(void) { ++indices; return 1; }\n"
                               "struct sample *fetch(struct sample *p) { ++calls; return p; }\n"
@@ -170,7 +171,15 @@
       (let [exe (str (fs/path dir "members"))]
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)))
-    (doseq [bad ["p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"
+    ;; Native names, including references outside a block, are resolved by Clang.
+    (doseq [bad ["missing" "(set! missing 1)\n0" "(set! fixed-global 1)\n0"
+                 "(missing.update 1)" "(call handlers 0 missing)" "(known bad-argument)"
+                 "(dotimes [i 1 j 2] (break)) j"
+                 "(dotimes [i 1] (var sampled :- int 0)) sampled"
+                 "(dotimes [i 2] (continue)) i"
+                 "(if (< 1 2) (local i :- int 1) (local i :- int 2)) i"
+                 "(while (< 0 1) (var i :- int 0) (break)) i"
+                 "p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"
                  "(get missing-table 0)" "(get-in host-table [0 1 2])"
                  "(set-in! host-table [0 1] 2)\n0"]]
       (compile-body bad)
@@ -195,6 +204,7 @@ static int current(void) { return count; }
 struct callbacks { void (*update)(int); int (*read_count)(void); };
 struct options { struct callbacks *hooks; void (*complete)(int); };
 static struct callbacks items[] = {{increment, current}};
+static struct callbacks *host_hooks = items;
 static void (*handlers[])(int) = {increment};
 static int receivers, indices, arguments;
 static struct callbacks *fetch(void) { ++receivers; return items; }
@@ -203,6 +213,12 @@ static int argument(void) { ++arguments; return 16; }")
     (spit source "(ns calls.h {:outputs [:c-header]})
 (include \"native.h\")
 (defn update-camera [i :- int, :-> void] (increment i))
+(defn shadow [count :- int, :-> int] count)
+(defn globals [:-> int]
+  (set! count 1)
+  (host-hooks->update count)
+  (call handlers 0 count)
+  (+ (shadow 3) count))
 (defn run-test [:-> int]
   (local distance :- float (sqrtf 9f))
   (local first :- int (next-value))
@@ -224,6 +240,7 @@ static int argument(void) { ++arguments; return 16; }")
 int main(void) {
   struct options options = {items, increment};
   if (run_test() != 9) return 1;
+  if (globals() != 7 || count != 4) return 3;
   count = 0;
   if (callbacks(options, items) != 3 * 63) return 2;
   return receivers != 3 || indices != 2 || arguments != 1;
@@ -245,8 +262,7 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo e (= :c-header (:output (ex-data e)))))))))
 
 (defn host-tests [dir]
-  (let [options {:native-globals '#{saved} :exports '#{store}
-                 :linkage "static "}
+  (let [options {:exports '#{store} :linkage "static "}
         emit #(compiler/emit :c (compiler/read-forms %) options)
         code (emit "(defn make-pair [x :- int, :-> Pair] (init Pair x 2))
                     (defn read-x [p :- (* (const (typedef Pair))), :-> int] p->x)
@@ -270,8 +286,9 @@ int main(void) {
     (run {} exe)
     (doseq [bad ["(defn f [:-> void] (return 1))"
                  "(defn f [:-> void] (set! (deref) 1))"
-                 "(defn f [:-> int] (set! missing 1) 1)"
-                 "(defn f [saved :- int, :-> int] saved)"
+                 "(defn f [:-> int] (local saved 0) (set! saved 1) saved)"
+                 "(defn f [:-> int] (local last-ms 0) (set! last_ms 1) last-ms)"
+                 "(defn f [:-> int] (set! (fetch) 1) 0)"
                  "(defn f [x :- Pair, :-> void] (set! x saved))"
                  "(defn f [:-> Pair] (init Other 0))"
                  "(defn f [:-> Pair] (init Pair))"]]
@@ -334,8 +351,6 @@ int main(void) {
                "(defn f [:-> int] (call-in handlers 0))"
                "(defn f [:-> void] (call-in handlers [0.5 .update]))"
                "(defn f [:-> int] ((get handlers 0) 1))"
-               "(defn f [:-> int] (missing.update 1))"
-               "(defn f [:-> int] (call handlers 0 missing))"
                "(defn call-in [:-> int] 0)"
                "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1))"
                "(defn f [:-> int] (local ^int x 1) x)"
@@ -387,7 +402,7 @@ int main(void) {
                "(defn f [:-> int] (f 1))"
                "(defn f [x :- float] x)"
                "(defn f [:-> int] (local x (external)) x)"
-               "(defn f [:-> int] (unknown bad-argument))"
+               "(defn f [:-> int] host/bad-argument)"
                "(defn f [:-> int] (invalid/name))"
                "(defn f [:-> int] (later)) (defn later [:-> int] 1)"
                "(defn f [:-> int] 1) (defn g [:-> int] (f 1))"
@@ -408,9 +423,6 @@ int main(void) {
                "(defn f [:-> void] (dotimes [i 1 j 0] (break)))"
                "(defn f [:-> void] (dotimes [a-b 1 a_b 2] (break)))"
                "(defn f [j :- int, :-> void] (dotimes [i 1 j 2] (break)))"
-               "(defn f [:-> int] (dotimes [i 1 j 2] (break)) j)"
-               "(defn f [:-> int] (dotimes [i 1] (var sampled :- int 0)) sampled)"
-               "(defn f [:-> int] (dotimes [i 2] (continue)) i)"
                "(defn f [:-> int] (dotimes [i 2] (set! i 1)) 1)"
                "(defstruct point []) (defn f [:-> int] 0)"
                "(defstruct point [a-b :- float, a_b :- int]) (defn f [:-> int] 0)"
@@ -423,11 +435,10 @@ int main(void) {
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(when (< 1 2) (return 1.0)) 0" "(if (< 1 2) (return 1)) 0"
-                "(if (< 1 2) (local i :- int 1) (local i :- int 2)) i"
                 "(var i :- int) i" "(let [a :- int, 1 b :- float] a)" "(local i :- float 1) i"
                 "(local ^int i :- int 1) i" "(break) 0" "(continue) 0" "(var i :- int 0) (set! i 1.0) i"
                 "(let [i :- int, 0] (set! i 1) i)" "(var i :- int 0) (var i :- int 2) i"
-                "(while 1 (break)) 0" "(while (< 0 1) (var i :- int 0) (break)) i"
+                "(while 1 (break)) 0"
                 "(var i :- int 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]
     (assert (try (compiler/emit :c [(read-string (str "(defn f [:-> int] " body ")"))] {})
                  false
@@ -452,7 +463,8 @@ int main(void) {
                                   [:glsl "(defn f [:-> double] (loop [x :- double, 1.0] x))" {}]
                                   [:glsl "(defn f [state :- (* flex-endpoint) :-> double] state->progress)" {}]
                                   [:glsl "(defn f [x :- double, :-> double] (mix x (vec2 x x) x))" {}]
-                                  [:c "(defn f [x :- double, :-> double] y)" {}]
+                                  [:c "(defn f [x :- double, :-> double] y)" {:shared? true}]
+                                  [:glsl "(defn f [x :- double, :-> double] y)" {}]
                                   [:c "(defn f [x :- double, :-> double] (let [a-b :- double, x a_b :- double, x] x))" {}]
                                   [:c "(defn f [x :- double, :-> double] (set! x 0.0) x)" {}]]]
     (assert (try (compiler/emit target [(read-string input)] options)

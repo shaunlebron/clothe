@@ -148,10 +148,13 @@ protect a CJC guarantee, or repeat something the host already checks?
   `(* (typedef View))` for `View *` and `(* camera)` for `struct camera *`.
   Generating either spelling requires no knowledge of host headers. Keep
   shared vector signatures where they choose a C helper or GLSL operation.
-- **Writable globals.** Keep `:native-globals` for embedded code. Manifold
-  assigns directly to `wallTurn` and `changing`. Listing those names makes
-  them valid assignment targets and prevents a parameter from shadowing
-  them. The list contains no C types or layouts.
+- **Host variables.** Resolve CJC bindings first. In native-only modules,
+  pass remaining identifiers through for reads and writes just as we do
+  for external calls. Quake can assign to `sprite-width` and Manifold to
+  `wallTurn` without duplicating a list of globals in the generator.
+  The host compiler checks scope and qualifiers. A local or parameter
+  can shadow a host name, so choose distinct names when both are needed.
+  The optional `:refer` list has no effect on resolution.
 
 ## Native macros
 

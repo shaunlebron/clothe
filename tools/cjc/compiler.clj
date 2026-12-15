@@ -108,10 +108,17 @@
     {:owner owner :access access :field (symbol field) :type :native
      :readonly (or (:readonly owner) (and (= access "->") (:readonly (:type owner))))}))
 
+(defn check-fresh [env x]
+  (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
+
 (defn variable [{:keys [target native?]} locals form]
   (let [[root & path] (str/split (str form) #"(?=->|\.)")
         x (symbol root)
-        t (or (locals x) (when (and native? (re-matches #"[A-Z][A-Z0-9_]*" root)) :native))]
+        t (or (locals x)
+              (when native?
+                ;; A different spelling of a binding (x-y vs x_y) cannot bypass its checks.
+                (check-fresh locals x)
+                :native))]
     (check t "Unknown variable" form)
     (reduce (fn [owner selector]
               (cond
@@ -137,19 +144,7 @@
 
 (defrecord FloatLiteral [text])
 
-(defn check-fresh [env x]
-  (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
-
 (declare analyze-call expression)
-
-;; A native table can live in a header. Resolve local arrays first so
-;; their element types and const qualifiers still govern reads and writes.
-(defn selection-root [ctx env receiver]
-  (if (and (:native? ctx) (simple-symbol? receiver) (not (contains? env receiver))
-           (not (re-find #"->|\." (name receiver))))
-    (do (check-fresh env receiver)
-        {:name receiver :type :native})
-    (expression ctx env receiver)))
 
 (defn selection [ctx env [op receiver selector :as form]]
   (let [path (if (#{'get-in 'set-in! 'call-in} op) selector [selector])]
@@ -165,7 +160,7 @@
             {:owner owner :index index
              :readonly (or (:readonly owner) (:readonly t))
              :type (or (:element t) :native)})))
-      (selection-root ctx env receiver) path)))
+      (expression ctx env receiver) path)))
 
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
 (defn expression [{:keys [target] :as ctx} locals form]
@@ -339,7 +334,7 @@
         (let [lhs (if direct? (expression ctx env arg) (selection ctx env form))
               rhs (expression ctx env (last body))]
           (check (not (:readonly lhs)) "Cannot write through a read-only input" form)
-          (check (or (:index lhs) (and (= :native (:type lhs)) (or (:field lhs) (= 'deref (:op lhs))))
+          (check (or (:index lhs) (and (= :native (:type lhs)) (or (:name lhs) (:field lhs) (= 'deref (:op lhs))))
                      (and direct? (contains? mutable arg) (not (:element (:type lhs)))))
                  "Cannot assign to immutable binding" arg)
           (check (or (= :native (:type lhs)) (compatible? (:type lhs) (:type rhs)))
@@ -693,22 +688,20 @@
     [{} []] forms))
 
 (defn emit [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?
-                                    native-globals exports] :as options}]
+                                    exports] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [[decls forms] (split-with #(and (seq? %) (#{'include 'enum 'defstruct 'static} (first %))) forms)
         storage (keep #(when (= 'static (first %)) (second %)) decls)
         _ (check (or (empty? storage) (:source-output? options))
                  "File storage requires a native source output" (first storage))
-        [env lines] (preamble target decls (:include-paths options))
-        native? (and (= target :c) (not shared?))
-        vars (when native? native-globals)
-        globals (reduce (fn [scope x] (check-fresh scope x) (assoc scope x :native)) env vars)]
+        [globals lines] (preamble target decls (:include-paths options))
+        native? (and (= target :c) (not shared?))]
     (check (seq forms) "Expected a function" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals globals
                   :scalar-only? scalar-only? :gnu89? gnu89?
-                  :native? native? :mutable (into (set vars) storage)
+                  :native? native? :mutable (set storage)
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)

@@ -149,23 +149,24 @@ on both targets.
 ```
 
 This calls `sqrtf`, `ready` and `update_camera` directly. You can pass a
-result straight to another call or return it without a local. Bare uppercase identifiers
-such as `GL_TEXTURE_2D` pass through as native constants. A simple name in
-receiver position in an explicit [selector form](#native-selectors)
-can refer to native storage. Other variables must be bound. Use `--debug`
-to locate native compiler errors in the source.
+result straight to another call or return it without a local.
+
+Native-only modules can read and write names supplied by the host directly.
+For example, `(set! sprite-width 1)` emits `sprite_width = 1;`. A CJC binding
+in scope takes precedence and keeps its usual type and assignment checks.
+Otherwise the native compiler resolves the name and diagnoses undeclared
+variables and writes to constants. Use `--debug` to locate those errors in
+the CJC source. Modules targeting GLSL require bound variables on both targets.
 
 ### Embedding functions in a native host
 
-For generated sections in a C translation unit, the embedding script
-can provide sets of writable host variables (`:native-globals`) and functions needing external linkage
-(`:exports`). These options apply to native-only modules. The surrounding
-C supplies the foreign declarations and layouts.
+For native-only headers, the embedding script can use `:exports` to list
+functions needing external linkage. The surrounding C supplies the foreign
+declarations and layouts.
 
 For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
-uses `particle-options` in [generate.clj](generate.clj). The host declares
-`FlexParticle` with external linkage and supplies ten globals. Run
-`bb tools/cjc/generate.clj --q1` to apply those options. In the emitted
+uses `particle-options` in [generate.clj](generate.clj) to export
+`FlexParticle`. Run `bb tools/cjc/generate.clj --q1` to apply that option. In the emitted
 header, `(VectorSubtract p->org r-origin delta)` becomes
 `VectorSubtract(p->org, r_origin, delta);`. The C preprocessor expands it.
 
@@ -388,9 +389,8 @@ translation adds declarations or casts without sharing code.
 Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
 whole gravity turn in CJC. Its [template](../../src/manifold/Aim.h.in) keeps
 the foreign declarations, storage and build-specific address helpers in C.
-The `aim-options` in [generate.clj](generate.clj) describe the surrounding
-translation unit. Use the generator for this module. Compiling it as a
-standalone file would lack those declarations.
+The `aim-options` in [generate.clj](generate.clj) select the functions with
+external linkage. Use the generator to assemble them with the template.
 
 `bb tools/cjc/manifold.clj` compares eight optimized Win64 camera builds
 with the [original header](manifold/reference.h) using the installed Clang.
