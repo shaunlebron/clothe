@@ -417,6 +417,11 @@ the state transition and SDL calls can be tested independently.
 
 ## OpenGL buffers and strings
 
+The [Portal still renderer](../../src/portal/flex/still.h.cjc) calls
+`fscanf`, allocates NSMutableData with a class message and passes its
+bytes to OpenGL. Keep the owning object in scope through the upload.
+The template handles Objective-C literals and the Core Foundation bridge.
+
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
 passes a four-element color mask to `glGetBooleanv`. CJC’s scalar `bool`
 emits C `int`. An array of those would have the wrong stride. Preserve
