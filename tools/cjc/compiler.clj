@@ -59,24 +59,30 @@
 ;; Reserve built-in constructors before interpreting a list as a template.
 (defn template-type [t]
   (when (and (seq? t) (symbol? (first t))
-             (not (or (pointer-op? (first t)) (#{'array 'const 'struct 'typedef 'fn '&} (first t)))))
+             (not (or (pointer-op? (first t)) (#{'const 'struct 'typedef 'fn '&} (first t)))))
     {:template (first t) :arguments (rest t)}))
 
 (declare pointer-type)
 
-(defn array-type [t & [static?]]
-  (check (and (seq? t) (= 'array (first t)) (<= 3 (count t))
-              (every? #(or (pos-int? %) (and static? (simple-symbol? %))) (drop 2 t)))
-         "Expected positive lengths or named constants for static storage" t)
-  (let [[_ element & lengths] t
-        readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
+(defn array-element [element]
+  (let [readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
-        pointer (when (and (not readonly) (pointer-form? item))
-                  (pointer-type item))
+        pointer (when (and (not readonly) (pointer-form? item)) (pointer-type item))
         base (or pointer (template-type item) (struct-type item) (typedef-name item) item)]
-    (check (or pointer (:template base) (#{'char 'int 'unsigned 'float 'double} base) (typedef-name item)
-               (simple-symbol? (:struct base))) "Invalid array element" element)
-    (reduce (fn [item n] {:element item :length n :readonly (boolean readonly)})
+    (check (or pointer (:template base) (#{'char 'int 'unsigned 'float 'double} base)
+               (typedef-name item) (:struct base)) "Invalid array element" element)
+    [base (boolean readonly)]))
+
+(defn array-type [t & [static?]]
+  (check (and (vector? t) (<= 2 (count t))
+              (every? #(or (pos-int? %) (and static? (simple-symbol? %))) (rest t)))
+         "Expected [element-type length ...] with positive lengths or named static constants" t)
+  ;; Wrap the row from the inside out so [[float 2] 4] and [float 4 2] agree.
+  (let [[element & lengths] t
+        [base readonly] (if (vector? element)
+                          (let [row (array-type element static?)] [row (:readonly row)])
+                          (array-element element))]
+    (reduce (fn [item n] {:element item :length n :readonly readonly})
             base (reverse lengths))))
 
 ;; A conditional choosing tables of different heights still points to one row type.
@@ -343,7 +349,7 @@
       (template-type t)
       (when (pointer-form? t)
         (let [item (second t)]
-          (if (and (= '* (first t)) (seq? item) (= 'array (first item)))
+          (if (and (= '* (first t)) (vector? item))
             (let [row (array-type item)]
               {:pointer row :readonly (:readonly row)})
             (pointer-type t))))))
@@ -569,7 +575,7 @@
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
         (and (#{'local 'static} op) (= 5 (count form)) (= :- (nth form 2))
-             (seq? (nth form 3)) (= 'array (first (nth form 3))))
+             (vector? (nth form 3)))
         (let [[_ x _ spec values] form
               t (array-type spec)]
           (check (and (:native? ctx) (simple-symbol? x) (not (tag x))) "Expected native array" form)
@@ -622,7 +628,7 @@
                          (when (symbol? form) (reference-type t))
                          (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
                            {:qualified (second t) :readonly true})
-                         (when (and (seq? t) (= 'array (first t))) (array-type t static?)))]
+                         (when (vector? t) (array-type t static?)))]
             (check type "Invalid parameter or field type" t)
             (vary-meta x assoc :tag type)))
         (partition 3 args)))

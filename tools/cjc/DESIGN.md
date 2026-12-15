@@ -82,7 +82,7 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | --- | --- | --- |
 | `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
 | `[x :- float, :-> float]` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Reserve keywords for grammar. Put the result at the end of the parameter vector. Use the same annotation for fields and locals. |
-| `(* T)`, `(const T)`, `(array int 4)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
+| `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
 | `#(when ...)`, `#(if ...)` | CJC uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
@@ -100,8 +100,9 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. The explicit type forms stay separate. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
-| `(array (* (typedef Gfx)) 7)` | CJC composes the jank-inspired array and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* (array float 4))` for the opposite nesting. |
-| `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
+| `[float 4 2]`, `[[float 2] 4]` | Shaun’s vector syntax for CJC | Prefer dimensions in C order. Nesting lets a row type compose like any other element type. Both spellings lower to the same array before type checks. |
+| `[(* (typedef Gfx)) 7]` | CJC composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
+| `[(typedef GLboolean) 4]` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
 | `#(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `(defn ^:export f ...)` | [ClojureScript’s export metadata](https://clojurescript.org/reference/advanced-compilation#access-from-javascript) | Put visibility beside the definition. CJC gives the function external linkage in a native header. |
@@ -264,7 +265,7 @@ protect a CJC guarantee, or repeat something the host already checks?
   calls. Clang checks arity against `math.h`. Shared projection keeps the
   signature because GLSL needs the two-argument `atan`.
 - **One syntax for each declaration.** Use `:-` and `:->` for signatures,
-  `(array int n)` for typed arrays and `v.x` or `v.y` for vector components.
+  `[int n]` for typed arrays and `v.x` or `v.y` for vector components.
   The reader keeps source locations for diagnostics. Type annotations in
   metadata and the old selector calls are no longer part of the language.
 - **Host types.** Native value declarations name the type directly. Write
@@ -414,13 +415,13 @@ author chooses a translation unit compiled as C++ or Objective-C++.
 
 Follow [jank's C++ DSL][jank-types] for template application. The enclosing
 form tells us when to read a type. Keep the CJC constructors `*`, `&`,
-`const`, `array`, `struct` and `typedef` reserved there. A different list
+`const`, `fn`, `struct` and `typedef` reserved there. A different list
 head names a template, including unqualified names such as `TArray`.
 The slash follows CJC's existing namespace convention. Leave name lookup,
 specialization and overload resolution to the C++ compiler.
 
 [Marathon](../../src/marathon/flex/passes.h.cjc) owns seven framebuffers
-with `(array (std/unique_ptr FBO) 7)`. Borrow each slot by reference.
+with `[(std/unique_ptr FBO) 7]`. Borrow each slot by reference.
 The engine's destructor releases the framebuffer and depth buffer only,
 so delete the old GL texture explicitly before resetting the owner.
 `(cpp/new FBO width height)` follows jank's allocation spelling and emits
@@ -688,7 +689,7 @@ Keep texture creation, capture and release together. In Manifold Garden’s
 across frames in a function-local static array. The Unity texture that
 receives them belongs to one frame and is destroyed after the final view.
 
-Write the qualifier on the element, as in `(array (const float) 3)`.
+Write the qualifier on the element, as in `[(const float) 3]`.
 Passing a writable array to a reader preserves its storage and identity.
 A parameter borrows storage. A local array reserves space for its block
 without initializing it. Neither form allocates a collection or adds a

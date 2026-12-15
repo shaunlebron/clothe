@@ -263,7 +263,7 @@ for a complete `.m.cjc` example with `main` as the only public function.
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
 Each `*` adds a pointer layer. `(** char)` means `(* (* char))`.
 `(*** void)` emits `void ***`. Use `argv :- (** char)` for
-`char **argv` and `tables :- (array (** (const char)) 2)` for
+`char **argv` and `tables :- [(** (const char)) 2]` for
 `const char **tables[2]`. In expressions, `(get argv 4)` reads a string
 and `(get-in argv [4 0])` reads its first character.
 Write `p :- (* (const float))` for `const float *p`, or
@@ -271,8 +271,8 @@ Write `p :- (* (const float))` for `const float *p`, or
 Use `(double aspect)` when widening a float for double arithmetic.
 In a native C++ type position, use `(std/vector float)` for
 `std::vector<float>` or `(Box int)` for `Box<int>`. Type constructors
-`*`, `&`, `const`, `array`, `fn`, `struct` and `typedef` have their own grammar.
-For example, `(array (std/array float 6) 2)` declares a C array of two
+`*`, `&`, `const`, `fn`, `struct` and `typedef` have their own grammar.
+For example, `[(std/array float 6) 2]` declares a C array of two
 `std::array<float, 6>` values. In an expression, `(Box x)` calls `Box(x)`.
 Use `(cpp/new FBO width height)` to allocate with `new FBO(width, height)`.
 The caller is responsible for transferring or releasing ownership.
@@ -536,11 +536,11 @@ compiled code. The template marker disappears before native compilation.
 
 ### Tables and fixed arrays
 
-- `(array (* (typedef Gfx)) 7)` stores seven pointers to native commands.
+- `[(* (typedef Gfx)) 7]` stores seven pointers to native commands.
   Use `=` and `not=` to compare pointer addresses.
 
-- Use `(array char 4096)` for a log buffer. For an array of a native alias,
-  `(array (typedef GLboolean) 4)` preserves the API’s element width.
+- Use `[char 4096]` for a log buffer. For an array of a native alias,
+  `[(typedef GLboolean) 4]` preserves the API’s element width.
 
 - `#(include "resolution_table.h" :refer [flex-density])` documents the table.
   Write `(get-in flex-density [i j k group])` to read the table. The native
@@ -559,35 +559,40 @@ compiled code. The template marker disappears before native compilation.
   bind it with `local` first. The loop compares against the name each time.
   `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
-- A `:-> void` function consists of statements. `sizes :- (array int 4)`
+- A `:-> void` function consists of statements. `sizes :- [int 4]`
   declares an output parameter `int sizes[4]`. Write an integer with
   `(set! sizes group value)`. The caller supplies storage. CJC does not add
   runtime bounds checks.
-- Use `a :- (array (const float) 3)` for a read-only input.
+- Use `a :- [(const float) 3]` for a read-only input.
   `(get a i)` reads an element. Writable arrays can also be read and
   passed to read-only parameters. CJC checks element types and lengths
   between known functions. Native callers remain responsible for capacity.
-- `(local stock :- (array (const float) 4) [(- sx) sx (- sy) sy])` emits a
+- `(local stock :- [(const float) 4] [(- sx) sx (- sy) sy])` emits a
   local array with a C brace initializer. Supply one expression per element.
   Use `const` on the element to prevent writes.
-- `(var normal :- (array float 3))` declares uninitialized local storage.
+- `(var normal :- [float 3])` declares uninitialized local storage.
   Fill every element before reading it. CJC does no initialization analysis.
   Elements can be `int`, `unsigned`, `float`, `double` or a host record such as
-  `(array (struct flex-range) 3)`. Include its native definition first.
+  `[(struct flex-range) 3]`. Include its native definition first.
   See the [billboard comparison](../../src/_common/billboard.h.cjc) for a complete example.
 
-Put dimensions in C order. An initializer needs one vector per row.
+In type position a vector contains an element type and one or more lengths.
+Prefer `[float 4 2]` for `float name[4][2]`. Nesting a row type also works.
+`[[float 2] 4]` means four rows of two floats. Each outer vector adds
+dimensions **before** the inner dimensions. An initializer needs one vector
+per row. In C++ type position `(array float 4)` names a template.
+
 A static array without an initializer may use an enum constant for the
-length, as in `(static previous :- (array int FLEX_DEBUG_SERIAL))`.
+length, as in `(static previous :- [int FLEX_DEBUG_SERIAL])`.
 Parameter dimensions and initialized arrays still require numeric lengths.
 
 Use a function-local `static` to keep a table between calls. The native
 compiler checks the target's requirements for static initializers.
 
 ```clojure
-(static square :- (array (const float) 4 2)
+(static square :- [(const float) 4 2]
   [[0f 0f] [1f 0f] [1f 1f] [0f 1f]])
-(local corners :- (* (array (const float) 2)) square)
+(local corners :- (* [(const float) 2]) square)
 ```
 
 This emits `static const float square[4][2]` and
