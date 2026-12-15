@@ -202,6 +202,14 @@ static int current(void) { return count; }")
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
+    ;; math.h owns the signatures of direct native calls.
+    (doseq [bad ["(fabsf 1f 2f)" "(fminf 1f)" "(atan2 1f)"]]
+      (let [forms (compiler/read-forms (str "(defn f [:-> float] " bad ")"))
+            code (compiler/emit :c forms {})]
+        (spit client (str "#include <math.h>\n" code))
+        (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
+                                         "clang" "-fsyntax-only" (str client))]
+          (assert (and (pos? exit) (str/includes? err "arguments")) err))))
     (let [module (compiler/read-module
                    "(ns calls {:outputs [:c-header :glsl]}) (defn f [:-> double] (unknown))")]
       (assert (try (compiler/compile-module module "calls.cjc" {:standalone true}) false
@@ -244,8 +252,8 @@ static int current(void) { return count; }")
                  [s name (:text x) (:text y) (:text z)]))
       (assert (= 37 (:col (meta after))) (meta after)))
     (doseq [[target source] [[:c "(defn f [:-> double] 0.5f)"]
-                             [:c "(defn f [:-> float] (fabsf 1f 2f))"]
-                             [:c "(defn f [:-> float] (fminf 1f))"]
+                             [:c "(defn f [:-> float] (min (fabsf 1f) 2f))"]
+                             [:glsl "(defn f [:-> double] (atan2 1.0))"]
                              [:c "(defn f [:-> float] 0.5M)"]
                              [:glsl "(defn f [:-> double] (float 1f))"]
                              [:glsl "(defn f [:-> double] (fminf 1.0 2.0))"]]]

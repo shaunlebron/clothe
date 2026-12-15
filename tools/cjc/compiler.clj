@@ -19,7 +19,6 @@
   '{vec2 [vec2 double double] vec3 [vec3 double double double]
     .x [double vec2] .y [double vec2]
     sin [double double] cos [double double] tan [double double]
-    atan2 [double double double]
     atan [double double] sinh [double double]
     normalize [vec3 vec3]})
 
@@ -70,7 +69,6 @@
       (when (and native? (= 2 (count types)) (every? #{'int 'unsigned} types))
         [(if (or (#{'bit-shift-left 'bit-shift-right} op) (= a b)) a 'unsigned) a b])
       (quot rem) (when integer? '[int int int])
-      atan2 (if (and native? (= types '[float float])) [:native 'float 'float] (builtins op))
       (< > <= >= = not=) (cond
                       (and native? (#{'= 'not=} op) (or (native-types a) (native-types b))) ['bool a b]
                       (and native? (= a b 'unsigned)) ['bool a b]
@@ -79,11 +77,6 @@
                       scalar? ['bool a a])
       (and or) (when (and (= target :c) (<= 2 (count types)) (every? #(or (#{'bool :native} %) (native-types %)) types))
                  (cons 'bool types))
-      (tanf atanf fabsf sinf cosf hypotf fminf fmaxf copysignf)
-      (when (and (= target :c)
-                 (= (count types) (if (#{'tanf 'atanf 'fabsf 'sinf 'cosf} op) 1 2))
-                 (every? #{'float 'double 'int :native} types))
-        (cons 'float types))
       double (when (and native? (#{'float 'int} a)) ['double a])
       int (when (and (= target :c) scalar?) ['int a])
       abs (when (and (= target :c) (= a 'float)) '[float float])
@@ -652,6 +645,7 @@
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)
+                               (not native?) (assoc 'atan2 '[double double double])
                                scalar-only? (dissoc 'vec2 'vec3))})
            output lines]
       (if (seq forms)

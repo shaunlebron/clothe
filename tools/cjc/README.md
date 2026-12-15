@@ -159,9 +159,9 @@ rounds the literal directly. Use `(float expression)` for a conversion.
 (local k :- float (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
 ```
 
-Native `fminf`, `fmaxf`, `fabsf`, `copysignf`, `tanf`, `atanf`,
-`sinf`, `cosf` and `hypotf` emit
-direct calls returning float. Their arguments follow C numeric conversions.
+Native `fminf`, `fabsf` and `atan2` are ordinary calls. The native compiler
+checks the arguments. Bind the result to a typed local before using it in
+an operation such as `min` that needs to choose an implementation.
 CJC also lowers `min`, `max` and `abs` on known native floats to the same
 single-precision functions. Shared C/GLSL code uses unsuffixed decimals
 and shared operations such as `min` and `max`.

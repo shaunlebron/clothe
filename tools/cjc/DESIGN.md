@@ -122,13 +122,11 @@ See the [selector examples](README.md#native-selectors).
 Use this test when reviewing a special case. Does it change emitted code,
 protect a CJC guarantee, or repeat something the host already checks?
 
-- **Native math calls.** Try passing the nine float functions listed in
-  [the guide](README.md) and native `atan2` through together. Removing only
-  the float signatures made the billboard's nested `cosf` and `sinf` calls
-  fail CJC's `atan2` check. Passing both groups through reproduced every
-  production output byte for byte. Before switching, move arity tests to
-  the native compiler and check callers that rely on known results for
-  `min`, `max` or `mix`. Shared GLSL still needs the two-argument `atan`.
+- **Native math calls.** Pass float functions and native `atan2` through
+  together. The billboard nests `cosf` and `sinf` inside `atan2`. Checking just
+  the outer call would require CJC to know the signatures of the inner
+  calls. Clang checks arity against `math.h`. Shared projection keeps the
+  signature because GLSL needs the two-argument `atan`.
 - **Older spellings.** No production module uses metadata signatures,
   `^ints` arrays or `(.x v)` and `(.y v)`. Prefer `:-`, `(array int n)`
   and `v.x` or `v.y`. Convert the remaining test fixtures before retiring
