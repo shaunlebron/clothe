@@ -432,6 +432,11 @@ when choosing between them. The color copy restores separate read and
 draw targets. Pair each scalar uniform name directly with its value so
 adding a uniform does not require editing parallel arrays.
 
+[Portal clipping](../../src/portal/flex/tunnels.h.cjc) uses an explicit
+`V3` type supplied by Clang. Native operators retain vector arithmetic.
+The [view template](../../src/portal/flex/portal_views.h.in) keeps the
+thread-local current view separate from the per-face matrix history.
+
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
 passes a four-element color mask to `glGetBooleanv`. CJC’s scalar `bool`
 emits C `int`. An array of those would have the wrong stride. Preserve
