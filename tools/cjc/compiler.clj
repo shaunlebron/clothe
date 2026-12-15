@@ -180,19 +180,48 @@
 (defn check-fresh [env x]
   (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
 
+;; A declaration always gets its type from the source, including loop bindings.
+(defn bindings [items form]
+  (loop [xs (seq items) pairs []]
+    (if-not xs
+      pairs
+      (let [[x sep t] xs
+            annotated (tag x)
+            type (if annotated annotated (or (struct-type t) t))
+            values (if annotated (next xs) (drop 3 xs))]
+        (check (and (simple-symbol? x) (if annotated (not= sep :-) (= sep :-))
+                    (or (simple-symbol? type) (simple-symbol? (:struct type))) (seq values))
+               "Expected name :- type value" (if (symbol? x) x form))
+        (recur (next values) (conj pairs [(vary-meta x assoc :tag type) (first values)]))))))
+
+(defn single-binding [items form]
+  (let [pairs (bindings items form)]
+    (check (= 1 (count pairs)) "Expected one binding" form)
+    (first pairs)))
+
+(defn bind-local [ctx env x init]
+  (check-fresh env x)
+  (let [t (tag x)
+        value (expression ctx env init)]
+    (check (and (compatible? t (:type value))
+                (or (not= :native (:type value))
+                    (#{'int 'float 'double 'bool 'unsigned} t)
+                    (:struct t) ((:native-types ctx) t)))
+           "Initializer does not match declared type" x)
+    [(assoc env x t) {:op :declare :name x :value value :source x}]))
+
+(defn loop-binding [ctx env [_ items _ :as form]]
+  (check (and (= 3 (count form)) (vector? items)) "Expected one loop binding and body" form)
+  (let [[x init] (single-binding items form)]
+    (bind-local ctx env x init)))
+
 ;; A native loop has one accumulator. Only a tail branch can jump back.
 (defn loop-tail [ctx env x result form]
   (let [op (when (seq? form) (first form))]
     (case op
-      let (let [[_ bindings body] form]
-            (check (and (= 3 (count form)) (vector? bindings) (= 2 (count bindings)))
-                   "Expected one loop-local binding" form)
-            (let [[y init] bindings
-                  value (expression ctx env init)]
-              (check-fresh env y)
-              (check (not= :native (:type value)) "Bind native field to a typed local first" init)
-              {:binding y :value value
-               :body (loop-tail ctx (assoc env y (:type value)) x result body)}))
+      let (let [[scope {:keys [name value]}] (loop-binding ctx env form)]
+            {:binding name :value value
+             :body (loop-tail ctx scope x result (last form))})
       if (let [[_ test yes no] form
                pred (expression ctx env test)]
            (check (and (= 4 (count form)) (= 'bool (:type pred))) "Invalid loop condition" form)
@@ -210,15 +239,10 @@
 
 (defn analyze-result [ctx env f form]
   (if (and (seq? form) (= 'loop (first form)))
-    (let [[_ bindings body] form]
-      (check (and (= :c (:target ctx)) (= 3 (count form))
-                  (vector? bindings) (= 2 (count bindings))) "Expected a native loop with one binding" form)
-      (let [[x init] bindings
-            value (expression ctx env init)]
-        (check (not (or (= :native (:type value)) (:element (:type value)))) "Invalid loop accumulator" init)
-        (check-fresh env x)
-        {:type (tag f) :binding x :value value
-         :body (loop-tail ctx (assoc env x (:type value)) x (tag f) body)}))
+    (do (check (= :c (:target ctx)) "Expected a native loop" form)
+        (let [[scope {:keys [name value]}] (loop-binding ctx env form)]
+          {:type (tag f) :binding name :value value
+           :body (loop-tail ctx scope name (tag f) (last form))}))
     (expression ctx env form)))
 
 (declare analyze-block)
@@ -274,37 +298,6 @@
       (do (check (and in-loop (= 1 (count form))) "Expected loop control inside a loop" form)
           {:op (keyword op)})
       {:op :call :value (analyze-call ctx env form true)})))
-
-;; A binding consumes either name/value or name/:-/type/value.
-(defn bindings [items form]
-  (loop [xs (seq items) pairs []]
-    (if xs
-      (let [[x marker t] xs
-            typed? (= :- marker)
-            values (if typed? (drop 3 xs) (next xs))]
-        (check (and (simple-symbol? x) (seq values)
-                    (or (not typed?) (and (not (tag x)) (simple-symbol? t))))
-               "Expected name [:- type] value" form)
-        (recur (next values) (conj pairs [(if typed? (vary-meta x assoc :tag t) x)
-                                          (first values)])))
-      pairs)))
-
-(defn single-binding [items form]
-  (let [pairs (bindings items form)]
-    (check (= 1 (count pairs)) "Expected one binding" form)
-    (first pairs)))
-
-(defn bind-local [ctx env x init]
-  (check-fresh env x)
-  (let [value (expression ctx env init)]
-    (check (not (:element (:type value))) "Expected a scalar or vector value" init)
-    (let [t (or (tag x) (:type value))]
-      (check (and (not= :native t)
-                  (or (= t (:type value))
-                      (and (= :native (:type value))
-                           (or (#{'int 'float 'double 'bool 'unsigned} t) ((:native-types ctx) t)))))
-             "Expected a matching type or explicit native local type" x)
-      [(assoc env x t) {:op :declare :name x :value (assoc value :type t) :source x}])))
 
 ;; Only the function's final form produces a result. Child blocks inherit
 ;; the environment, but their declarations never escape the block.
@@ -458,7 +451,7 @@
 (defn emit-tail [indent {:keys [binding value body test yes no update return]}]
   (let [deeper (str indent "    ")]
     (cond
-      binding (str indent (type-name :c (:type value)) " " (identifier binding) " = " (emit-expr :c value) ";\n"
+      binding (str indent (type-name :c (tag binding)) " " (identifier binding) " = " (emit-expr :c value) ";\n"
                    (emit-tail indent body))
       test (str indent "if (" (emit-expr :c test) ") {\n" (emit-tail deeper yes)
                 indent "}\n" (emit-tail indent no))
@@ -480,7 +473,7 @@
         (str (line-directive file source) indent
              (case op
                :array (str (array-declaration name type) ";")
-               :declare (str (type-name target (:type value)) " " (identifier name) " = " (expr value) ";")
+               :declare (str (type-name target (tag name)) " " (identifier name) " = " (expr value) ";")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
@@ -505,7 +498,7 @@
                  (nil? value) "return;"
                  (:binding value)
                  (let [x (:binding value)]
-                   (str (type-name target (:type (:value value))) " " (identifier x) " = " (expr (:value value)) ";\n"
+                   (str (type-name target (tag x)) " " (identifier x) " = " (expr (:value value)) ";\n"
                         indent "for (;;) {\n" (emit-tail (str indent "    ") (:body value)) indent "}"))
                  :else (str "return " (expr value) ";")))
              "\n")))))

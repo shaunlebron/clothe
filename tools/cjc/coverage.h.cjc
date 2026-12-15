@@ -17,9 +17,11 @@
    m :- double k :- double equirect :- int margin :- double depth :- int known :- unsigned
    :-> unsigned]
   (var bounds :- (array (struct flex-range) 3))
-  (var mask (unsigned 0))
+  (var mask :- unsigned (unsigned 0))
   (if (flex-ray-bounds x0 x1 y0 y1 m k equirect bounds)
-    (let [x (aget bounds 0) y (aget bounds 1) z (aget bounds 2)
+    (let [x :- (struct flex-range) (aget bounds 0)
+          y :- (struct flex-range) (aget bounds 1)
+          z :- (struct flex-range) (aget bounds 2)
           zmin :- double (fmax 0 (fmax z.lo (- z.hi)))]
       (when (>= (+ z.hi margin) (fmax x.lo y.lo)) (set! mask (bit-or mask 1)))
       (when (>= (+ (- z.lo) margin) (fmax x.lo y.lo)) (set! mask (bit-or mask 4)))
@@ -31,11 +33,11 @@
             (= mask (unsigned 10)) (= mask (unsigned 48)))
     (return (bit-or known mask)))
   (when (>= (- x1 x0) (- y1 y0))
-    (let [mid (* (+ x0 x1) 0.5)
-          left (visibility-box x0 mid y0 y1 m k equirect margin (- depth 1) known)]
+    (let [mid :- double (* (+ x0 x1) 0.5)
+          left :- unsigned (visibility-box x0 mid y0 y1 m k equirect margin (- depth 1) known)]
       (return (visibility-box mid x1 y0 y1 m k equirect margin (- depth 1) left))))
-  (let [mid (* (+ y0 y1) 0.5)
-        bottom (visibility-box x0 x1 y0 mid m k equirect margin (- depth 1) known)]
+  (let [mid :- double (* (+ y0 y1) 0.5)
+        bottom :- unsigned (visibility-box x0 x1 y0 mid m k equirect margin (- depth 1) known)]
     (visibility-box x0 x1 mid y1 m k equirect margin (- depth 1) bottom)))
 
 (defn edge-covers
@@ -50,6 +52,6 @@
   (when (or (= depth 0)
             (and (not (= valid 0)) (< (get (aget r axis) .hi) (* slope (get (aget r 2) .lo)))))
     (return false))
-  (local mid (* (+ lo hi) 0.5))
+  (local mid :- double (* (+ lo hi) 0.5))
   (and (edge-covers axis fixed lo mid slope m tilt (- depth 1))
        (edge-covers axis fixed mid hi slope m tilt (- depth 1))))

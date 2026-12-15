@@ -88,8 +88,8 @@
                    (not (fs/exists? header))) err))
     (spit src (str module
                    "(defn ^int count-up [^int limit]
-                      (var i 0)
-                      (var seen 0)
+                      (var i :- int 0)
+                      (var seen :- int 0)
                       (while (< i limit)
                         (set! i (+ i 1))
                         (when (< i 2) (continue))
@@ -105,7 +105,7 @@
                         (set! total (+ total k)))
                       total)
                     (defn ^int twice [^int n]
-                      (loop [x 1] (if (< x n) (recur (* 2 x)) x)))"))
+                      (loop [x :- int 1] (let [next-x :- int (* 2 x)] (if (< x n) (recur next-x) x))))"))
     (assert (pos? (:exit (invoke "--check"))))
     (assert (not (fs/exists? out)))
     (let [result (invoke "--debug")]
@@ -199,7 +199,7 @@ static int current(void) { return count; }")
                       (set! (deref p) (make-pair 3))
                       (set! saved (deref p)))
                     (defn test [:-> int]
-                      (var pair (make-pair 1))
+                      (var pair :- Pair (make-pair 1))
                       (store (addr pair))
                       (+ pair.x saved.y))")
         source (fs/file dir "host.c")
@@ -235,6 +235,17 @@ static int current(void) { return count; }")
                    (catch clojure.lang.ExceptionInfo _ true)) source))))
 
 (defn negative-tests []
+  ;; An otherwise valid initializer must never supply the declaration type.
+  (doseq [[target body] [[:c "(local x 1.0) x"]
+                         [:c "(var x 1.0) x"]
+                         [:c "(let [x :- double 1.0 y x] y)"]
+                         [:c "(loop [x 1.0] x)"]
+                         [:c "(loop [x :- double 1.0] (let [y x] y))"]
+                         [:glsl "(let [x 1.0] x)"]]]
+    (let [forms (compiler/read-forms (str "(defn f [:-> double] " body ")"))]
+      (assert (try (compiler/emit target forms {}) false
+                   (catch clojure.lang.ExceptionInfo e
+                     (str/includes? (ex-message e) "Expected name :- type value"))) body)))
   (doseq [bad ["(defn f [out :- (array int 0) :-> void] (aset out 0 1))"
                "(defn f [out :- (array float 4) :-> void] (aset out 0 1))"
                "(defn f [a :- (array (const int) 3) :-> void] (aset a 0 1))"
@@ -246,7 +257,7 @@ static int current(void) { return count; }")
                "(defn f [a :- (array int 3) :-> int] (aget a 0))
                 (defn g [x :- (array int 2) :-> int] (f x))"
                "(defn f [out :- (array int n) :-> void] (aset out 0 1))"
-               "(defn f [:-> int] (local p (init (struct a b) 1)) p.x)"
+               "(defn f [:-> int] (local p :- (struct a) (init (struct a b) 1)) p.x)"
                "(defn f [:-> int] (bit-or 1 1.0))"
                "(defn f [:-> int] (bit-not (unsigned 1)))"
                "(defn f [:-> int] (bit-shift-left 2))"
@@ -260,7 +271,7 @@ static int current(void) { return count; }")
                "(defn f [:-> void] (log-value 1)) (defn g [:-> int] (f))"
                "(defn f [:-> int] (min (external) 1))"
                "(defn f [x :- (typedef A B) :-> float] x.a)"
-               "(defn f [x :- int :-> int] (local y 1) (set! y x) y)"
+               "(defn f [x :- int :-> int] (local y :- int 1) (set! y x) y)"
                "(defn f [p :- (* sample) :-> int] (local y p->field) y)"
                "(defn f [p :- (* sample) :-> int] p->)"
                "(defn f [p :- (* sample) :-> int] p..value)"
@@ -275,7 +286,7 @@ static int current(void) { return count; }")
                "(defn ^void f [] (dotimes [a-b 1 a_b 2] (break)))"
                "(defn ^void f [^int j] (dotimes [i 1 j 2] (break)))"
                "(defn ^int f [] (dotimes [i 1 j 2] (break)) j)"
-               "(defn ^int f [] (dotimes [i 1] (var sampled 0)) sampled)"
+               "(defn ^int f [] (dotimes [i 1] (var sampled :- int 0)) sampled)"
                "(defn ^int f [] (dotimes [i 2] (continue)) i)"
                "(defn ^int f [] (dotimes [i 2] (set! i 1)) 1)"
                "(enum A A) (defn ^int f [] A)"
@@ -285,12 +296,12 @@ static int current(void) { return count; }")
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(when (< 1 2) (return 1.0)) 0" "(if (< 1 2) (return 1)) 0"
-                "(if (< 1 2) (local i 1) (local i 2)) i"
+                "(if (< 1 2) (local i :- int 1) (local i :- int 2)) i"
                 "(var i :- int) i" "(let [a :- int 1 b :- float] a)" "(local i :- float 1) i"
-                "(local ^int i :- int 1) i" "(break) 0" "(continue) 0" "(var i 0) (set! i 1.0) i"
-                "(let [i 0] (set! i 1) i)" "(var i 0) (var i 2) i"
-                "(while 1 (break)) 0" "(while (< 0 1) (var i 0) (break)) i"
-                "(var i 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]
+                "(local ^int i :- int 1) i" "(break) 0" "(continue) 0" "(var i :- int 0) (set! i 1.0) i"
+                "(let [i :- int 0] (set! i 1) i)" "(var i :- int 0) (var i :- int 2) i"
+                "(while 1 (break)) 0" "(while (< 0 1) (var i :- int 0) (break)) i"
+                "(var i :- int 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]
     (assert (try (compiler/emit :c [(read-string (str "(defn ^int f [] " body ")"))] {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
@@ -300,15 +311,15 @@ static int current(void) { return count; }")
                                   [:c "(defn ^double f [] (f))" {:shared? true}]
                                   [:glsl "(defn ^double f [] (var x 1.0) x)" {}]
                                   [:glsl "(defn ^double f [] (while (< 0.0 1.0) (break)) 1.0)" {}]
-                                  [:c "(defn ^int f [] (loop [i 1] (recur 1.0)))" {}]
-                                  [:c "(defn ^int f [] (loop [i 1] (+ (recur i) 1)))" {}]
-                                  [:c "(defn ^int f [] (loop [i 1] (if (< i 2) (recur 2) 1.0)))" {}]
-                                  [:c "(defn ^int f [^int x-y] (loop [x_y 1] x_y))" {}]
-                                  [:glsl "(defn ^double f [] (loop [x 1.0] x))" {}]
+                                  [:c "(defn ^int f [] (loop [i :- int 1] (recur 1.0)))" {}]
+                                  [:c "(defn ^int f [] (loop [i :- int 1] (+ (recur i) 1)))" {}]
+                                  [:c "(defn ^int f [] (loop [i :- int 1] (if (< i 2) (recur 2) 1.0)))" {}]
+                                  [:c "(defn ^int f [^int x-y] (loop [x_y :- int 1] x_y))" {}]
+                                  [:glsl "(defn ^double f [] (loop [x :- double 1.0] x))" {}]
                                   [:glsl "(defn f [state :- (* flex-endpoint) :-> double] state->progress)" {}]
                                   [:glsl "(defn ^double f [^double x] (mix x (vec2 x x) x))" {}]
                                   [:c "(defn ^double f [^double x] y)" {}]
-                                  [:c "(defn ^double f [^double x] (let [a-b x a_b x] x))" {}]
+                                  [:c "(defn ^double f [^double x] (let [a-b :- double x a_b :- double x] x))" {}]
                                   [:c "(defn ^double f [^double x] (set! x 0.0) x)" {}]]]
     (assert (try (compiler/emit target [(read-string input)] options)
                  false

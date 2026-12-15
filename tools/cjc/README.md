@@ -69,11 +69,22 @@ Chains such as `camera->position.x` and computed receivers such as
 evaluated once per access. Use `set!` for writes. The native compiler
 checks member names, access operators and const restrictions.
 
-CJC does not inspect headers. Use a type hint when a field determines
-a declaration, for example `(local progress :- float state->progress)`.
-This declares a float without inserting a cast. The same optional `:- type`
-works in `var` and grouped `let` bindings. Bind a field to a typed
-local before using it in type-dependent operations such as `min` or `mix`.
+Write the type of every `local`, `var`, `let` and `loop` binding, including
+shared C/GLSL code. CJC never infers a declaration from its initializer.
+An annotation declares storage without inserting a cast. Use an explicit
+conversion such as `(float elapsed)` when the expression needs a cast.
+
+```clojure
+(local progress :- float state->progress)
+(var count :- int 0)
+(let [position :- (struct point) (aget points i)
+      distance :- float position.x]
+  (max distance 0f))
+```
+
+CJC checks known expression types and uses them to select operations
+such as `min` and `mix`. The host compiler checks field access and
+unknown native calls.
 
 ## Calling native code
 
@@ -89,9 +100,8 @@ on both targets.
 (when (ready) (update-camera state distance))
 ```
 
-This calls `sqrtf`, `ready` and `update_camera` directly. Use `:-` when an
-unknown result supplies the type of a local. You can pass a result straight
-to another call or return it without a hint. Bare uppercase identifiers
+This calls `sqrtf`, `ready` and `update_camera` directly. You can pass a
+result straight to another call or return it without a local. Bare uppercase identifiers
 such as `GL_TEXTURE_2D` pass through as native constants. Other variables
 must be bound. Use `--debug` to locate native compiler errors in the source.
 
@@ -118,7 +128,7 @@ It preserves decimal digits and signed zero so the target compiler
 rounds the literal directly. Use `(float expression)` for a conversion.
 
 ```clojure
-(local k (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
+(local k :- float (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
 ```
 
 Native `fminf`, `fmaxf`, `fabsf`, `copysignf`, `tanf`, `atanf`,
@@ -153,10 +163,10 @@ the offline sampler. Run the [baking instructions](../../src/_common/README.md)
 to refresh the density table after changing the math. The CJC suite
 compares the entire baker output with the checked-in table.
 
-- Function parameters and `let` bindings are immutable. Use `(local step 1)`
+- Function parameters and `let` bindings are immutable. Use `(local step :- int 1)`
   for an immutable binding in the current block. Declare a mutable
-  local with `(var size 64)` and assign with `(set! size (* size 2))`.
-  Its initial value determines its type. The last form returns the result.
+  local with `(var size :- int 64)` and assign with `(set! size (* size 2))`.
+  The last form returns the result.
 - Native statements include `while` and `when` with boolean conditions.
   A statement `if` takes one statement per branch.
   Use `(do ...)` to group several statements in a branch. In value position
@@ -166,7 +176,8 @@ compares the entire baker output with the checked-in table.
   Use `(break)` and `(continue)` inside a `while`. Comparisons between native
   numeric types use C conversions. Integer `min` and `max` accept variables
   and literals. Bind more complex arguments in a `let` first.
-- A native function can end in a `loop` with one accumulator. A tail
+- A native function can end in a `loop` with one typed accumulator,
+  as in `(loop [i :- int 1] (if (< i n) (recur (* i 2)) i))`. A tail
   `recur` assigns a value of the same type and continues the C loop.
   A value in that position returns from the function.
 - Loop branches support boolean `if` conditions and single-binding `let`.

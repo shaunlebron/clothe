@@ -15,7 +15,7 @@ and evidence in [goals](../../goals), and rendering behavior in the
    slots is `dotimes`. Calling it `for` would suggest a sequence of results.
    A group of names with a lexical body is `let`. Use `local` when the
    name should simply live to the end of the current block.
-2. **Make departures from Clojure easy to see.** `(var size 64)` introduces
+2. **Make departures from Clojure easy to see.** `(var size :- int 64)` introduces
    mutable storage in CJC. In Clojure, `var` refers to a Var. We accept
    that difference because the declaration and every subsequent `set!`
    are easy to spot in a loop. A bare binding stays immutable.
@@ -51,6 +51,7 @@ once per face group and survive all eight samples.
 | What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. CJC adds no runtime, allocator or collection model. |
 | What should CJC know? | Lexical scope, rebinding, source positions, declaration types and operations that change meaning by target. Retain enough type information to choose a correct translation. |
 | Who understands a host header? | Its native compiler. CJC accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
+| Where do declaration types come from? | Always write them in CJC, including shared math, loop accumulators and nested bindings. `dotimes` defines its index as `int`. The compiler never chooses a declaration type from an initializer or emits `auto`. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(local distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | Is an immutable binding C `const`? | It prevents rebinding in CJC. A pointer can still refer to writable storage. Native qualifiers belong to the C declaration. |
 | Can every form target every language? | A module requesting GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Selecting `.mm` does not imply support for Objective-C messages or C++ templates. |
@@ -59,8 +60,8 @@ once per face group and survive all eight samples.
 For example, the same `mix` in [projection](../../src/_common/projection.clj)
 can become GLSL `mix`, scalar C arithmetic or a vector helper. This is where
 type information buys something. Calling an existing C function named
-`fminf` needs no such decision. Its known signature helps infer a local
-type, and other host calls can pass through.
+`fminf` needs no such decision. Check known signatures and pass other
+host calls through. Expression checks never supply a missing declaration.
 
 ## What belongs in a module
 
