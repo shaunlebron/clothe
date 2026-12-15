@@ -101,6 +101,8 @@
                         (let [step :- int, 1] (set! seen (+ seen step)))
                         (when (< 4 seen) (break)))
                       (min seen limit))
+                    (defn active-frame [n :- unsigned, :-> bool]
+                      (and (>= n 12) (<= n 20) (not= n 16)))
                     (defn choose [n :- int, :-> int]
                       (var value 0)
                       (case n
@@ -138,6 +140,7 @@
       (spit src original))
     (let [client (fs/file dir "blocks.c")]
       (spit client "#include \"blocks/blocks.h\"\nint main(void) {
+          if (!active_frame(12) || active_frame(16) || active_frame(21)) return 1;
           return choose(0) != 1 || choose(1) != 2 || choose(2) != 3 || grid() != 30 || count_up(0) != 0 || count_up(3) != 2 || count_up(8) != 5 || twice(5) != 8;
         }")
       (doseq [lang ["c" "c++"]]

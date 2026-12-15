@@ -367,7 +367,10 @@ are private. Each translation unit gets its own copy. The [AppKit controls](../.
 use one copy per plug-in. Keep locks and event hookup in the host. Choose
 `advance-unity` or `advance-unreal` explicitly when stock FOV changes.
 Native flag typedefs can participate in bit operations. The host compiler
-checks the underlying integer type.
+checks the underlying integer type. Native comparisons such as
+`(>= serial 12)` preserve C’s usual conversions between an unsigned
+frame number and an integer literal. Use an explicit cast when the
+signedness of a variable matters.
 
 File-level `var` defines storage independently of function linkage. A native
 header with such a definition needs a single owning translation unit.

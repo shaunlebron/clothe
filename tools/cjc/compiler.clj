@@ -93,7 +93,7 @@
                       (and native? (#{'= 'not=} op) (= a b) (or (:pointer a) (:record a))) ['bool a b]
                       (and (#{'= 'not=} op) (= a b 'bool)) ['bool a b]
                       (and native? (or (host-name? a) (host-name? b))) ['bool a b]
-                      (and native? (= a b 'unsigned)) ['bool a b]
+                      (and native? (every? #{'int 'unsigned} types) (= 2 (count types))) ['bool a b]
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
                       ['bool a b]
                       scalar? ['bool a a])
