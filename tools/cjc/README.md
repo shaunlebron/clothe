@@ -1,5 +1,7 @@
 # CJC native and shader modules
 
+[Read C and CJC side by side](COMPARISONS.md) in three examples from the renderer.
+
 See [Design and philosophy](DESIGN.md) for the current language decisions,
 where native code belongs and how to evaluate proposed syntax.
 See [Where the syntax comes from](DESIGN.md#where-the-syntax-comes-from) for influences and CJC-specific choices.
