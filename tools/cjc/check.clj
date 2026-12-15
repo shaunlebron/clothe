@@ -6,7 +6,7 @@
 (load-file (str (file "../launcher/common.clj")))
 (load-file (str (file "generate.clj")))
 (require '[launcher.common :refer [path run]]
-         '[projection.compiler :as compiler])
+         '[cjc.compiler :as compiler])
 
 (defn common [name] (slurp (path "src/_common" name)))
 (defn replace! [source before after]
@@ -59,6 +59,11 @@
       (assert (not (fs/exists? (fs/path out "camera.h"))))
       (fs/delete existing))
     (let [result (invoke)] (assert (zero? (:exit result)) (:err result)))
+    (let [header (fs/file out "camera.h")
+          current (slurp header)]
+      (spit header (replace! current "tools/cjc/compile.clj" "tools/projection/compile.clj"))
+      (assert (zero? (:exit (invoke))))
+      (assert (= current (slurp header))))
     ;; Each single-output module must find the identical file already generated above.
     (doseq [[kind [_ suffix]] compiler/formats]
       (let [single (fs/file dir (str "camera" suffix ".cjc"))]
@@ -155,18 +160,18 @@
 
 (defn regeneration-test [dir]
   ;; Exercise the command in a disposable tree, including paths with no final newline.
-  (let [script "tools/projection/generate.clj"
+  (let [script "tools/cjc/generate.clj"
         invoke #(p/shell {:dir dir :continue true :shutdown p/destroy :out :string :err :string}
                          "bb" script %)
         source "src/_common/projection.clj"
-        targets (map first (projection.generate/outputs))]
-    (doseq [name (concat [source script "tools/projection/compiler.clj"] targets)]
+        targets (map first (cjc.generate/outputs))]
+    (doseq [name (concat [source script "tools/cjc/compiler.clj"] targets)]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
     (doseq [name targets]
       (let [f (fs/file dir name)
             original (slurp f)]
-        (spit f (str (projection.generate/replace-block original "stale\n") "\n// keep"))
+        (spit f (str (cjc.generate/replace-block original "stale\n") "\n// keep"))
         (let [result (invoke "--check")]
           (assert (and (not (zero? (:exit result))) (str/includes? (:err result) "Stale"))))
         (assert (zero? (:exit (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script))))
@@ -192,17 +197,17 @@
     (println "Resolution table identical")))
 
 (load-file (str (file "shader.clj")))
-(projection.generate/refresh true)
+(cjc.generate/refresh true)
 (case (first *command-line-args*)
   "c" (print (common "projection.h"))
   "glsl" (print (common "projection.glsl"))
   "native" (print (transition))
   nil (fs/with-temp-dir [dir {}]
-        (assert (= (projection.generate/outputs) (projection.generate/outputs)))
+        (assert (= (cjc.generate/outputs) (cjc.generate/outputs)))
         (negative-tests)
         (native-block-tests (str dir))
         (module-tests (str dir))
         (regeneration-test (str dir))
         (native (str dir))
         (webgl (str dir)))
-  (throw (ex-info "Usage: bb tools/projection/check.clj [c|glsl|native]" {})))
+  (throw (ex-info "Usage: bb tools/cjc/check.clj [c|glsl|native]" {})))

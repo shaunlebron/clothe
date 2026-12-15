@@ -1,4 +1,7 @@
-# Native and shader modules
+# CJC native and shader modules
+
+Use `compile.clj` for standalone CJC modules, `generate.clj` for the
+shared projection files and `check.clj` to test both from the repository root.
 
 For one output, include its file extension in both the source filename and
 the namespace. For example, `camera.cpp.cjc` starts with
@@ -8,7 +11,7 @@ Use the literal extension even when the keyword differs, as in
 
 For multiple outputs, omit the target extension from both names. The
 compiler checks both conventions against `:outputs`. Save this example as
-`camera.cjc` and run `bb tools/projection/compile.clj camera.cjc build`.
+`camera.cjc` and run `bb tools/cjc/compile.clj camera.cjc build`.
 
 ```clojure
 (ns flex.camera
@@ -47,7 +50,7 @@ C++ classes or Objective-C messages.
 
 [resolution.h.cjc](resolution.h.cjc) tests the tier selection loop. Inspect
 its output in a scratch directory with
-`bb tools/projection/compile.clj tools/projection/resolution.h.cjc build/trial`.
+`bb tools/cjc/compile.clj tools/cjc/resolution.h.cjc build/trial`.
 This header defines only the tier helper. Games use the full handwritten
 [resolution.h](../../src/_common/resolution.h).
 
@@ -75,8 +78,8 @@ Keep these builds local because they contain absolute paths. The debugger
 uses C names and columns. GLSL output is unchanged.
 
 ```sh
-bb tools/projection/compile.clj --debug tools/projection/resolution.h.cjc build/trial
-bb tools/projection/compile.clj --debug --check tools/projection/resolution.h.cjc build/trial
+bb tools/cjc/compile.clj --debug tools/cjc/resolution.h.cjc build/trial
+bb tools/cjc/compile.clj --debug --check tools/cjc/resolution.h.cjc build/trial
 ```
 
 `--check` exits unsuccessfully for missing or stale outputs without writing
@@ -86,11 +89,11 @@ files. Use the same debug setting as the build being checked.
 
 [The projection module](../../src/_common/projection.clj) uses the same
 declaration. Its host supplies vector helpers and stereographic functions.
-Use `bb tools/projection/generate.clj` to refresh marked regions in the
+Use `bb tools/cjc/generate.clj` to refresh marked regions in the
 existing C header and shader, plus the sphere function in the film vertex
 shader. The games read those checked-in files directly.
 
-- `bb tools/projection/generate.clj --check` checks freshness without writing.
-- `bb tools/projection/check.clj` exercises all six outputs, checks unchanged
+- `bb tools/cjc/generate.clj --check` checks freshness without writing.
+- `bb tools/cjc/check.clj` exercises all six outputs, checks unchanged
   rebuilds and compares projection results against the original implementations.
   See [editing projection math](../../src/_common/README.md#editing-projection-math).

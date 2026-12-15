@@ -1,4 +1,4 @@
-(ns projection.webgl)
+(ns cjc.webgl)
 
 (def gl (.getContext (.createElement js/document "canvas") "webgl2"))
 

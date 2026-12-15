@@ -1,5 +1,5 @@
-(ns projection.compiler
-  "A small, explicitly typed subset of Clojure for projection math."
+(ns cjc.compiler
+  "Compile typed CJC forms to native code and GLSL."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [edamame.core :as reader]))

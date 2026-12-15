@@ -1,4 +1,4 @@
-(ns projection.generate
+(ns cjc.generate
   "Refresh only the marked math in the checked-in C and shader sources."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]))
@@ -6,7 +6,7 @@
 (def here (fs/parent (fs/canonicalize *file*)))
 (def root (fs/parent (fs/parent here)))
 (load-file (str (fs/path here "compiler.clj")))
-(require '[projection.compiler :as compiler])
+(require '[cjc.compiler :as compiler])
 
 (def options {:externs '{flex-stereo-forward [vec2 vec3] flex-stereo-inverse [vec3 vec2]}})
 (def source (fs/file root "src/_common/projection.clj"))
@@ -36,7 +36,7 @@
 (defn refresh [check?]
   (doseq [[name original updated] (outputs) :when (not= original updated)]
     (when check?
-      (throw (ex-info (str "Stale " name ". Run bb tools/projection/generate.clj") {})))
+      (throw (ex-info (str "Stale " name ". Run bb tools/cjc/generate.clj") {})))
     (spit (fs/file root name) updated)
     (println "Updated" name)))
 
@@ -44,4 +44,4 @@
   (case (vec *command-line-args*)
     [] (refresh false)
     ["--check"] (refresh true)
-    (throw (ex-info "Usage: bb tools/projection/generate.clj [--check]" {}))))
+    (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check]" {}))))
