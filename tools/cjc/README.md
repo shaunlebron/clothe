@@ -52,6 +52,8 @@ Use `[name :- type ... :-> result]` for signatures. Keywords are reserved
 for grammar. Earlier `^type`
 signatures still work. Use one style per function. In native modules,
 `state :- (* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
+For an existing typedef passed by value, use `a :- (typedef Rotation)`,
+as in the [Manifold Garden trial](aim.h.cjc). This emits `Rotation a`.
 Supply the declaration with an `include` or in the enclosing translation unit.
 
 Write `state->last-ms` for `state->last_ms` and `point.x` for a value member.
@@ -134,6 +136,14 @@ Use `bb tools/cjc/generate.clj` to refresh marked regions in the
 existing C header and shader, plus the sphere function in the film vertex
 shader. Shared `vec2` components use `plane.x` and `plane.y` in both
 backends. The games read those checked-in files directly.
+
+## Choosing CJC
+
+Prefer CJC when a calculation must agree across C and GLSL or when it
+benefits from the same tested operations as resolution. Leave short
+game-specific helpers and native state handling in C when a
+translation adds declarations or casts without sharing code.
+The endpoint, zoom and aim trials run only in the comparison suite.
 
 - `bb tools/cjc/generate.clj --check` checks freshness without writing.
 - `bb tools/cjc/check.clj` exercises all six outputs, checks unchanged

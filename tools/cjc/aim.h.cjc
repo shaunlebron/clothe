@@ -1,0 +1,6 @@
+(ns trial.aim.h {:outputs [:c-header]})
+
+;; Manifold Garden supplies the Rotation typedef in camera.c.
+(defn similarity [a :- (typedef Rotation) b :- (typedef Rotation) :-> float]
+  (local d :- float (+ (* a.x b.x) (* a.y b.y) (* a.z b.z) (* a.w b.w)))
+  (* d d))

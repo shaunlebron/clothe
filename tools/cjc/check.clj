@@ -174,6 +174,7 @@
                "(defn f [out :- (array float 4) :-> void] (aset out 0 1))"
                "(defn f [out :- (array int n) :-> void] (aset out 0 1))"
                "(defn f [x :- float] x)"
+               "(defn f [x :- (typedef A B) :-> float] x.a)"
                "(defn f [x :- int :-> int] (local y 1) (set! y x) y)"
                "(defn f [p :- (* sample) :-> int] (local y p->field) y)"
                "(defn f [p :- (* sample) :-> int] p->)"
@@ -209,6 +210,7 @@
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
   (doseq [[target input options] [[:c "(defn ^int f [] (recur 1))" {}]
+                                  [:glsl "(defn f [p :- (typedef Rotation) :-> double] p.x)" {}]
                                   [:glsl "(defn ^double f [] (var x 1.0) x)" {}]
                                   [:glsl "(defn ^double f [] (while (< 0.0 1.0) (break)) 1.0)" {}]
                                   [:c "(defn ^int f [] (loop [i 1] (recur 1.0)))" {}]
@@ -258,6 +260,16 @@
         (assert (= (str original "\n// keep") (slurp f)))))
     (assert (zero? (:exit (invoke "--check"))))))
 
+;; Extract the original type and function without loading the game's Win64 hooks.
+(defn aim-trial [dir]
+  (let [rotation (re-find #"(?m)^typedef struct \{[^}]+\} Rotation;"
+                          (slurp (path "src/manifold/camera.c")))
+        similarity (re-find #"(?ms)^static float similarity\(.*?^\}"
+                            (slurp (path "src/manifold/Aim.h")))]
+    (assert (and rotation similarity) "Review the Manifold Garden reference in Aim.h and camera.c")
+    (spit (fs/file dir "reference_aim.h") (str rotation "\n" similarity "\n"))
+    (run {} "bb" (str (file "compile.clj")) (str (file "aim.h.cjc")) (str (fs/path dir "trial")))))
+
 (defn native [dir]
   (let [out #(str (fs/path dir %))
         code (transition)]
@@ -265,6 +277,7 @@
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common")
            (path "src/_common/tests/test_resolution.c")))
+    (aim-trial dir)
     (spit (out "transition.h") code)
     (run {} "bb" (str (file "compile.clj")) (str (file "zoom.h.cjc")) (out "trial"))
     (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]

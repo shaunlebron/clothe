@@ -84,6 +84,34 @@ static int face_sizes(void) {
     return 0;
 }
 
+#include "reference_aim.h"
+#define similarity trial_similarity
+#include "trial/aim.h"
+#undef similarity
+
+static int aim_trials(void) {
+    int count = 0;
+    for (int i = -32; i <= 32; ++i)
+    for (int j = -32; j <= 32; ++j) {
+        float x = i * 0.1f, y = j * 0.1f;
+        Rotation a = {sinf(x), 0, 0, cosf(x)};
+        Rotation b = {0.6f*sinf(y), 0.8f*sinf(y), 0, cosf(y)};
+        // Cycle the axes to exercise every component of the dot product.
+        for (int axis = 0; axis < 3; ++axis) {
+            if (similarity(a, b) != trial_similarity(a, b)) {
+                fprintf(stderr, "rotation mismatch i=%d j=%d axis=%d\n", i, j, axis);
+                return 1;
+            }
+            float ax = a.x, bx = b.x;
+            a.x = a.y; a.y = a.z; a.z = ax;
+            b.x = b.y; b.y = b.z; b.z = bx;
+            ++count;
+        }
+    }
+    printf("%d rotation similarities identical\n", count);
+    return 0;
+}
+
 #include "zoom.h"
 #define flex_center_slope trial_center
 #define flex_front_zoom_weight trial_weight
@@ -220,5 +248,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || panini() || rays() || transitions() || zoom_trials() || tiers() || face_sizes();
+    return worst > 1e-15 || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
 }

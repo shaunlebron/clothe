@@ -283,6 +283,8 @@
                (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
                (cond
                  (simple-symbol? t) (vary-meta x assoc :tag t)
+                 (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (simple-symbol? (second t)))
+                 (vary-meta x assoc :tag {:typedef (second t)})
                  (and (seq? t) (= '* (first t)) (= 2 (count t)) (simple-symbol? (second t)))
                  (vary-meta x assoc :tag {:record (second t)})
                  (and (seq? t) (= '(array int) (take 2 t)) (= 3 (count t)) (pos-int? (last t)))
@@ -300,7 +302,8 @@
     (check (or (valid? (tag f)) (and (= target :c) (= 'void (tag f)))) "Invalid return type" f)
     (doseq [p params]
       (check (or (valid? (tag p))
-                 (and (= target :c) (simple-symbol? (:record (tag p))))
+                 (and (= target :c) (or (simple-symbol? (:record (tag p)))
+                                        (simple-symbol? (:typedef (tag p)))))
                  (and (= target :c) (= 'ints (tag p)) (pos-int? (:length (meta p)))))
              "Invalid parameter type or missing array length" p)
       (check-fresh (:globals ctx) p))
@@ -315,9 +318,10 @@
     [:c bool] "int"
     [:c vec2] "flex_vec2"
     [:c vec3] "flex_vec3"
-    (if-let [record (:record t)]
-      (str "struct " (identifier record) " *")
-      (name t))))
+    (cond
+      (:record t) (str "struct " (identifier (:record t)) " *")
+      (:typedef t) (identifier (:typedef t))
+      :else (name t))))
 
 (def c-names
   '{vec2 "flex_make2" vec3 "flex_make3" normalize "flex_normalize" abs "fabsf" copysign "copysignf"})
