@@ -457,8 +457,8 @@ A keyword’s leading colon becomes the selector’s trailing colon.
 [Clozure Common Lisp](https://ccl.clozure.com/manual/chapter14.4.html)
 also alternates labels and values. CJC keeps native spelling and uses
 `#[...]` to distinguish a send from a vector or a preprocessor directive. Clang checks the selector
-and ARC ownership rules. Keep ownership conversions like `__bridge` explicit
-in the host.
+and ARC ownership rules. The Unity texture helper uses `(objc/bridge Texture (get view->textures index))`
+to borrow a Metal object from a plug-in slot without a transfer of ownership.
 
 [VHOLUME](../../src/vholume/Render.h.cjc) also sends class messages to build
 texture descriptors and copies the stock view with a blit encoder. The host
@@ -603,7 +603,7 @@ the timers and texture slots. Look up delayed render events with `find`
 so they cannot recreate a closed view. Use `at` when the caller owns a
 live view. The [Metal cache](../../src/_common/unity/metal/render.h.cjc)
 uses the same template with a pixel format key and a protocol-qualified
-value type named by the host. Cache a null pipeline on failure to avoid
+value type named with `using` in CJC. Cache a null pipeline on failure to avoid
 compiling the same broken shader every frame.
 
 Put the generated exports inside the host’s `extern "C"` block
