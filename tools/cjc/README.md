@@ -267,7 +267,8 @@ across calls within the translation unit. Both forms also accept arrays.
 For a function-local scalar that persists, give `static` a literal value,
 as in `(static progress 0f)` or `(static released :- double -1000.0)`.
 Its value is mutable. Calls and other expressions cannot initialize it.
-Native calls accept printable ASCII strings. For example, guide reads
+Native calls accept printable ASCII strings plus escaped newlines, carriage
+returns and tabs. For example, guide reads
 `(local setting :- (* (const char)) (getenv "FLEX_STOCK_FRAME"))`.
 
 Use `bb tools/cjc/generate.clj` to refresh the headers. The camera
@@ -373,6 +374,9 @@ only. Listed names create no bindings, and unlisted names remain available.
 The native compiler checks the declarations.
 
 ### Tables and fixed arrays
+
+- Use `(array char 4096)` for a log buffer. For an array of a native alias,
+  `(array (typedef GLboolean) 4)` preserves the API’s element width.
 
 - `(include "resolution_table.h" :refer [flex-density])` documents the table.
   Write `(get-in flex-density [i j k group])` to read the table. The native

@@ -75,6 +75,7 @@ what the pointer can access.
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
+| `(array (typedef GLboolean) 4)` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `:globals`, `:reads`, `:writes`, `:outputs`, `:exports`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
 
@@ -251,6 +252,15 @@ Write `(options.complete mask)` for that case and `(call handlers i x)` for
 an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
 appears once in the emitted call. Native evaluation order applies.
+
+## OpenGL buffers and strings
+
+The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
+passes a four-element color mask to `glGetBooleanv`. CJC’s scalar `bool`
+emits C `int`. An array of those would have the wrong stride. Preserve
+the named element type. Shader logs use `char` arrays and Clojure string
+escapes for tabs and line endings. Emit those as C escapes so each call
+still occupies one source line.
 
 ## Native storage
 

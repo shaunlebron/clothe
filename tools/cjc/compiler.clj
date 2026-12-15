@@ -50,8 +50,9 @@
   (let [[_ element & lengths] t
         readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
-        base (or (struct-type item) item)]
-    (check (or (#{'int 'unsigned 'float 'double} base) (simple-symbol? (:struct base))) "Invalid array element" element)
+        base (or (struct-type item) (typedef-name item) item)]
+    (check (or (#{'char 'int 'unsigned 'float 'double} base) (typedef-name item)
+               (simple-symbol? (:struct base))) "Invalid array element" element)
     (reduce (fn [item n] {:element item :length n :readonly (boolean readonly)})
             base (reverse lengths))))
 
@@ -183,7 +184,7 @@
   (cond
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
     (and (:native? ctx) (string? form))
-    (do (check (re-matches #"[ -~]*" form) "Expected printable ASCII" form)
+    (do (check (re-matches #"[ -~\n\t\r]*" form) "Expected printable ASCII or a line break or tab" form)
         {:type :native :value (str/replace (pr-str form) "?" "\\?")})
     (and (:native? ctx) (boolean? form)) {:type 'bool :value (if form 1 0)}
     (and (int? form) (= target :c)) {:type 'int :value form}

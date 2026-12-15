@@ -13,7 +13,7 @@
     (str/split files #"\u0000")))
 
 (defn native-path? [path]
-  (re-find #"(?i)\.(c|h|h\.in|cc|cpp|cxx|hh|hpp|hxx|m|mm|inc|inl)$" path))
+  (re-find #"(?i)\.(c|h|h\.in|mm\.in|cc|cpp|cxx|hh|hpp|hxx|m|mm|inc|inl)$" path))
 
 (defn native-paths [] (filter native-path? (tracked-paths)))
 
@@ -26,7 +26,7 @@
 ;; Count each native output once, even when several modules feed one template.
 (defn progress []
   (let [paths (filter #(str/starts-with? % "src/") (tracked-paths))
-        templates (filter #(str/ends-with? % ".h.in") paths)
+        templates (filter #(and (native-path? %) (str/ends-with? % ".in")) paths)
         embedded (into #{} (for [file templates
                                  [_ input] (re-seq #"(?m)^#include_cjc \"([^\"]+)\""
                                                    (slurp (fs/file root file)))]
@@ -41,7 +41,7 @@
                    :let [id (group (second (str/split file #"/")))]]
                [id (cond
                      (or (checks file) (str/includes? file "/tests/")) :check
-                     (str/ends-with? file ".h.in") :mixed
+                     (str/ends-with? file ".in") :mixed
                      (str/ends-with? file ".cjc") :cjc
                      :else :native)])
         counts (frequencies rows)

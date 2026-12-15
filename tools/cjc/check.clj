@@ -273,6 +273,12 @@ int main(void) {
                       (set! (deref p) (make-pair 3))
                       (set! saved (deref p)))
                     (defn test [:-> int]
+                      (var bytes :- (array (typedef Byte) 4))
+                      (var log :- (array char 4))
+                      (memcpy bytes \"a\\n\\t\" 4)
+                      (memcpy log bytes 4)
+                      (when (not= (get log 1) 10) (return 0))
+                      (when (not= (get log 2) 9) (return 0))
                       (var pair :- Pair (make-pair 1))
                       (store (addr pair))
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
@@ -285,7 +291,7 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     (assert (str/includes? code "read_x(const Pair *p)"))
     (assert (str/includes? code "read_y(struct Pair *p)"))
-    (spit source (str "typedef struct Pair { int x, y; } Pair; static Pair saved;\n" code
+    (spit source (str "#include <string.h>\ntypedef unsigned char Byte;\ntypedef struct Pair { int x, y; } Pair; static Pair saved;\n" code
                       "int main(void) { store(0); return test() != 5; }"))
     (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
     (run {} exe)

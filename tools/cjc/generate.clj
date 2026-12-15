@@ -86,6 +86,7 @@
       (when (targets :common)
         (for [[host source] [["unity/FlexNative.h" "desktop.h"]
                              ["unity/FlexNative.h" "unity/prepare.h"]
+                             ["unity/opengl/FlexNative.mm" "unity/opengl/render.h"]
                              ["unreal/Camera.h" "desktop.h"]
                              ["unreal/Camera.h" "unreal/requests.h"]]
               :let [header (str "src/_common/" source)]]
