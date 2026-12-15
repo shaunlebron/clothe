@@ -76,6 +76,7 @@ what the pointer can access.
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
 | `(doseq [wall :- (* (typedef HWWall)), walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
+| `(get polygon i)` on `(& (const Polygon))` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
 | `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Preserve a named reference parameter so a callback operates on the caller’s state. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
@@ -296,6 +297,14 @@ author chooses a translation unit compiled as C++ or Objective-C++.
 keeps both vectors alive through the draw. The vertex helper takes a pointer
 to the surface parameters that the original lambda captured. No allocation
 or copying of the vectors crosses that call.
+
+Doom’s [wall splitter](../../src/doom/flex/wall_split.h.cjc) passes the
+wall geometry by const reference to the distance calculation. Four edge
+labels select the two endpoint rays, floor and ceiling. The original
+C++ lambdas needed the same geometry. The generated code swaps vectors
+to retain the inside polygon and saves outside triangles only when a
+caller needs them. The C++ host still selects the initializer-list overload
+for appending a triangle.
 
 ## OpenGL buffers and strings
 

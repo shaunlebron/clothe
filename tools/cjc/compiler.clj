@@ -180,7 +180,7 @@
         (if (and (simple-symbol? step) (re-find #"^(?:\.|->)" (name step)))
           (member owner step)
           (let [index (expression ctx env step)]
-            (check (or (:element t) (= :native t) (:pointer t) (:record t) (host-name? t))
+            (check (or (:element t) (= :native t) (:pointer t) (:record t) (:reference t) (host-name? t))
                    "Expected an array or native receiver" form)
             (check (#{'int 'unsigned 'size_t :native} (:type index)) "Expected an integer index" form)
             {:owner owner :index index

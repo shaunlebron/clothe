@@ -271,6 +271,8 @@ as in `(static progress 0f)` or `(static released :- double -1000.0)`.
 Its value is mutable. Calls and other expressions cannot initialize it.
 For C++ reference parameters, `state :- (& FRenderState)` emits
 `FRenderState &state`. Use a dot to call methods on the reference.
+For an indexable reference, `(get rows i)` emits `rows[i]`. A const
+reference also protects the indexed elements against assignment.
 `(var projection :- (typedef VSMatrix))` emits `VSMatrix projection;`
 and leaves initialization to the native type.
 

@@ -261,6 +261,10 @@ int main(void) {
                      (var value :- (typedef Sample))
                      (sample-api/set-value (limit value.count))
                      (set! state.result (sample-api/result)))
+                   (defn write-first [rows :- (& Rows), :-> void]
+                     (set-in! rows [0 .count] 7))
+                   (defn read-first [rows :- (& (const Rows)), :-> int]
+                     (get-in rows [0 .count]))
                    (defn add-values [rows :- (& (const Rows)), :-> int]
                      (var sum 0)
                      (doseq [row :- (& (const Row)), rows
@@ -283,13 +287,16 @@ struct Status { int result; };
 struct Sample { int count = 65; };
 static int calls;
 struct Row {
+  int count = 0;
   std::array<int,3> items() const { ++calls; return {1,0,2}; }
 };
 using Rows = std::array<Row,2>;
 "
                         (compiler/emit :c forms {})
                         "int main() {
-  return result() != 64 || add_values(Rows{}) != 6 || calls != 2;
+  Rows rows{};
+  write_first(rows);
+  return read_first(rows) != 7 || result() != 64 || add_values(Rows{}) != 6 || calls != 2;
 }"))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe)
@@ -530,6 +537,7 @@ using Rows = std::array<Row,2>;
                "(enum [A])"
                "(defn f [state :- (& void), :-> int] 0)"
                "(defn f [state :- (& (const Status)), :-> void] (set! state.value 2))"
+               "(defn f [rows :- (& (const Rows)), :-> void] (set-in! rows [0 .count] 7))"
                "(defn f [:-> void] (doseq [x items] (visit x)))"
                "(defn f [:-> void] (doseq [x :- int, items] (set! x 1)))"
                "(defn f [state :- (& Foo Bar), :-> int] 0)"
