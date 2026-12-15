@@ -45,7 +45,8 @@
                             text (str (if guard
                                         (str header-banner "#ifndef " guard "\n#define " guard "\n")
                                         (str banner (when (= kind :c-header) "#pragma once\n")))
-                                      (when (not= kind :glsl) "#include <math.h>\n")
+                                      (when (not= kind :glsl)
+                                        "#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__\n#include <math.h>\n#endif\n")
                                       code
                                       (when guard "\n#endif\n"))]
                       :when (not= text old)]

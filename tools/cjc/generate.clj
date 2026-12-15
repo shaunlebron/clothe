@@ -18,6 +18,7 @@
 (def port-sources
   {:doom ["src/doom/flex/angles.h.cjc"]
    :halo ["src/halo/port/linux/src/capture_plan.h.cjc"]
+   :manifold ["src/manifold/Face.h.cjc"]
    :portal ["src/portal/flex/portal_matrix.h.cjc"]
    :q1 ["src/q1/WinQuake/flex/particle.h.cjc"]
    :q2 ["src/q2/flex/particle.h.cjc" "src/q2/flex/palette.h.cjc"
@@ -55,7 +56,7 @@
                       {:guard guard :origin (str header ".cjc") :gnu89? true
                        :c89? (= header "src/_common/visibility.h")})))
 
-(def all-targets (into #{:common :film :aim} (keys port-sources)))
+(def all-targets (into #{:common :film} (keys port-sources)))
 
 (defn projection-outputs [targets]
   (let [source (fs/file root projection)]
@@ -79,7 +80,7 @@
       (when (targets :common)
         [["src/_common/projection.h" "src/_common/projection.h.cjc"
           (camera-code "src/_common/projection.h" {})]])
-      (when (targets :aim)
+      (when (targets :manifold)
         [["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
           (header-code "src/manifold/Aim.h" {})]]))))
 
@@ -125,7 +126,7 @@
     ["--q2"] (refresh false #{:common :q2})
     ["--sm64"] (refresh false #{:common :sm64})
     ["--film"] (refresh false #{:film})
-    ["--manifold"] (refresh false #{:common :aim})
+    ["--manifold"] (refresh false #{:common :manifold})
     (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check|--common|--doom|--film|--halo|--manifold|--marathon|--portal|--q1|--q2|--sm64]" {}))))
 
 (when (= *file* (System/getProperty "babashka.file"))

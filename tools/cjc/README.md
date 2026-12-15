@@ -5,7 +5,7 @@ where native code belongs and how to evaluate proposed syntax.
 See [Formatting](../../FORMATTING.md) for comma placement and member access.
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
-shared helpers and Manifold Garden aim code, and `check.clj` for the
+shared helpers and game modules, and `check.clj` for the
 comparison suite. Run these commands from the repository root.
 
 ## Building the repository
@@ -437,8 +437,8 @@ the foreign declarations, storage and build-specific address helpers in C.
 The namespace’s `:exports` select the functions with
 external linkage. Use the generator to assemble them with the template.
 
-`bb tools/cjc/manifold.clj` compares eight optimized Win64 camera builds
-with the [original header](manifold/reference.h) using the installed Clang.
+`bb tools/cjc/manifold.clj` compares sixteen optimized Win64 camera builds
+with the [aim](manifold/reference.h) and [face](manifold/reference_face.h) references using the installed Clang.
 It runs as part of the suite without launching the game. This is a strict
 migration check. If the compiler changes register allocation or you change
 the algorithm, inspect the assembly difference before updating the reference.

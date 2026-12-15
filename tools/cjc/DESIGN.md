@@ -82,6 +82,11 @@ In [Manifold Garden](../../src/manifold/Aim.h.cjc), keeping the quaternion
 helpers, turn selection and landing spring together justified a migration
 that a single dot product could not.
 
+Use the target compiler's `__STDC_HOSTED__` flag to omit the automatic
+`math.h` include on freestanding targets. Manifold Garden builds its
+[face rotations](../../src/manifold/Face.h.cjc) without a Windows SDK.
+Any math calls in such a build need declarations from the host.
+
 Keep upstream edits in the host language in patch documents. A small hook
 can include a generated header and call a function. A larger self-contained
 addition can live under `src/<game>/`. Keep CJC out of diff hunks and leave
