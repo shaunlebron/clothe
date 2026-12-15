@@ -475,9 +475,11 @@ and ARC ownership rules. The Unity texture helper uses `(objc/bridge Texture (ge
 to borrow a Metal object from a plug-in slot without a transfer of ownership.
 
 [VHOLUME](../../src/vholume/Render.h.cjc) also sends class messages to build
-texture descriptors and copies the stock view with a blit encoder. The host
-passes the original render selector to the saved method implementation so
-the projection does not re-enter its own hook.
+texture descriptors and copies the stock view with a blit encoder. Its [shared Metal helper](../../src/_common/unreal/Shader.h.cjc)
+asks a live queue for the command buffer class and saves the method before
+the first draw. Both VHOLUME and ABZÛ pass the original selector to that
+saved implementation. Sending the same message to the command buffer
+would enter the capture callback again.
 
 [ABZÛ](../../src/abzu/Capture.h.cjc) uses a named `local` lock guard so
 the C++ destructor releases the lock at block exit. Metal fences still
