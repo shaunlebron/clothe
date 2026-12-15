@@ -391,6 +391,12 @@ texture descriptors and copies the stock view with a blit encoder. The host
 passes the original render selector to the saved method implementation so
 the projection does not re-enter its own hook.
 
+[ABZÛ](../../src/abzu/Capture.h.cjc) uses a named `local` lock guard so
+the C++ destructor releases the lock at block exit. Metal fences still
+order the GPU work. To replace a texture, read the selected slot and write
+back only on allocation. This keeps ARC ownership on the original slots
+without adding a type form for references to strong Objective-C pointers.
+
 ## OpenGL buffers and strings
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
