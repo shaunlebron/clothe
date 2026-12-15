@@ -38,6 +38,13 @@ static int tiers(void) {
 }
 
 static int face_sizes(void) {
+    /* A double pitch multiplier rounds the front estimate up one tier. */
+    int boundary[4];
+    flex_face_sizes(boundary, 126, 0x1.a2e102p-1f, 1920, 1080, -2, 0, 0, 2048);
+    if (boundary[FLEX_RES_FRONT] != 1448) {
+        fprintf(stderr, "pitch precision: expected front=1448 got %d\n", boundary[FLEX_RES_FRONT]);
+        return 1;
+    }
     static const int views[][2] = {
         {600, 800}, {799, 800}, {800, 800}, {1024, 768}, {1200, 800},
         {1920, 1080}, {2400, 800}, {2401, 800}, {3840, 2160}, {600, 400}
