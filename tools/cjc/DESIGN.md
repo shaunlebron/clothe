@@ -434,6 +434,12 @@ adding a uniform does not require editing parallel arrays.
 
 [Portal clipping](../../src/portal/flex/tunnels.h.cjc) uses an explicit
 `V3` type supplied by Clang. Native operators retain vector arithmetic.
+[Source camera axes](../../src/portal/flex/camera.h.cjc) use `(- f)` to
+reverse a named vector. As with binary arithmetic on host types, pass
+unary minus through to the native compiler. Shared math keeps its own
+operator checks. Preserve the yaw at a cubeface pole, while an aperture
+uses its own heading. Both use the same roll calculation.
+
 The [view template](../../src/portal/flex/portal_views.h.in) keeps the
 thread-local current view separate from the per-face matrix history.
 

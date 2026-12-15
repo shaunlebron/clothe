@@ -83,7 +83,8 @@
                        (some #{'unsigned} types) (every? #{'int 'unsigned} types)) ['unsigned a b]
                   (and integer? (#{'+ '* '-} op)) '[int int int]
                   (and (= op '*) (= types '[vec2 double])) '[vec2 vec2 double]
-                  (and (= op '-) scalar? (= 1 (count types))) [a a]
+                  (and (= op '-) (= 1 (count types))
+                       (or scalar? (and native? (host-name? a)))) [a a]
                   (and scalar? (<= 2 (count types)) (every? #{a} types)) (cons a types))
       (addr deref) (when (and native? (= 1 (count types))) [:native a])
       not (when (and native? (= 1 (count types))) ['bool a])

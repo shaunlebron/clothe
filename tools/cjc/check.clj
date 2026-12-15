@@ -390,10 +390,11 @@ using Rows = std::array<Row,2>;
                    (var copy :- (typedef Count))
                    (set! copy (cast Count result))
                    (cast unsigned copy))
+                 (defn negate [v :- Pair, :-> Pair] (- v))
                  (defn phase [n :- unsigned, :-> unsigned]
                    (+ (quot n (unsigned 60)) (rem n 60)))"]
-      (spit source (str "typedef unsigned Count;\n" (emit "" flags)
-                        "int main(void) { return choose(5) != EXPECT || phase(90) != 31; }"))
+      (spit source (str "typedef unsigned Count; typedef float Pair __attribute__((ext_vector_type(2)));\n" (emit "" flags)
+                        "int main(void) { return negate((Pair){1,2})[1] != -2 || choose(5) != EXPECT || phase(90) != 31; }"))
       (doseq [[expect defs] [[4 []] [4 ["-DENABLE=0"]] [6 ["-DENABLE"]] [4 ["-DENABLE" "-DSKIP"]] [10 ["-DMORE"]]]]
         (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
         (run {} exe))
