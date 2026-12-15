@@ -28,7 +28,7 @@
 (defn external-call? [{:keys [native? declared]} op]
   (and native? (simple-symbol? op)
        (not (or (builtins op)
-                (#{'ns 'include 'enum 'defn 'let 'local 'var 'loop 'recur 'return
+                (#{'ns 'include 'enum 'defn 'do 'let 'local 'var 'loop 'recur 'return
                    'when 'while 'dotimes 'break 'continue 'aset 'get} op)))
        (not (declared (identifier op)))))
 
@@ -272,8 +272,8 @@
           returning (when-not more result-fn)]
       (cond
         (empty? remaining) nodes
-        (= 'let op)
-        (let [[_ items & body] form]
+        (#{'let 'do} op)
+        (let [[items & body] (if (= 'do op) (cons [] (rest form)) (rest form))]
           (check (and (vector? items) (seq body)) "Invalid let" form)
           (let [[inner decls] (reduce (fn [[scope ds] [x init]]
                                         (let [[scope decl] (bind-local ctx scope x init)]
@@ -434,7 +434,7 @@
   (let [decl (fn [x]
                (if (= 'ints (tag x))
                  (str "int " (identifier x) "[" (:length (meta x)) "]")
-                 (str (type-name target (tag x)) " " (identifier x))))]
+                 (str (type-name target (tag x)) (when-not (:record (tag x)) " ") (identifier x))))]
     (str (line-directive file source) linkage (decl name)
          "(" (str/join ", " (map decl params)) ") {\n"
          (emit-block target file "    " body) "}\n")))

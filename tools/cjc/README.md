@@ -1,7 +1,7 @@
 # CJC native and shader modules
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
-shared projection and resolution files and `check.clj` to test both from the repository root.
+shared projection, resolution and camera files and `check.clj` to test both from the repository root.
 
 For one output, include its file extension in both the source filename and
 the namespace. For example, `camera.cpp.cjc` starts with
@@ -105,6 +105,13 @@ CJC also lowers `min`, `max` and `abs` on known native floats to the same
 single-precision functions. Shared C/GLSL code uses unsuffixed decimals
 and shared operations such as `min` and `max`.
 
+## Stateful camera helpers
+
+Edit [endpoint.h.cjc](../../src/_common/endpoint.h.cjc) to change endpoint
+transitions. The public header supplies the struct and include guard.
+Use `bb tools/cjc/generate.clj` to update its marked section. Commit the
+source and header together. The original C functions are test references.
+
 ## Native resolution module
 
 Edit [resolution.h.cjc](../../src/_common/resolution.h.cjc) and run
@@ -118,7 +125,8 @@ are a test reference only.
   local with `(var size 64)` and assign with `(set! size (* size 2))`.
   Its initial value determines its type. The last form returns the result.
 - Native statements include `while` and `when` with boolean conditions.
-  A statement `if` takes one statement per branch. In value position
+  A statement `if` takes one statement per branch.
+  Use `(do ...)` to group several statements in a branch. In value position
   `if` still emits a conditional expression. Use `(return value)` in a
   branch for an early exit. See the [zoom trial](zoom.h.cjc) for a bounded
   search using both forms. Its host supplies the struct definition.
@@ -180,7 +188,7 @@ Prefer CJC when a calculation must agree across C and GLSL or when it
 benefits from the same tested operations as resolution. Leave short
 game-specific helpers and native state handling in C when a
 translation adds declarations or casts without sharing code.
-The endpoint, zoom and aim trials run only in the comparison suite.
+The zoom and aim trials run only in the comparison suite.
 
 - `bb tools/cjc/generate.clj --check` checks freshness without writing.
 - `bb tools/cjc/check.clj` exercises all six outputs, checks unchanged

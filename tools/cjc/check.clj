@@ -13,12 +13,6 @@
   (assert (str/includes? source before) (str "Missing reference: " before))
   (str/replace source before after))
 
-(defn transition []
-  (let [input (file "endpoint.clj")
-        module (compiler/read-module (slurp input))]
-    (assert (= [:c-header] (:outputs module)))
-    (:code (first (compiler/compile-module module input {})))))
-
 (defn module-tests [dir]
   (let [source (fs/file dir "camera.cjc")
         out (fs/path dir "generated")
@@ -285,10 +279,10 @@ static int current(void) { return count; }")
   (let [script "tools/cjc/generate.clj"
         invoke #(p/shell {:dir dir :continue true :shutdown p/destroy :out :string :err :string}
                          "bb" script %)
-        source "src/_common/projection.clj"
-        targets (map first (cjc.generate/outputs))]
-    (doseq [name (concat [source script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
-                          "src/_common/resolution.h.cjc"] targets)]
+        targets (cjc.generate/outputs)]
+    (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
+                                   "src/_common/resolution.h.cjc"]
+                                  (map first targets) (map last targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
     (let [header (fs/file dir "src/_common/resolution.h")
@@ -302,10 +296,10 @@ static int current(void) { return count; }")
       (generate)
       (assert (= (common "resolution.h") (slurp header)))
       (assert (empty? (:out (generate)))))
-    (doseq [name targets]
+    (doseq [[name _ _ input] targets]
       (let [f (fs/file dir name)
             original (slurp f)]
-        (spit f (str (cjc.generate/replace-block original "stale\n") "\n// keep"))
+        (spit f (str (cjc.generate/replace-block input original "stale\n") "\n// keep"))
         (let [result (invoke "--check")]
           (assert (and (not (zero? (:exit result))) (str/includes? (:err result) "Stale"))))
         (assert (zero? (:exit (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script))))
@@ -323,14 +317,21 @@ static int current(void) { return count; }")
     (run {} "bb" (str (file "compile.clj")) (str (file "aim.h.cjc")) (str (fs/path dir "trial")))))
 
 (defn native [dir]
-  (let [out #(str (fs/path dir %))
-        code (transition)]
+  (let [out #(str (fs/path dir %))]
     (run {} "bb" (str (file "compile.clj")) "--debug" (path "src/_common/resolution.h.cjc") (out "debug"))
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" "-I" (out "debug") "-I" (path "src/_common")
            (path "src/_common/tests/test_resolution.c")))
     (aim-trial dir)
-    (spit (out "transition.h") code)
+    (doseq [header cjc.generate/camera-headers
+            :let [source (str header ".cjc")
+                  code (cjc.generate/camera-code header {:debug-file source})
+                  debug (out (str "debug/" (fs/file-name header)))]]
+      (assert (str/includes? code (str "#line ")))
+      (assert (str/includes? code (pr-str source)))
+      (spit debug (cjc.generate/replace-block source (slurp (path header)) code))
+      (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
+        (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" debug)))
     (run {} "bb" (str (file "compile.clj")) (str (file "zoom.h.cjc")) (out "trial"))
     (let [flags ["-O2" "-I" dir "-I" (path "src/_common") (str (file "compare.c")) "-o"]]
       (apply run {} "cc" "-std=c99" (concat flags [(out "compare")]))
@@ -349,7 +350,7 @@ static int current(void) { return count; }")
 (case (first *command-line-args*)
   "c" (print (common "projection.h"))
   "glsl" (print (common "projection.glsl"))
-  "native" (print (transition))
+  "native" (print (common "endpoint.h"))
   nil (fs/with-temp-dir [dir {}]
         (assert (= (cjc.generate/outputs) (cjc.generate/outputs)))
         (float-tests)

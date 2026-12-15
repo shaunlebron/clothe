@@ -163,8 +163,14 @@ static int zoom_trials(void) {
 }
 
 #include "endpoint.h"
-#define flex_transition_update candidate_transition
-#include "transition.h"
+#define flex_transition_update reference_transition
+#define flex_endpoint_update reference_endpoint
+#define flex_lower_blend_weight reference_lower
+#define flex_panorama_morphing reference_morphing
+#include "reference_endpoint.h"
+#undef flex_panorama_morphing
+#undef flex_lower_blend_weight
+#undef flex_endpoint_update
 #undef flex_transition_update
 
 static int transitions(void) {
@@ -175,8 +181,8 @@ static int transitions(void) {
         for (int i = 0; i < 4096; ++i) {
             int target = i == 0 ? start : ((i / 7 + i / 13) % 3) - 1;
             now += steps[i % 9];
-            float x = flex_transition_update(&a, target, now);
-            float y = candidate_transition(&b, target, now);
+            float x = reference_transition(&a, target, now);
+            float y = flex_transition_update(&b, target, now);
             if (!isfinite(y) || x != y || a.progress != b.progress || a.target != b.target ||
                 a.initialized != b.initialized || a.last_ms != b.last_ms) {
                 fprintf(stderr, "transition start=%d event=%d expected %.9g got %.9g\n", start, i, x, y);
@@ -184,7 +190,22 @@ static int transitions(void) {
             }
         }
     }
-    puts("12288 endpoint transitions identical");
+    struct flex_endpoint a = {0}, b = {0};
+    for (int i = 0; i < 4096; ++i) {
+        float selected = i % 5 < 3 ? 360.0f : nextafterf(360.0f, 0.0f);
+        double now = i * 37.5;
+        float x = reference_endpoint(&a, selected, now);
+        float y = flex_endpoint_update(&b, selected, now);
+        float blend = (i % 33 - 16) / 8.0f;
+        if (x != y || a.progress != b.progress || a.target != b.target ||
+            a.initialized != b.initialized || a.last_ms != b.last_ms ||
+            reference_lower(blend) != flex_lower_blend_weight(blend) ||
+            reference_morphing(selected, blend) != flex_panorama_morphing(selected, blend)) {
+            fprintf(stderr, "endpoint helper mismatch at event %d\n", i);
+            return 1;
+        }
+    }
+    puts("12288 transitions and 4096 endpoint helper comparisons identical");
     return 0;
 }
 

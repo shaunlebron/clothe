@@ -1,5 +1,5 @@
 (ns cjc.generate
-  "Refresh the generated resolution header and marked projection math."
+  "Refresh resolution and the marked camera and projection functions."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]))
 
@@ -10,29 +10,41 @@
          '[cjc.compiler :as compiler])
 
 (def options {:externs '{flex-stereo-forward [vec2 vec3] flex-stereo-inverse [vec3 vec2]}})
-(def source (fs/file root "src/_common/projection.clj"))
-(def begin "// BEGIN GENERATED from src/_common/projection.clj")
-(def end "// END GENERATED from src/_common/projection.clj")
+(def projection "src/_common/projection.clj")
+(def camera-headers ["src/_common/endpoint.h"])
 
-(defn replace-block [text code]
-  (let [i (str/index-of text begin)
+(defn replace-block [source text code]
+  (let [begin (str "// BEGIN GENERATED from " source)
+        end (str "// END GENERATED from " source)
+        i (str/index-of text begin)
         j (str/index-of text end)]
     (when-not (and i j (< i j) (= i (str/last-index-of text begin)) (= j (str/last-index-of text end)))
-      (throw (ex-info "Expected one ordered pair of projection markers" {})))
+      (throw (ex-info "Expected one ordered pair of generation markers" {:source source})))
     (str (subs text 0 i) begin "\n" code (subs text j))))
 
+(defn camera-code [header options]
+  (let [source (str header ".cjc")
+        module (compiler/read-module (slurp (fs/file root source)))]
+    (when-not (= [:c-header] (:outputs module))
+      (throw (ex-info "Expected one camera header" {:source source})))
+    (:code (first (compiler/compile-module module source (assoc options :standalone true))))))
+
 (defn outputs []
-  (let [module (compiler/read-module (slurp source))
+  (let [source (fs/file root projection)
+        module (compiler/read-module (slurp source))
         shared (compiler/compile-module module source options)
         film (compiler/emit :glsl (:forms module) (assoc options :only '#{flex-sphere}))]
     (when-not (= #{:c-header :glsl} (set (:outputs module)))
       (throw (ex-info "Projection requires both :c-header and :glsl" {})))
-    (mapv (fn [[name code]]
+    (mapv (fn [[name input code]]
             (let [original (slurp (fs/file root name))]
               (assert (seq code) name)
-              [name original (replace-block original code)]))
-          (conj (mapv (fn [{:keys [filename code]}] [(str "src/_common/" filename) code]) shared)
-                ["film/web/vertex.glsl" film]))))
+              [name original (replace-block input original code) input]))
+          (concat (for [{:keys [filename code]} shared]
+                    [(str "src/_common/" filename) projection code])
+                  [["film/web/vertex.glsl" projection film]]
+                  (for [header camera-headers]
+                    [header (str header ".cjc") (camera-code header {})])))))
 
 (defn refresh [check?]
   (let [dir (fs/path root "src/_common")]
