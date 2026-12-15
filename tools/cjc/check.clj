@@ -407,6 +407,15 @@ int main(void) {
                "(defn f [a :- (array int 3) :-> int] (get a 0.5))"
                "(defn f [:-> int] (var a :- (array (const int) 3)) (get a 0))"
                "(defn f [:-> int] (local a :- (array int 2) [1]) (get a 0))"
+               "(defn f [:-> int] (static a :- (array int 2 2) [[1] [2 3 4]]) 1)"
+               "(defn f [:-> int] (static a :- (array int 2 0) [[] []]) 1)"
+               "(defn f [a :- (* (array int)), :-> int] 1)"
+               "(defn f [a :- (* (array (const int) 2)), :-> void] (set-in! a [0 1] 0))"
+               "(defn f [a :- (array int 2 2), :-> void] (set! a 0 (get a 1)))"
+               "(defn f [a :- (array int 2 2), :-> int] (local p :- (* (array int 3)) a) 0)"
+               "(defn f [a :- (array (const int) 2 2), :-> int] (local p :- (* (array int 2)) a) 0)"
+               "(defn f [:-> void] (var n 2) (dotimes [i n] (break)))"
+               "(defn f [:-> void] (dotimes [i (count-rows)] (break)))"
                "(defn f [:-> int] (local a :- (array int 2) [1 2.0]) (get a 0))"
                "(defn f [:-> int] (local a :- (array (const int) 1) [1]) (set! a 0 2) (get a 0))"
                "(static x :- float) (defn f [:-> float] x)"
@@ -474,6 +483,8 @@ int main(void) {
                      (str/includes? (ex-message e) "repeated argument"))))
       (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {})))))))
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
+                                  [:glsl "(defn f [a :- (* (array double 2)), :-> double] 1.0)" {}]
+                                  [:c "(defn f [:-> int] (static a :- (array int 1 1) [[1]]) 1)" {:shared? true}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (v.x))" {}]
                                   [:glsl "(defn f [:-> double] (call-in handlers [0]))" {}]
                                   [:c "(defn f [:-> double] (call handlers 0))" {:shared? true}]

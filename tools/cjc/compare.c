@@ -458,6 +458,7 @@ static int particles(void) {
 }
 
 static int coverage(void) {
+    if (table_test(0) != 3 || table_test(1) != 18) return 1;
     if (particles() || remainder_test(-5) != -2 || toggle(~0u,31) != (~0u ^ (1u<<31))) return 1;
     for (int mask=0; mask<64; ++mask) {
         if (detail_mask(mask,0) != mask || detail_mask(mask,1) != (mask|64)) return 1;

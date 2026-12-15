@@ -352,8 +352,10 @@ The native compiler checks the declarations.
   is legal. CJC checks known index types. It cannot check bounds or tell
   whether a partial access was intentional.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
-- `(dotimes [group 4] ...)` introduces a scoped integer index with a positive
-  literal bound. `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
+- `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive
+  literal or an immutable `int` name as the bound. To evaluate a call once,
+  bind it with `local` first. The loop compares against the name each time.
+  `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
 - A `:-> void` function consists of statements. `sizes :- (array int 4)`
   declares an output parameter `int sizes[4]`. Write an integer with
@@ -371,6 +373,21 @@ The native compiler checks the declarations.
   Elements can be `int`, `float`, `double` or a host record such as
   `(array (struct flex-range) 3)`. Include its native definition first.
   See the [billboard comparison](../../src/_common/billboard.h.cjc) for a complete example.
+
+Put dimensions in C order. An initializer needs one vector per row.
+Use a function-local `static` to keep a table between calls. The native
+compiler checks the target's requirements for static initializers.
+
+```clojure
+(static square :- (array (const float) 4 2)
+  [[0f 0f] [1f 0f] [1f 1f] [0f 1f]])
+(local corners :- (* (array (const float) 2)) square)
+```
+
+This emits `static const float square[4][2]` and
+`const float (*corners)[2] = square;`. The pointer advances one row at
+a time. `(get-in corners [i 1])` reads the second coordinate. Choosing
+between tables with different row counts preserves the row width.
 
 ## Diagnostics and freshness
 

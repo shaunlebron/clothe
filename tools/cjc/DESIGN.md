@@ -221,6 +221,12 @@ A parameter borrows storage. A local array reserves space for its block
 without initializing it. Neither form allocates a collection or adds a
 length argument. Keep the caller's and callee's declared lengths consistent.
 
+Use the same array form for additional dimensions. A pointer to a row
+wraps the row type in `(* ...)`. Quake II can choose between four and six
+rows because each row has two floats. The caller keeps the count.
+Use a named immutable integer for a variable `dotimes` bound so the loop
+test stays simple and cannot repeat a call expression.
+
 Native recursion uses the declared function signature and the host call
 stack. Shared shader code stays acyclic. Bit operations preserve the native
 integer width. Keep signedness explicit at the source of a mask, especially

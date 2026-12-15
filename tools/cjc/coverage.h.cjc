@@ -8,3 +8,15 @@
 
 (defn detail-mask [mask :- int, detail :- float, :-> int]
   (bit-or mask (if (> detail 0) 64 0)))
+
+(defn sum-rows [rows :- (* (array (const float) 2)), row-count :- int, :-> float]
+  (var total 0f)
+  (dotimes [i row-count j 2]
+    (set! total (+ total (get-in rows [i j]))))
+  total)
+
+(defn table-test [more :- int, :-> float]
+  (static short-table :- (array (const float) 1 2) [[1f 2f]])
+  (local long-table :- (array (const float) 2 2) [[3f 4f] [5f 6f]])
+  (local table :- (* (array (const float) 2)) (if more long-table short-table))
+  (sum-rows table (if more 2 1)))

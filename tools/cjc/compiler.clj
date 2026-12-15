@@ -44,14 +44,19 @@
     (second t)))
 
 (defn array-type [t]
-  (check (and (seq? t) (= 'array (first t)) (= 3 (count t)) (pos-int? (last t)))
-         "Expected (array type positive-length)" t)
-  (let [[_ element length] t
+  (check (and (seq? t) (= 'array (first t)) (<= 3 (count t)) (every? pos-int? (drop 2 t)))
+         "Expected (array type positive-length ...)" t)
+  (let [[_ element & lengths] t
         readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
         base (or (struct-type item) item)]
     (check (or (#{'int 'float 'double} base) (simple-symbol? (:struct base))) "Invalid array element" element)
-    {:element base :length length :readonly (boolean readonly)}))
+    (reduce (fn [item n] {:element item :length n :readonly (boolean readonly)})
+            base (reverse lengths))))
+
+;; A conditional choosing tables of different heights still points to one row type.
+(defn decay [t]
+  (if (:element (:element t)) {:pointer (:element t) :readonly (:readonly t)} t))
 
 (def bit-operators
   '{bit-and "&" bit-or "|" bit-xor "^" bit-shift-left "<<" bit-shift-right ">>"})
@@ -91,13 +96,14 @@
       (min max) (when (or scalar? integer?) [a a a])
       float (when (and (= target :c) (#{'double 'int 'bool} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
-      if (when (and (#{'int 'bool} a) b (= b c)) [b a b b])
+      if (when (and (#{'int 'bool} a) b (= (decay b) (decay c))) [(decay b) a b c])
       (or (functions op) (when (external-call? ctx op) (cons :native types))))))
 
 ;; Native members and unregistered calls have no CJC schema. Keep their type unknown until a
 ;; declaration or a call with a known result gives us a concrete type.
 (defn compatible? [expected actual]
   (or (= expected actual) (= :native actual)
+      (and (:pointer expected) (= expected (decay actual)))
       (and (:readonly expected) (map? actual)
            (= expected (assoc actual :readonly true)))))
 
@@ -138,7 +144,11 @@
                    float (when (= 1 n) 'float)
                    int (when (= 1 n) 'int)
                    if (when (and (= 3 n) (#{'bool 'int :native} (first types)))
-                        (if (= (second types) (last types)) (second types) :native))
+                        (let [[_ yes no] types]
+                          (cond
+                            (= (decay yes) (decay no)) (decay yes)
+                            (and (:element yes) (:element no)) nil
+                            :else :native)))
                    nil)]
       (when result (cons result types)))))
 
@@ -159,7 +169,7 @@
             (check (#{'int 'unsigned :native} (:type index)) "Expected an integer index" form)
             {:owner owner :index index
              :readonly (or (:readonly owner) (:readonly t))
-             :type (or (:element t) :native)})))
+             :type (or (:element t) (when (map? (:pointer t)) (:pointer t)) :native)})))
       (expression ctx env receiver) path)))
 
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
@@ -245,7 +255,11 @@
   (or (when (simple-symbol? t) t)
       (struct-type t)
       (when (and (seq? t) (= '* (first t)) (= 2 (count t)))
-        (pointer-type (second t)))))
+        (let [item (second t)]
+          (if (and (seq? item) (= 'array (first item)))
+            (let [row (array-type item)]
+              {:pointer row :readonly (:readonly row)})
+            (pointer-type item))))))
 
 (defn bindings [items form]
   (loop [xs (seq items) pairs []]
@@ -338,6 +352,7 @@
         (let [lhs (if direct? (expression ctx env arg) (selection ctx env form))
               rhs (expression ctx env (last body))]
           (check (not (:readonly lhs)) "Cannot write through a read-only input" form)
+          (check (not (:element (:type lhs))) "Cannot assign an entire array" form)
           (check (or (:index lhs) (and (= :native (:type lhs)) (or (:name lhs) (:field lhs) (= 'deref (:op lhs))))
                      (and direct? (contains? mutable arg) (not (:element (:type lhs)))))
                  "Cannot assign to immutable binding" arg)
@@ -345,15 +360,17 @@
                  "Assignment type mismatch" form)
           {:op :assign :lhs lhs :value rhs}))
       dotimes
-      (do (check (and (vector? arg) (even? (count arg)) (pos-int? (second arg)) (<= (second arg) 2147483647) (seq body))
-                 "Expected (dotimes [index positive-literal ...] body...)" form)
-          (let [[i bound & pairs] arg
-                body (if (seq pairs)
-                       [(with-meta (list* 'dotimes (vec pairs) body) (meta form))]
-                       body)]
-            (check-fresh env i)
-            {:op :dotimes :name i :bound bound :gnu89? (:gnu89? ctx)
-             :body (analyze-block (assoc ctx :in-loop true) (assoc env i 'int) body)}))
+      (let [[i bound & pairs] (when (vector? arg) arg)]
+        (check (and (vector? arg) (even? (count arg)) (seq body)
+                    (or (and (pos-int? bound) (<= bound 2147483647))
+                        (and (simple-symbol? bound) (= 'int (env bound)) (not (contains? mutable bound)))))
+               "Expected a positive literal or immutable int bound in dotimes" form)
+        (check-fresh env i)
+        {:op :dotimes :name i :bound (if (symbol? bound) (identifier bound) bound) :gnu89? (:gnu89? ctx)
+         :body (analyze-block (assoc ctx :in-loop true) (assoc env i 'int)
+                              (if (seq pairs)
+                                [(with-meta (list* 'dotimes (vec pairs) body) (meta form))]
+                                body))})
       (when while)
       (let [test (expression ctx env arg)]
         (check (and (compatible? 'bool (:type test)) (seq body)) "Expected condition and body" form)
@@ -363,6 +380,17 @@
       (do (check (and in-loop (= 1 (count form))) "Expected loop control inside a loop" form)
           {:op (keyword op)})
       {:op :call :value (analyze-call ctx env form true)})))
+
+(defn array-init [ctx env {:keys [element length]} values form]
+  (check (and (vector? values) (= length (count values))) "Expected one initializer per element" form)
+  {:op :array-init
+   :args (mapv (fn [v]
+                 (if (:element element)
+                   (array-init ctx env element v form)
+                   (let [arg (expression ctx env v)]
+                     (check (compatible? element (:type arg)) "Wrong array element type" form)
+                     arg)))
+               values)})
 
 ;; Only the function's final form produces a result. Child blocks inherit
 ;; the environment, but their declarations never escape the block.
@@ -388,20 +416,15 @@
         (let [result (analyze-result ctx env returning form)]
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
-        (and (= 'local op) (= 5 (count form)) (= :- (nth form 2))
+        (and (#{'local 'static} op) (= 5 (count form)) (= :- (nth form 2))
              (seq? (nth form 3)) (= 'array (first (nth form 3))))
         (let [[_ x _ spec values] form
               t (array-type spec)]
-          (check (and (:native? ctx) (simple-symbol? x) (not (tag x))
-                      (vector? values) (= (:length t) (count values)))
-                 "Expected one initializer per native array element" form)
+          (check (and (:native? ctx) (simple-symbol? x) (not (tag x))) "Expected native array" form)
           (check-fresh env x)
-          (let [args (mapv #(expression ctx env %) values)]
-            (check (every? #(compatible? (:element t) (:type %)) args)
-                   "Wrong array element type" form)
-            (recur ctx (assoc env x t) more
-                   (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
-                                :value {:op 'init :args args} :source form}))))
+          (recur ctx (assoc env x t) more
+                 (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
+                              :static? (= op 'static) :value (array-init ctx env t values form) :source form})))
         (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
         (let [x (second form)
               t (or (struct-type (last form)) (array-type (last form)))]
@@ -534,20 +557,26 @@
   (when-let [row (and file (:row (meta form)))]
     (str "#line " row " " (pr-str (str file)) "\n")))
 
-(defn array-declaration [x {:keys [element length readonly]}]
-  (str (when readonly "const ") (type-name :c element) " " (identifier x) "[" length "]"))
+(defn array-declaration [name t]
+  (loop [item t, suffix ""]
+    (if (:element item)
+      (recur (:element item) (str suffix "[" (:length item) "]"))
+      (str (when (:readonly t) "const ") (type-name :c item) " " name suffix))))
 
 ;; A declaration can use a brace initializer in both C and C++. Keep the
 ;; compound literal for an init expression passed as an argument.
 (defn emit-initializer [target value]
-  (if (= 'init (:op value))
-    (str "{" (str/join ", " (map #(emit-expr target %) (:args value))) "}")
+  (case (:op value)
+    :array-init (str "{" (str/join ", " (map #(emit-initializer target %) (:args value))) "}")
+    init (str "{" (str/join ", " (map #(emit-expr target %) (:args value))) "}")
     (emit-expr target value)))
 
 (defn declaration [target x]
-  (if (:element (tag x))
-    (array-declaration x (tag x))
-    (str (type-name target (tag x)) (when-not (or (:record (tag x)) (:pointer (tag x))) " ") (identifier x))))
+  (let [t (tag x)]
+    (cond
+      (:element t) (array-declaration (identifier x) t)
+      (map? (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
+      :else (str (type-name target t) (when-not (or (:record t) (:pointer t)) " ") (identifier x)))))
 
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]
@@ -556,7 +585,7 @@
         (str (line-directive file source) indent
              (case op
                :storage (str (when static? "static ") (declaration target name) ";")
-               :declare (str (declaration target name) " = " (emit-initializer target value) ";")
+               :declare (str (when static? "static ") (declaration target name) " = " (emit-initializer target value) ";")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
