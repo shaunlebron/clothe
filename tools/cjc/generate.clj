@@ -13,7 +13,7 @@
 (def projection "src/_common/projection.clj")
 (def camera-headers ["src/_common/endpoint.h" "src/_common/zoom.h"
                      "src/_common/billboard.h" "src/_common/guide.h"
-                     "src/_common/stock_fit.h"])
+                     "src/_common/stock_fit.h" "src/_common/projection.h"])
 
 ;; Aim.h supplies these declarations, state variables and external entry points.
 (def aim-options
@@ -42,7 +42,9 @@
     (:code (first (compiler/compile-module module source options)))))
 
 (defn camera-code [header options]
-  (header-code header (assoc options :standalone true :gnu89? true)))
+  (header-code header (cond-> (assoc options :standalone true :gnu89? true)
+                        (= header "src/_common/projection.h")
+                        (assoc :native-types '#{flex-vec2 flex-vec3}))))
 
 (defn outputs []
   (let [source (fs/file root projection)
@@ -51,11 +53,7 @@
         film (compiler/emit :glsl (:forms module) (assoc options :only '#{flex-sphere}))]
     (when-not (= #{:c-header :glsl} (set (:outputs module)))
       (throw (ex-info "Projection requires both :c-header and :glsl" {})))
-    (mapv (fn [[name input code]]
-            (let [original (slurp (fs/file root name))]
-              (assert (seq code) name)
-              [name original (replace-block input original code) input]))
-          (concat (for [{:keys [filename code]} shared]
+    (vec (concat (for [{:keys [filename code]} shared]
                     [(str "src/_common/" filename) projection code])
                   [["src/_common/visibility.h" "src/_common/visibility.h.cjc"
                     (header-code "src/_common/visibility.h" {:gnu89? true})]
@@ -69,7 +67,14 @@
   (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc"]
           :let [dir (fs/path root "src/_common")]]
     (compile/compile! (fs/file dir source) dir (if check? #{"--check"} #{})))
-  (doseq [[name original updated] (outputs) :when (not= original updated)]
+  ;; The shared and CPU-only projection modules both contribute to projection.h.
+  (doseq [[name sections] (group-by first (outputs))
+          :let [original (slurp (fs/file root name))
+                updated (reduce (fn [text [_ input code]]
+                                  (assert (seq code) name)
+                                  (replace-block input text code))
+                                original sections)]
+          :when (not= original updated)]
     (when check?
       (throw (ex-info (str "Stale " name ". Run bb tools/cjc/generate.clj") {})))
     (spit (fs/file root name) updated)

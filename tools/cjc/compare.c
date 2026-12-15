@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include "projection.h"
 #include "reference.h"
+#include "reference_inverse.h"
+#include <string.h>
 
 #include "resolution.h"
 #define flex_resolution_tier reference_tier
@@ -79,7 +81,6 @@ static int face_sizes(void) {
             }
         }
     }
-#undef EACH
     printf("%d face sizes identical\n", count);
     return 0;
 }
@@ -210,6 +211,49 @@ static int transitions(void) {
     puts("12288 transitions and 4096 endpoint helper comparisons identical");
     return 0;
 }
+
+/* Compare the actual HUD and expanded glare entry points. Sentinel outputs
+ * also catch changes to writes on failed projections. */
+static int inverse(void) {
+    const double cameras[][2] = {{90,-1},{105,-0.75},{110,-0.1},{90,0},{180,0},
+                                 {270,0},{359.99,0},{360,0.25},{360,0.99},{360,1}};
+    const double pitches[] = {0,0.6,-1.1,1.5707963267948966};
+    const double aspects[] = {1,4./3,16./9,2.5};
+    const double directions[][3] = {
+        {0,0,0},{0,0,1e-13},{0,0,1},{0,0,-1},{1e-6,0,-1},{-1e-6,0,-1},
+        {1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0.85,0.12,1},{-0.99,0.5,1},
+        {1.1,-0.72,1},{-1.3,0.74,1},{2.5,0.4,-0.3},{-0.7,-0.9,-1}
+    };
+    const float slopes[] = {-1.05f,0.95f,-0.55f,0.65f};
+    int count=0, visible=0;
+    EACH(i,cameras) EACH(j,pitches) EACH(k,aspects) EACH(d,directions) {
+        const double *ray = directions[d];
+        double x=ray[0], y=ray[1], z=ray[2], fov=cameras[i][0], blend=cameras[i][1];
+        double pitch=pitches[j], aspect=aspects[k];
+        const float *stock = blend < 0 ? slopes : NULL;
+        for (int extent=1; extent<=2; ++extent) {
+            double a[2]={-3,-4}, b[2]={-3,-4};
+            int expected = reference_projection_screen_extent(x,y,z,fov,pitch,aspect,blend,stock,extent,a,a+1);
+            int actual = flex_projection_screen_extent(x,y,z,fov,pitch,aspect,blend,stock,extent,b,b+1);
+            if (expected != actual || memcmp(a,b,sizeof a)) {
+                fprintf(stderr,"HUD mismatch fov=%g blend=%g pitch=%g aspect=%g ray=%zu extent=%d\n",
+                        fov,blend,pitch,aspect,d,extent);
+                return 1;
+            }
+            if (extent == 1) {
+                double u=-3,v=-4;
+                if (flex_projection_screen(x,y,z,fov,pitch,aspect,blend,stock,&u,&v) != expected ||
+                    u!=a[0] || v!=a[1]) return 1;
+            }
+            visible += actual;
+            ++count;
+        }
+    }
+    printf("%d inverse projections identical (%d visible)\n",count,visible);
+    return 0;
+}
+
+#undef EACH
 
 static int rays(void) {
     const float stock[] = {-1.15f, 1.3f, -0.68f, 0.72f};
@@ -404,5 +448,5 @@ int main(void) {
         }
     }
     printf("latitude max %.17g at y=%.17g blend=%g\n", worst, at_y, at_blend);
-    return worst > 1e-15 || guides() || boards() || coverage() || face_masks() || stock_fits() || panini() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
+    return worst > 1e-15 || guides() || boards() || coverage() || face_masks() || stock_fits() || panini() || inverse() || rays() || transitions() || zoom_trials() || aim_trials() || tiers() || face_sizes();
 }

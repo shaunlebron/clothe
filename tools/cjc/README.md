@@ -118,11 +118,14 @@ host variables (`:native-globals`) and functions needing external linkage
 C owns the actual declarations and struct layouts.
 
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
+Write `p :- (* (const float))` for `const float *p`, or
+`p :- (* (const camera))` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
 For a registered typedef `View`, use `p :- (* View)` for `View *p`.
 `(addr view)` and `(deref p)` take an address and read through a pointer.
 `(set! (deref p) view)` writes through it. `(init View eye pose)` emits a
-C99 compound literal in field order. For a named struct with no typedef,
+C99 compound literal in field order. In a local declaration the compiler
+uses a brace initializer so the same code also compiles as standard C++. For a named struct with no typedef,
 write `(init (struct flex-range) lo hi)`. Use `(return)` for an early exit in
 a void function. The host compiler validates C expressions and conversions.
 
@@ -277,6 +280,14 @@ Use `bb tools/cjc/generate.clj` to refresh marked regions in the
 existing C header and shader, plus the sphere function in the film vertex
 shader. Shared `vec2` components use `plane.x` and `plane.y` in both
 backends. The games read those checked-in files directly.
+
+[projection.h.cjc](../../src/_common/projection.h.cjc) supplies a second,
+native-only section of the same header. It evaluates the shared projection
+and searches for the screen coordinates of a direction. The generator
+combines both sections before writing the header. Use the generation
+command above so the existing vector types are available. The comparison
+suite checks the viewport and extended search against the
+[previous C implementation](reference_inverse.h).
 
 ## Choosing CJC
 

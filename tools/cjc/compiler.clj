@@ -97,14 +97,15 @@
 ;; declaration or a call with a known result gives us a concrete type.
 (defn compatible? [expected actual]
   (or (= expected actual) (= :native actual)
-      (and (:element expected) (:readonly expected) (:element actual)
+      (and (:readonly expected) (map? actual)
            (= expected (assoc actual :readonly true)))))
 
 (defn member [owner selector]
   (let [[_ access field] (re-matches #"(->|\.)([a-zA-Z][a-zA-Z0-9_-]*)" (str selector))]
     (check (not (:element (:type owner))) "Index the array before selecting a field" selector)
     (check field "Expected .field or ->field" selector)
-    {:owner owner :access access :field (symbol field) :type :native :readonly (:readonly owner)}))
+    {:owner owner :access access :field (symbol field) :type :native
+     :readonly (or (:readonly owner) (and (= access "->") (:readonly (:type owner))))}))
 
 (defn variable [{:keys [target native?]} locals form]
   (let [[root & path] (str/split (str form) #"(?=->|\.)")
@@ -198,7 +199,8 @@
     (when (and (= result 'int) (#{'min 'max} op))
       (check (every? #(or (:name %) (:value %)) nodes)
              "Bind integer min/max arguments to locals first" form))
-    {:type result :op op :args nodes}))
+    (cond-> {:type result :op op :args nodes}
+      (= op 'deref) (assoc :readonly (:readonly (first types))))))
 
 (defn check-fresh [env x]
   (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
@@ -301,7 +303,7 @@
         (check (or direct? (= 2 (count body))) "Expected assignment target and value" form)
         (let [lhs (if direct? (expression ctx env arg) (selection ctx env form))
               rhs (expression ctx env (last body))]
-          (check (not (:readonly lhs)) "Cannot write through a read-only array" form)
+          (check (not (:readonly lhs)) "Cannot write through a read-only input" form)
           (check (or (:index lhs) (and (= :native (:type lhs)) (or (:field lhs) (= 'deref (:op lhs))))
                      (and direct? (contains? mutable arg)))
                  "Cannot assign to immutable binding" arg)
@@ -369,6 +371,13 @@
 (defn pointer-base? [native-types t]
   (or (#{'int 'unsigned 'float 'double} t) (native-types t)))
 
+(defn pointer-type [native-types item]
+  (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
+        base (if readonly (second item) item)]
+    (check (simple-symbol? base) "Expected pointer target or (const type)" item)
+    (cond-> (if (pointer-base? native-types base) {:pointer base} {:record base})
+      readonly (assoc :readonly true))))
+
 ;; Normalize signature vectors into the same annotated symbols as legacy forms.
 (defn signature-vector [f params native-types]
   (if-not (some keyword? params)
@@ -387,10 +396,8 @@
                  (struct-type t) (vary-meta x assoc :tag (struct-type t))
                  (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (simple-symbol? (second t)))
                  (vary-meta x assoc :tag {:typedef (second t)})
-                 (and (seq? t) (= '* (first t)) (= 2 (count t)) (simple-symbol? (second t)))
-                 (vary-meta x assoc :tag (if (pointer-base? native-types (second t))
-                                          {:pointer (second t)}
-                                          {:record (second t)}))
+                 (and (seq? t) (= '* (first t)) (= 2 (count t)))
+                 (vary-meta x assoc :tag (pointer-type native-types (second t)))
                  (and (seq? t) (= 'array (first t)))
                  (vary-meta x assoc :tag (array-type t))
                  :else (check false "Invalid parameter type" t)))
@@ -430,8 +437,8 @@
     [:c vec3] "flex_vec3"
     (cond
       (:struct t) (str "struct " (identifier (:struct t)))
-      (:pointer t) (str (identifier (:pointer t)) " *")
-      (:record t) (str "struct " (identifier (:record t)) " *")
+      (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t)) " *")
+      (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
       (:typedef t) (identifier (:typedef t))
       :else (identifier t))))
 
@@ -502,6 +509,13 @@
 (defn array-declaration [x {:keys [element length readonly]}]
   (str (when readonly "const ") (type-name :c element) " " (identifier x) "[" length "]"))
 
+;; A declaration can use a brace initializer in both C and C++. Keep the
+;; compound literal for an init expression passed as an argument.
+(defn emit-initializer [target value]
+  (if (= 'init (:op value))
+    (str "{" (str/join ", " (map #(emit-expr target %) (:args value))) "}")
+    (emit-expr target value)))
+
 (defn emit-block [target file indent nodes]
   (let [expr #(emit-expr target %)]
     (apply str
@@ -509,7 +523,7 @@
         (str (line-directive file source) indent
              (case op
                :array (str (array-declaration name type) ";")
-               :declare (str (type-name target (tag name)) " " (identifier name) " = " (expr value) ";")
+               :declare (str (type-name target (tag name)) " " (identifier name) " = " (emit-initializer target value) ";")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")

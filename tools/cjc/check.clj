@@ -261,6 +261,12 @@ static int current(void) { return count; }")
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
   (doseq [bad ["(include \"extra.h\" [other 2]) (defn f [:-> int] 0)"
+               "(defn write [p :- (* float) :-> void] (set! (deref p) 1f))
+                (defn f [p :- (* (const float)) :-> void] (write p))"
+               "(defn f [p :- (* (const float)) :-> void] (set! (deref p) 1f))"
+               "(defn f [p :- (* (const float)) :-> void] (set! p 0 1f))"
+               "(defn f [p :- (* (const camera)) :-> void] (set! p->x 1f))"
+               "(defn f [p :- (* (const camera extra)) :-> int] 1)"
                "(defn f [a :- (array int 3) :-> int] (aget a 0))"
                "(defn f [a :- (array int 3) :-> void] (aset a 0 1))"
                "(defn f [a :- (array int 3) :-> int] (get a [0]))"
@@ -362,7 +368,7 @@ static int current(void) { return count; }")
         targets (cjc.generate/outputs)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"]
-                                  (map first targets) (map last targets)))]
+                                  (map first targets) (map second targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
     (let [header (fs/file dir "src/_common/resolution.h")
@@ -376,7 +382,14 @@ static int current(void) { return count; }")
       (generate)
       (assert (= (common "resolution.h") (slurp header)))
       (assert (empty? (:out (generate)))))
-    (doseq [[name _ _ input] targets]
+    ;; Both edits must survive a single refresh of the shared header.
+    (let [f (fs/file dir "src/_common/projection.h")
+          original (slurp f)]
+      (spit f (reduce #(cjc.generate/replace-block %2 %1 "stale\n") original
+                      ["src/_common/projection.clj" "src/_common/projection.h.cjc"]))
+      (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script)
+      (assert (= original (slurp f))))
+    (doseq [[name input _] targets]
       (let [f (fs/file dir name)
             original (slurp f)]
         (spit f (str (cjc.generate/replace-block input original "stale\n") "\n// keep"))
@@ -414,6 +427,8 @@ static int current(void) { return count; }")
       (assert (str/includes? code "#line "))
       (assert (str/includes? code (pr-str source)))
       (spit debug (cjc.generate/replace-block source (slurp (path header)) code))
+      (when (= header "src/_common/projection.h")
+        (run {} "clang++" "-x" "c++" "-std=c++17" "-pedantic-errors" "-fsyntax-only" debug))
       ;; OpenCE uses GNU89 on the web and on desktop.
       (run {} "clang" "-x" "c" "-std=gnu89" "-Werror" "-fsyntax-only" "-I" (path "src/_common") debug)
       (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
