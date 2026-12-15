@@ -46,42 +46,57 @@
                         (= header "src/_common/projection.h")
                         (assoc :native-types '#{flex-vec2 flex-vec3}))))
 
-(defn outputs []
-  (let [source (fs/file root projection)
-        module (compiler/read-module (slurp source))
-        shared (compiler/compile-module module source options)
-        film (compiler/emit :glsl (:forms module) (assoc options :only '#{flex-sphere}))]
-    (when-not (= #{:c-header :glsl} (set (:outputs module)))
-      (throw (ex-info "Projection requires both :c-header and :glsl" {})))
-    (vec (concat (for [{:keys [filename code]} shared]
-                    [(str "src/_common/" filename) projection code])
-                  [["src/_common/visibility.h" "src/_common/visibility.h.cjc"
-                    (header-code "src/_common/visibility.h" {:gnu89? true})]
-                   ["film/web/vertex.glsl" projection film]
-                   ["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
-                    (header-code "src/manifold/Aim.h" aim-options)]]
-                  (for [header camera-headers]
-                    [header (str header ".cjc") (camera-code header {})])))))
+(def all-targets #{:common :film :aim})
 
-(defn refresh [check?]
-  (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc"]
-          :let [dir (fs/path root "src/_common")]]
-    (compile/compile! (fs/file dir source) dir (if check? #{"--check"} #{})))
-  ;; The shared and CPU-only projection modules both contribute to projection.h.
-  (doseq [[name sections] (group-by first (outputs))
-          :let [original (slurp (fs/file root name))
+(defn outputs [targets]
+  (let [source (fs/file root projection)
+        module (when (or (targets :common) (targets :film))
+                 (compiler/read-module (slurp source)))]
+    (when module
+      (assert (= #{:c-header :glsl} (set (:outputs module))) "Projection requires both :c-header and :glsl"))
+    (vec
+      (concat
+        (when (targets :common)
+          (concat
+            (for [{:keys [filename code]} (compiler/compile-module module source options)]
+              [(str "src/_common/" filename) projection code])
+            [["src/_common/visibility.h" "src/_common/visibility.h.cjc"
+              (header-code "src/_common/visibility.h" {:gnu89? true})]]
+            (for [header camera-headers]
+              [header (str header ".cjc") (camera-code header {})])))
+        (when (targets :film)
+          [["film/web/vertex.glsl" projection
+            (compiler/emit :glsl (:forms module) (assoc options :only '#{flex-sphere}))]])
+        (when (targets :aim)
+          [["src/manifold/Aim.h" "src/manifold/Aim.h.cjc"
+            (header-code "src/manifold/Aim.h" aim-options)]])))))
+
+(defn refresh [check? targets]
+  (when (targets :common)
+    (doseq [source ["resolution.h.cjc" "bake_sample.h.cjc"]
+            :let [dir (fs/path root "src/_common")]]
+      (compile/compile! (fs/file dir source) dir (if check? #{"--check"} #{}))))
+  ;; Always assemble from the tracked template, including both projection.h sections.
+  (doseq [[name sections] (group-by first (outputs targets))
+          :let [file (fs/file root name)
+                template (slurp (fs/file root (str name ".in")))
                 updated (reduce (fn [text [_ input code]]
                                   (assert (seq code) name)
                                   (replace-block input text code))
-                                original sections)]
-          :when (not= original updated)]
+                                template sections)
+                old (when (fs/exists? file) (slurp file))]
+          :when (not= old updated)]
     (when check?
-      (throw (ex-info (str "Stale " name ". Run bb tools/cjc/generate.clj") {})))
-    (spit (fs/file root name) updated)
-    (println "Updated" name)))
+      (throw (ex-info (str "Stale or missing " name ". Run bb tools/cjc/generate.clj") {})))
+    (when (or (fs/sym-link? file) (and old (not (str/includes? old "BEGIN GENERATED from "))))
+      (throw (ex-info (str "Refusing to replace " file) {})))
+    (compile/publish! file updated)))
 
 (when (= *file* (System/getProperty "babashka.file"))
   (case (vec *command-line-args*)
-    [] (refresh false)
-    ["--check"] (refresh true)
-    (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check]" {}))))
+    [] (refresh false all-targets)
+    ["--check"] (refresh true all-targets)
+    ["--common"] (refresh false #{:common})
+    ["--film"] (refresh false #{:film})
+    ["--manifold"] (refresh false #{:common :aim})
+    (throw (ex-info "Usage: bb tools/cjc/generate.clj [--check|--common|--film|--manifold]" {}))))

@@ -371,10 +371,10 @@ static int current(void) { return count; }")
   (let [script "tools/cjc/generate.clj"
         invoke #(p/shell {:dir dir :continue true :shutdown p/destroy :out :string :err :string}
                          "bb" script %)
-        targets (cjc.generate/outputs)]
+        targets (cjc.generate/outputs cjc.generate/all-targets)]
     (doseq [name (distinct (concat [script "tools/cjc/compiler.clj" "tools/cjc/compile.clj"
                                    "src/_common/resolution.h.cjc" "src/_common/bake_sample.h.cjc"]
-                                  (map first targets) (map second targets)))]
+                                  (map #(str (first %) ".in") targets) (map second targets)))]
       (fs/create-dirs (fs/parent (fs/path dir name)))
       (fs/copy (path name) (fs/path dir name)))
     (let [header (fs/file dir "src/_common/resolution.h")
@@ -388,19 +388,22 @@ static int current(void) { return count; }")
       (generate)
       (assert (= (common "resolution.h") (slurp header)))
       (assert (empty? (:out (generate)))))
-    ;; Both edits must survive a single refresh of the shared header.
+    ;; Both sections must be restored from source in one pass.
     (let [f (fs/file dir "src/_common/projection.h")
           original (slurp f)]
       (spit f (reduce #(cjc.generate/replace-block %2 %1 "stale\n") original
                       ["src/_common/projection.clj" "src/_common/projection.h.cjc"]))
       (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script)
       (assert (= original (slurp f))))
-    (doseq [[name input _] targets]
+    (doseq [name (distinct (map first targets))]
       (let [f (fs/file dir name)
-            original (slurp f)]
-        (spit f (str (cjc.generate/replace-block input original "stale\n") "\n// keep"))
+            template (fs/file dir (str name ".in"))
+            original (slurp (path name))]
+        (assert (= original (slurp f)))
+        (spit template "\n// keep" :append true)
         (let [result (invoke "--check")]
-          (assert (and (not (zero? (:exit result))) (str/includes? (:err result) "Stale"))))
+          (assert (and (pos? (:exit result)) (str/includes? (:err result) "Stale"))))
+        (assert (= original (slurp f)))
         (assert (zero? (:exit (p/shell {:dir dir :shutdown p/destroy :out :string} "bb" script))))
         (assert (= (str original "\n// keep") (slurp f)))))
     (assert (zero? (:exit (invoke "--check"))))))
@@ -451,14 +454,14 @@ static int current(void) { return count; }")
     (run {} "cmp" (path "src/_common/resolution_table.h") (out "table.h"))
     (println "Resolution table identical")))
 
+(binding [*out* *err*] (cjc.generate/refresh false cjc.generate/all-targets))
 (load-file (str (file "shader.clj")))
-(cjc.generate/refresh true)
 (case (first *command-line-args*)
   "c" (print (common "projection.h"))
   "glsl" (print (common "projection.glsl"))
   "native" (print (common "endpoint.h"))
   nil (fs/with-temp-dir [dir {}]
-        (assert (= (cjc.generate/outputs) (cjc.generate/outputs)))
+        (assert (= (cjc.generate/outputs cjc.generate/all-targets) (cjc.generate/outputs cjc.generate/all-targets)))
         (host-tests (str dir))
         (float-tests)
         (literal-binding-tests)

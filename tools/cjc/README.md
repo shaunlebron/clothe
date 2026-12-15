@@ -8,6 +8,22 @@ Use `compile.clj` for standalone CJC modules, `generate.clj` for the
 shared helpers and Manifold Garden aim code, and `check.clj` for the
 comparison suite. Run these commands from the repository root.
 
+## Building the repository
+
+Run `bb tools/cjc/generate.clj` before building directly in an engine tree.
+The launcher, patcher, film editor and CJC checks generate their inputs
+automatically. Use `--common` for shared files, `--manifold` for shared files
+and Aim.h, or `--film` for the film shader alone. With `--check`, the command
+checks all outputs without writing and reports missing or stale files.
+
+Commit the CJC sources and handwritten `.in` templates. The generator fills
+empty marked sections in memory, then writes the finished files beside the
+templates. Editing those ignored outputs directly loses changes on the next
+build. Identical files keep their timestamps. The separately baked resolution
+table stays in Git.
+
+## Standalone modules
+
 For one output, include its file extension in both the source filename and
 the namespace. For example, `camera.cpp.cjc` starts with
 `(ns flex.camera.cpp {:outputs [:cpp]})` and produces `camera.cpp`.
@@ -165,19 +181,18 @@ persistent cache.
 The public headers supply their own structs, environment handling and include guards.
 Use `bb tools/cjc/generate.clj` to update the marked sections. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
-Commit each source and header together. The original C functions in
+The original C functions in
 [reference_endpoint.h](reference_endpoint.h) and [reference_zoom.h](reference_zoom.h)
 are test references.
 
 ## Native resolution module
 
 Edit [resolution.h.cjc](../../src/_common/resolution.h.cjc) and run
-`bb tools/cjc/generate.clj` from the repository root. Commit the CJC source
-and [generated header](../../src/_common/resolution.h) together. The game
-builds include the checked-in header. The [original functions](reference_resolution.h)
+`bb tools/cjc/generate.clj` from the repository root. Game builds include the
+generated `resolution.h`. The [original functions](reference_resolution.h)
 are a test reference only.
 
-The same generator updates [bake_sample.h](../../src/_common/bake_sample.h)
+The same generator updates `bake_sample.h`
 from [bake_sample.h.cjc](../../src/_common/bake_sample.h.cjc). This is
 the offline sampler. Run the [baking instructions](../../src/_common/README.md)
 to refresh the density table after changing the math. The CJC suite
@@ -283,7 +298,7 @@ declaration. Its host supplies vector helpers and stereographic functions.
 Use `bb tools/cjc/generate.clj` to refresh marked regions in the
 existing C header and shader, plus the sphere function in the film vertex
 shader. Shared `vec2` components use `plane.x` and `plane.y` in both
-backends. The games read those checked-in files directly.
+backends. The games read those generated files directly.
 
 [projection.h.cjc](../../src/_common/projection.h.cjc) supplies a second,
 native-only section of the same header. It evaluates the shared projection
@@ -300,7 +315,7 @@ benefits from the same tested operations as resolution. Leave short
 game-specific helpers and native state handling in C when a
 translation adds declarations or casts without sharing code.
 Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
-whole gravity turn in CJC. Its [header](../../src/manifold/Aim.h) keeps
+whole gravity turn in CJC. Its [template](../../src/manifold/Aim.h.in) keeps
 the foreign declarations, storage and build-specific address helpers in C.
 The `aim-options` in [generate.clj](generate.clj) describe the surrounding
 translation unit. Use the generator for this module. Compiling it as a

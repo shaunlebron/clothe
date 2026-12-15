@@ -26,4 +26,5 @@
         (println mode aim oversized "Win64 camera assembly identical")))))
 
 (when (= *file* (System/getProperty "babashka.file"))
+  (p/shell {:shutdown p/destroy} "bb" (str (fs/path here "generate.clj")) "--manifold")
   (compare-aim))

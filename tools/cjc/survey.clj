@@ -8,13 +8,13 @@
 (defn native-paths []
   (let [files (:out (p/shell {:dir root :out :string :shutdown p/destroy}
                              "git" "ls-files" "-z"))]
-    (filter #(re-find #"(?i)\.(c|h|cc|cpp|cxx|hh|hpp|hxx|m|mm|inc|inl)$" %)
+    (filter #(re-find #"(?i)\.(c|h|h\.in|cc|cpp|cxx|hh|hpp|hxx|m|mm|inc|inl)$" %)
             (str/split files #"\u0000"))))
 
 (defn exclusion [path]
   (cond
     (fs/sym-link? (fs/path root path)) :alias
-    (#{"src/_common/bake_sample.h" "src/_common/resolution.h" "src/_common/resolution_table.h"} path) :generated
+    (= "src/_common/resolution_table.h" path) :generated
     (re-find #"^tools/cjc/(?:manifold/)?reference(?:_\w+)?\.h$" path) :reference))
 
 ;; Preserve line numbers so each hit can be checked against the source.
