@@ -467,6 +467,22 @@ struct Row {
       (run {} exe)
       (assert (try (compiler/emit :c (compiler/read-forms pointer) {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
+    (let [nested (emit "" "(defn rows [p :- (* (* (* (const char)))), :-> (* (* (const char)))]
+                              *p)
+                            (defn initial [names :- (array (* (* (const char))) 2), :-> int]
+                              (get-in names [1 0 0]))")]
+      (assert (str/includes? nested "const char **rows(const char ***p)"))
+      (assert (str/includes? nested "const char **names[2]"))
+      (spit source (str nested "
+int main(void) {
+    const char *name = \"Ada\";
+    const char **table = &name;
+    const char **names[2] = {0, rows(&table)};
+    return initial(names) != 'A';
+}"))
+      (doseq [[lang std] [["c" "c99"] ["c++" "c++17"]]]
+        (run {} "clang" "-x" lang (str "-std=" std) "-Wall" "-Werror" (str source) "-o" exe)
+        (run {} exe)))
     (assert (str/includes? code "read_x(const Pair *p)"))
     (assert (str/includes? code "read_y(struct Pair *p)"))
     (spit source (str "#include <string.h>\ntypedef unsigned char Byte;\ntypedef struct Pair { int x, y; } Pair; static Pair saved;\n" code

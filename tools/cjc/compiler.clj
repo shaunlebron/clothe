@@ -319,14 +319,16 @@
     (boolean? form) 'bool))
 
 (defn pointer-type [item]
-  (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
-        base (if readonly (second item) item)
-        alias (typedef-name base)]
-    (check (or alias (simple-symbol? base)) "Expected pointer target or (const type)" item)
-    (cond-> (cond alias {:pointer alias}
-                  (#{'void 'char 'short 'int 'unsigned 'float 'double} base) {:pointer base}
-                  :else {:record base})
-      readonly (assoc :readonly true))))
+  (if (and (seq? item) (= '* (first item)) (= 2 (count item)))
+    {:pointer (pointer-type (second item))}
+    (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
+          base (if readonly (second item) item)
+          alias (typedef-name base)]
+      (check (or alias (simple-symbol? base)) "Expected pointer target or (const type)" item)
+      (cond-> (cond alias {:pointer alias}
+                    (#{'void 'char 'short 'int 'unsigned 'float 'double} base) {:pointer base}
+                    :else {:record base})
+        readonly (assoc :readonly true)))))
 
 (defn binding-type [t]
   (or (when (simple-symbol? t) t)
@@ -334,13 +336,10 @@
       (template-type t)
       (when (and (seq? t) (= '* (first t)) (= 2 (count t)))
         (let [item (second t)]
-          (cond
-            (and (seq? item) (= '* (first item)) (= 2 (count item)))
-            {:pointer (pointer-type (second item))}
-            (and (seq? item) (= 'array (first item)))
+          (if (and (seq? item) (= 'array (first item)))
             (let [row (array-type item)]
               {:pointer row :readonly (:readonly row)})
-            :else (pointer-type item))))))
+            (pointer-type item))))))
 
 (declare reference-type)
 

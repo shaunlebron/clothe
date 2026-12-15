@@ -65,6 +65,13 @@ Take `[p :- (* (const float)), :-> float]`. Sqwift supplies the shape
 of the signature, jank inspired the nested type expression, and C defines
 what the pointer can access.
 
+We borrowed jank’s rule that a type constructor wraps another type.
+For example, jank’s `(:* (:* char))` becomes `(* (* char))` in CJC.
+Each pointer layer uses the same rule, including inside an array.
+CJC implements a subset of [jank’s DSL][jank-types]. Function types,
+rvalue references and member pointers still need native declarations.
+The CJC emitter leaves name lookup and overload resolution to the host compiler.
+
 | CJC spelling | Where it came from | How we use it |
 | --- | --- | --- |
 | `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |

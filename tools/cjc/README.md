@@ -261,7 +261,10 @@ with `^:export` too. See [Portal’s offscreen renderer](../../src/portal/flex/s
 for a complete `.m.cjc` example with `main` as the only public function.
 
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
-Use `argv :- (* (* char))` for `char **argv`.
+Each nested `*` adds a pointer layer. Use `argv :- (* (* char))` for
+`char **argv` and `tables :- (array (* (* (const char))) 2)` for
+`const char **tables[2]`. In expressions, `(get argv 4)` reads a string
+and `(get-in argv [4 0])` reads its first character.
 Write `p :- (* (const float))` for `const float *p`, or
 `p :- (* (const camera))` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
