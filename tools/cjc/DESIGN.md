@@ -370,6 +370,16 @@ constructs the guard in place under C++17 and releases it on every return,
 including a duplicate actor. The render thread consumes the map after
 the workers finish.
 
+## Objective-C messages
+
+In [Unity’s Metal draw](../../src/_common/unity/metal/render.h.cjc),
+`(objc/send enc :endEncoding)` emits `[enc endEncoding]`. A message with
+arguments alternates selector keywords and values. Preserve the spelling
+of each keyword because it names part of a native method. The receiver can
+itself be a call, such as `(metal->buffer)`. Clang checks the selector
+and ARC ownership rules. Keep ownership conversions like `__bridge` explicit
+in the host.
+
 ## OpenGL buffers and strings
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
