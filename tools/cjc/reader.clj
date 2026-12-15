@@ -72,8 +72,9 @@
       (str/starts-with? text "@\"") (with-meta (->ObjCString (string-value (subs text 1) loc)) loc)
       (str/starts-with? text "\"") (string-value text loc)
       (re-find #"^[+-]?\d" text) (number-value text loc)
-      (re-matches #":(?:[A-Za-z_>-][\w>-]*|\*+|&)" text) (keyword (subs text 1))
-      ;; The prefix operators are distinct from the :* and :& type keywords.
+      (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
+      ;; A run of stars names a pointer constructor. *name is a dereference.
+      (re-matches #"\*+" text) (with-meta (symbol text) loc)
       (and (> (count text) 1) (#{\* \&} (first text)))
       (let [name (subs text 1)
             op (if (= \* (first text)) 'deref 'addr)]

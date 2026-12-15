@@ -92,7 +92,7 @@ static inline float reference_board_dot(const float a[3], const float b[3])
 [CJC](../../src/_common/billboard.h.cjc)
 
 ```clojure
-(defn flex-board-dot [a :- (:array (:const float) 3), b :- (:array (:const float) 3), :-> float]
+(defn flex-board-dot [a :- (array (const float) 3), b :- (array (const float) 3), :-> float]
   (+ (* (get a 0) (get b 0))
      (* (get a 1) (get b 1))
      (* (get a 2) (get b 2))))

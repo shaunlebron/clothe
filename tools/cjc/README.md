@@ -140,7 +140,7 @@ as in [capture diagnostics](../../src/_common/capture_debug.h.cjc).
 header included by one translation unit.
 
 ```clojure
-(extern q2-flex-upload [slot :- int, w :- int, h :- int, pixels :- (:* (:const void)), :-> void])
+(extern q2-flex-upload [slot :- int, w :- int, h :- int, pixels :- (* (const void)), :-> void])
 (var flex-face -1)
 (static flex-menu :- qboolean)
 ```
@@ -148,7 +148,7 @@ header included by one translation unit.
 - `extern` emits a function prototype or a variable declaration such as
   `(extern flex-face :- int)`. CJC writes the C keyword in both cases.
   At file scope, `int foo(int *a);` and `extern int foo(int *a);` have the same
-  linkage rules. Both use `(extern foo [a :- (:* int), :-> int])` in CJC.
+  linkage rules. Both use `(extern foo [a :- (* int), :-> int])` in CJC.
   For a variable, omitting `extern` can turn a declaration into a definition.
   A header may contain just declarations. Use it when the caller supplies the
   declaration. The native compiler checks calls against that prototype.
@@ -158,19 +158,19 @@ header included by one translation unit.
   Other translation units can use `extern`. A header can own storage
   while all its functions remain private.
   Omitted initializers get C's zero initialization.
-- Inside a function, `(static rgba :- (:* (:typedef Uint32)))` starts as a
+- Inside a function, `(static rgba :- (* (typedef Uint32)))` starts as a
   null pointer and persists between calls. `(cast size_t w)` converts
-  before multiplication. `(:const vec3_t)` qualifies a native parameter.
+  before multiplication. `(const vec3_t)` qualifies a native parameter.
 
 ## Signatures and native fields
 
 Use `[name :- type, ... :-> result]` for signatures. Keywords are reserved
 for grammar. In native modules,
-`state :- (:* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
+`state :- (* flex-endpoint)` declares a pointer to `struct flex_endpoint`.
 Use native names directly in value declarations and return types.
 For example, `a :- Rotation` emits `Rotation a`. The host compiler resolves
-the name. A parameter can also spell the type `(:typedef Rotation)`.
-Use `(:struct flex-range)` for a named struct passed or returned by value.
+the name. A parameter can also spell the type `(typedef Rotation)`.
+Use `(struct flex-range)` for a named struct passed or returned by value.
 Supply the declaration through `#(include ...)` or the enclosing translation unit.
 
 Write `state->last-ms` for `state->last_ms` and `point.x` for a value member.
@@ -190,7 +190,7 @@ conversion such as `(float elapsed)` when the expression needs a cast.
 ```clojure
 (local progress :- float state->progress)
 (var count 0)
-(let [position :- (:struct point), (get points i)
+(let [position :- (struct point), (get points i)
       distance :- float, position.x]
   (max distance 0f))
 ```
@@ -260,20 +260,19 @@ A native source module with `:fn-prefix static` can mark its public functions
 with `^:export` too. See [Portal’s offscreen renderer](../../src/portal/flex/still.m.cjc)
 for a complete `.m.cjc` example with `main` as the only public function.
 
-For a scalar pointer, `blend :- (:* float)` emits `float *blend`.
-Each `:*` adds a pointer layer. Write consecutive layers together, as in
-`(:** char)` for `(:* (:* char))` or `(:*** void)` for `void ***`.
-Use `argv :- (:** char)` for `char **argv` and `tables :- (:array (:** (:const char)) 2)` for
+For a scalar pointer, `blend :- (* float)` emits `float *blend`.
+Each `*` adds a pointer layer. `(** char)` means `(* (* char))`.
+`(*** void)` emits `void ***`. Use `argv :- (** char)` for
+`char **argv` and `tables :- (array (** (const char)) 2)` for
 `const char **tables[2]`. In expressions, `(get argv 4)` reads a string
 and `(get-in argv [4 0])` reads its first character.
-Write `p :- (:* (:const float))` for `const float *p`, or
-`p :- (:* (:const camera))` for `const struct camera *p`.
+Write `p :- (* (const float))` for `const float *p`, or
+`p :- (* (const camera))` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
 In a native C++ type position, use `(std/vector float)` for
 `std::vector<float>` or `(Box int)` for `Box<int>`. Type constructors
-use keywords `:*`, `:&`, `:const`, `:array`, `:struct` and `:typedef`.
-A symbol like `array` remains available as a template name.
-For example, `(:array (std/array float 6) 2)` declares a C array of two
+`*`, `&`, `const`, `array`, `struct` and `typedef` have their own grammar.
+For example, `(array (std/array float 6) 2)` declares a C array of two
 `std::array<float, 6>` values. In an expression, `(Box x)` calls `Box(x)`.
 Use `(cpp/new FBO width height)` to allocate with `new FBO(width, height)`.
 The caller is responsible for transferring or releasing ownership.
@@ -284,8 +283,8 @@ In C++ aliases and template arguments, bare names denote native types.
 For example, `(using Flag bool)` preserves C++ `bool` where an ordinary
 CJC `bool` declaration would emit `int`.
 
-For a typedef, write `p :- (:* (:typedef View))` for `View *p` or
-`p :- (:* (:const (:typedef View)))` for `const View *p`. A bare `(:* View)`
+For a typedef, write `p :- (* (typedef View))` for `View *p` or
+`p :- (* (const (typedef View)))` for `const View *p`. A bare `(* View)`
 selects `struct View *`. The old `:native-types` option is rejected so a
 previously registered pointer cannot silently change meaning.
 Use `&view` to take an address and `*p` to read through a pointer.
@@ -297,7 +296,7 @@ forms for expressions like `(addr (get views i))` or `(deref (lookup id))`.
 `(init View eye pose)` emits a
 C99 compound literal in field order. In a local declaration the compiler
 uses a brace initializer so the same code also compiles as standard C++. For a named struct with no typedef,
-write `(init (:struct flex-range) lo hi)`. Use `(return)` for an early exit in
+write `(init (struct flex-range) lo hi)`. Use `(return)` for an early exit in
 a void function. The host compiler validates C expressions and conversions.
 
 ## Float literals and native math
@@ -330,11 +329,11 @@ and subdivides screen regions to find visible faces.
 the FOV search and updates the lower blend.
 
 A native header may contain only struct, enum or external declarations.
-Use `(defstruct (:typedef Point) [x :- float, y :- float])` for an anonymous
+Use `(defstruct (typedef Point) [x :- float, y :- float])` for an anonymous
 struct named by a typedef. For a tag, declare the struct before functions, for example
 `(defstruct flex-range [lo :- double, hi :- double])`. A block-local
-`(var r :- (:struct flex-range))` needs its fields written before use.
-`(static last :- (:struct flex-stock-cache))` starts zeroed and persists
+`(var r :- (struct flex-range))` needs its fields written before use.
+`(static last :- (struct flex-stock-cache))` starts zeroed and persists
 across calls within the translation unit. Both forms also accept arrays.
 For a function-local scalar that persists, give `static` a literal value,
 as in `(static progress 0f)` or `(static released :- double -1000.0)`.
@@ -370,11 +369,11 @@ Use `@"project"` for an NSString literal and `"project"` for a C string.
 Neither spelling depends on the receiving method. Keep Objective-C messages
 and literals out of headers shared with plain C or C++ callers.
 
-For C++ reference parameters and initialized `local` bindings, `state :- (:& FRenderState)` emits
+For C++ reference parameters and initialized `local` bindings, `state :- (& FRenderState)` emits
 `FRenderState &state`. Use a dot to call methods on the reference.
 For an indexable reference, `(get rows i)` emits `rows[i]`. A const
 reference also protects the indexed elements against assignment.
-`(var projection :- (:typedef VSMatrix))` emits `VSMatrix projection;`
+`(var projection :- (typedef VSMatrix))` emits `VSMatrix projection;`
 and leaves initialization to the native type.
 
 In a native module compiled as C++ or Objective-C++, `(std/move flags)`
@@ -384,7 +383,7 @@ supply the declaration. Shared shader code rejects qualified calls.
 
 Native calls accept printable ASCII strings plus escaped newlines, carriage
 returns and tabs. For example, guide reads
-`(local setting :- (:* (:const char)) (getenv "FLEX_STOCK_FRAME"))`.
+`(local setting :- (* (const char)) (getenv "FLEX_STOCK_FRAME"))`.
 
 Use `bb tools/cjc/generate.clj` to refresh the headers. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
@@ -531,11 +530,11 @@ compiled code. The template marker disappears before native compilation.
 
 ### Tables and fixed arrays
 
-- `(:array (:* (:typedef Gfx)) 7)` stores seven pointers to native commands.
+- `(array (* (typedef Gfx)) 7)` stores seven pointers to native commands.
   Use `=` and `not=` to compare pointer addresses.
 
-- Use `(:array char 4096)` for a log buffer. For an array of a native alias,
-  `(:array (:typedef GLboolean) 4)` preserves the API’s element width.
+- Use `(array char 4096)` for a log buffer. For an array of a native alias,
+  `(array (typedef GLboolean) 4)` preserves the API’s element width.
 
 - `#(include "resolution_table.h" :refer [flex-density])` documents the table.
   Write `(get-in flex-density [i j k group])` to read the table. The native
@@ -545,7 +544,7 @@ compiled code. The template marker disappears before native compilation.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
   Use `(enum [Slots 32] [TagWidth 137])` for explicit values. The native
   compiler evaluates constant expressions such as `(sizeof Request)`.
-- For native C++ ranges, `(doseq [row :- (:& (:const Row)), rows
+- For native C++ ranges, `(doseq [row :- (& (const Row)), rows
   x :- int, (row.items)] (visit x))` nests two range-based loops. Each
   item needs a type. Use `continue` or `break` for the innermost loop.
 - `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive
@@ -554,35 +553,35 @@ compiled code. The template marker disappears before native compilation.
   bind it with `local` first. The loop compares against the name each time.
   `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
-- A `:-> void` function consists of statements. `sizes :- (:array int 4)`
+- A `:-> void` function consists of statements. `sizes :- (array int 4)`
   declares an output parameter `int sizes[4]`. Write an integer with
   `(set! sizes group value)`. The caller supplies storage. CJC does not add
   runtime bounds checks.
-- Use `a :- (:array (:const float) 3)` for a read-only input.
+- Use `a :- (array (const float) 3)` for a read-only input.
   `(get a i)` reads an element. Writable arrays can also be read and
   passed to read-only parameters. CJC checks element types and lengths
   between known functions. Native callers remain responsible for capacity.
-- `(local stock :- (:array (:const float) 4) [(- sx) sx (- sy) sy])` emits a
+- `(local stock :- (array (const float) 4) [(- sx) sx (- sy) sy])` emits a
   local array with a C brace initializer. Supply one expression per element.
-  Use `:const` on the element to prevent writes.
-- `(var normal :- (:array float 3))` declares uninitialized local storage.
+  Use `const` on the element to prevent writes.
+- `(var normal :- (array float 3))` declares uninitialized local storage.
   Fill every element before reading it. CJC does no initialization analysis.
   Elements can be `int`, `unsigned`, `float`, `double` or a host record such as
-  `(:array (:struct flex-range) 3)`. Include its native definition first.
+  `(array (struct flex-range) 3)`. Include its native definition first.
   See the [billboard comparison](../../src/_common/billboard.h.cjc) for a complete example.
 
 Put dimensions in C order. An initializer needs one vector per row.
 A static array without an initializer may use an enum constant for the
-length, as in `(static previous :- (:array int FLEX_DEBUG_SERIAL))`.
+length, as in `(static previous :- (array int FLEX_DEBUG_SERIAL))`.
 Parameter dimensions and initialized arrays still require numeric lengths.
 
 Use a function-local `static` to keep a table between calls. The native
 compiler checks the target's requirements for static initializers.
 
 ```clojure
-(static square :- (:array (:const float) 4 2)
+(static square :- (array (const float) 4 2)
   [[0f 0f] [1f 0f] [1f 1f] [0f 1f]])
-(local corners :- (:* (:array (:const float) 2)) square)
+(local corners :- (* (array (const float) 2)) square)
 ```
 
 This emits `static const float square[4][2]` and
