@@ -80,7 +80,7 @@ conversion such as `(float elapsed)` when the expression needs a cast.
 ```clojure
 (local progress :- float state->progress)
 (var count 0)
-(let [position :- (struct point) (aget points i)
+(let [position :- (struct point) (get points i)
       distance :- float position.x]
   (max distance 0f))
 ```
@@ -196,11 +196,31 @@ operations produce unsigned results. Shifts retain the left operand's
 type. Use valid C shift counts and unsigned operands for high bits.
 See [coverage](coverage.h.cjc) for recursive subdivision and mask updates.
 
+### Native selectors
+
+Use `get` and `set!` for one selector. Use `get-in` and `set-in!` for a
+nonempty vector of selectors. A leading dot selects a value field,
+`->` selects a pointer field, and an expression supplies an index.
+
+| CJC | C |
+| --- | --- |
+| `(get r axis)` | `r[axis]` |
+| `(get point .x)` | `point.x` |
+| `(set! sizes group value)` | `sizes[group] = value` |
+| `(get-in r [axis .lo])` | `r[axis].lo` |
+| `(get-in table [i j k])` | `table[i][j][k]` |
+| `(set-in! cam [->points i .x] v)` | `cam->points[i].x = v` |
+
+The receiver and each index appear once in the access. Native evaluation
+order applies. A path is compile-time syntax and creates no collection.
+The two-argument `(set! target value)` still assigns directly.
+Replace older `aget` and `aset` forms with these operations.
+
 ### Tables and fixed arrays
 
 - `(include "resolution_table.h" [flex-density :- int 4])` includes a local
   header and declares a read-only table with four indices. The C compiler
-  resolves the header. `aget` checks the number and type of the indices.
+  resolves the header. `(get-in flex-density [i j k group])` checks the rank and index types.
   Elements must be usable as C integers.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
 - `(dotimes [group 4] ...)` introduces a scoped integer index with a positive
@@ -209,10 +229,10 @@ See [coverage](coverage.h.cjc) for recursive subdivision and mask updates.
 - A `:-> void` function consists of statements. `sizes :- (array int 4)`
   declares an output parameter `int sizes[4]`. The reader accepts the older
   `^{:tag ints :length 4}` spelling too. Write an integer with
-  `(aset sizes group value)`. The caller supplies storage. CJC does not add
+  `(set! sizes group value)`. The caller supplies storage. CJC does not add
   runtime bounds checks.
 - Use `a :- (array (const float) 3)` for a read-only input.
-  `(aget a i)` reads an element. Writable arrays can also be read and
+  `(get a i)` reads an element. Writable arrays can also be read and
   passed to read-only parameters. CJC checks element types and lengths
   between known functions. Native callers remain responsible for capacity.
 - `(var normal :- (array float 3))` declares uninitialized local storage.

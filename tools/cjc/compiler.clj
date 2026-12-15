@@ -29,7 +29,7 @@
   (and native? (simple-symbol? op)
        (not (or (builtins op)
                 (#{'ns 'include 'enum 'defn 'do 'let 'local 'var 'loop 'recur 'return
-                   'when 'while 'dotimes 'break 'continue 'aset 'get 'init 'addr 'deref 'not} op)))
+                   'when 'while 'dotimes 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
 
 (defn struct-type [t]
@@ -86,9 +86,6 @@
         (cons 'float types))
       int (when (and (= target :c) scalar?) ['int a])
       abs (when (and (= target :c) (= a 'float)) '[float float])
-      aget (when (and (= target :c) (:element a)
-                      (= (:rank a) (dec (count types))) (every? #{'int} (rest types)))
-             (cons (:element a) types))
       (min max) (when (or scalar? integer?) [a a a])
       float (when (and (= target :c) (#{'double 'int 'bool} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
@@ -104,8 +101,9 @@
 
 (defn member [owner selector]
   (let [[_ access field] (re-matches #"(->|\.)([a-zA-Z][a-zA-Z0-9_-]*)" (str selector))]
+    (check (not (:element (:type owner))) "Index the array before selecting a field" selector)
     (check field "Expected .field or ->field" selector)
-    {:owner owner :access access :field (symbol field) :type :native}))
+    {:owner owner :access access :field (symbol field) :type :native :readonly (:readonly owner)}))
 
 (defn variable [{:keys [target native?]} locals form]
   (let [[root & path] (str/split (str form) #"(?=->|\.)")
@@ -136,7 +134,31 @@
 
 (defrecord FloatLiteral [text])
 
-(declare analyze-call)
+(declare analyze-call expression)
+
+;; Each selector adds one postfix operation. Keep known ranks and element
+;; qualifiers until the path reaches a field owned by the host compiler.
+(defn selection [ctx env [op receiver selector :as form]]
+  (let [path (if (#{'get-in 'set-in!} op) selector [selector])]
+    (check (and (vector? path) (seq path)) "Expected a nonempty selector vector" form)
+    (let [result
+          (reduce
+            (fn [{t :type :as owner} step]
+              (if (and (simple-symbol? step) (re-find #"^(?:\.|->)" (name step)))
+                (member owner step)
+                (let [index (expression ctx env step)]
+                  (check (or (:element t) (= :native t) (:pointer t) (:record t) (:typedef t))
+                         "Expected an array or native receiver" form)
+                  (check (#{'int 'unsigned :native} (:type index)) "Expected an integer index" form)
+                  {:owner owner :index index
+                   :readonly (or (:readonly owner) (:readonly t))
+                   :type (cond
+                           (not (:element t)) :native
+                           (= 1 (:rank t)) (:element t)
+                           :else (update t :rank dec))})))
+            (expression ctx env receiver) path)]
+      (check (not (:element (:type result))) "Missing array indices" form)
+      result)))
 
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
 (defn expression [{:keys [target] :as ctx} locals form]
@@ -149,9 +171,9 @@
         {:type 'float :value (:text form)})
     (double? form) {:type 'double :value form}
     (symbol? form) (variable ctx locals form)
-    (and (= target :c) (seq? form) (= 'get (first form)))
-    (do (check (and (= 3 (count form)) (simple-symbol? (last form))) "Expected (get value selector)" form)
-        (member (expression ctx locals (second form)) (last form)))
+    (and (= target :c) (seq? form) (#{'get 'get-in} (first form)))
+    (do (check (= 3 (count form)) "Expected receiver and selector or path" form)
+        (selection ctx locals form))
     (and (:native? ctx) (seq? form) (= 'init (first form)))
     (let [[_ item & args] form
           t (or (struct-type item) ((:native-types ctx) item))]
@@ -273,20 +295,18 @@
         {:op :when :test test
          :body (analyze-block ctx env [(first body)])
          :otherwise (analyze-block ctx env [(second body)])})
-      set! (let [lhs (expression ctx env arg)]
-             (check (or (and (or (:field lhs) (= 'deref (:op lhs))) (= :native (:type lhs))) (contains? mutable arg)) "Cannot assign to immutable binding" arg)
-             (check (= 1 (count body)) "Expected (set! target value)" form)
-             (let [rhs (expression ctx env (first body))]
-               (check (or (= :native (:type lhs)) (compatible? (:type lhs) (:type rhs))) "Assignment type mismatch" form)
-               {:op :assign :lhs lhs :value rhs}))
-      aset (let [[index rhs] body
-                 t (env arg)]
-             (check (and (:element t) (not (:readonly t)) (= 2 (count body)))
-                    "Expected (aset writable-array index value)" form)
-             (let [lhs (expression ctx env (list 'aget arg index))
-                   value (expression ctx env rhs)]
-               (check (compatible? (:element t) (:type value)) "Array element type mismatch" form)
-               {:op :assign :lhs lhs :value value}))
+      (set! set-in!)
+      (let [direct? (and (= op 'set!) (= 1 (count body)))]
+        (check (or direct? (= 2 (count body))) "Expected assignment target and value" form)
+        (let [lhs (if direct? (expression ctx env arg) (selection ctx env form))
+              rhs (expression ctx env (last body))]
+          (check (not (:readonly lhs)) "Cannot write through a read-only array" form)
+          (check (or (:index lhs) (and (= :native (:type lhs)) (or (:field lhs) (= 'deref (:op lhs))))
+                     (and direct? (contains? mutable arg)))
+                 "Cannot assign to immutable binding" arg)
+          (check (or (= :native (:type lhs)) (compatible? (:type lhs) (:type rhs)))
+                 "Assignment type mismatch" form)
+          {:op :assign :lhs lhs :value rhs}))
       dotimes
       (do (check (and (vector? arg) (even? (count arg)) (pos-int? (second arg)) (<= (second arg) 2147483647) (seq body))
                  "Expected (dotimes [index positive-literal ...] body...)" form)
@@ -411,8 +431,9 @@
 (def c-names
   '{vec2 "flex_make2" vec3 "flex_make3" normalize "flex_normalize" abs "fabsf"})
 
-(defn emit-expr [target {:keys [name value op args type field owner access]}]
+(defn emit-expr [target {:keys [name value op args type field owner access index]}]
   (cond
+    index (str (emit-expr target owner) "[" (emit-expr target index) "]")
     field (str (emit-expr target owner) access (identifier field))
     name (identifier name)
     value (str value)
@@ -436,7 +457,6 @@
         = (str "(" a " == " b ")")
         not= (str "(" a " != " b ")")
         int (str "(int)" a)
-        aget (str a "[" (str/join "][" (rest xs)) "]")
         float (str "(float)" a)
         (min max) (if (= type 'int)
                     (str "(" a (if (= op 'min) " < " " > ") b " ? " a " : " b ")")

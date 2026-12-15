@@ -143,14 +143,18 @@
           (let [module (compiler/read-module (slurp source))
                 options {:standalone true :debug-file source}
                 code (:code (first (compiler/compile-module module source options)))]
-            (spit client (str "struct sample { struct { int last_ms; } pos; const int fixed; };\n"
-                              "static int calls;\n"
+            (spit client (str "struct sample { struct { int last_ms; } pos; const int fixed; struct { int x; } points[2]; };\n"
+                              "static int calls, indices;\n"
+                              "int next_index(void) { ++indices; return 1; }\n"
                               "struct sample *fetch(struct sample *p) { ++calls; return p; }\n"
-                              code "\nint main(void) { struct sample p = {{3}, 0};"
-                              " return update_sample(&p) != 4 || calls != 1 || p.pos.last_ms != 4; }"))))]
+                              code "\nint main(void) { struct sample p = {{3}, 0, {{0},{0}}};"
+                              " return update_sample(&p) != 4 || calls != 1 || indices != 1 || p.pos.last_ms != 4 || p.points[1].x != 4; }"))))]
     (doseq [lang ["c" "c++"]]
       (let [exe (str (fs/path dir "members"))]
-        (compile-body "(local old :- int p->pos.last-ms)\n(set! p->pos.last-ms (+ old 1))\n(get (get (fetch p) ->pos) .last-ms)")
+        (compile-body "(local old :- int (get p->pos .last-ms))
+                       (set! p->pos .last-ms (+ old 1))
+                       (set-in! (fetch p) [->points (next-index) .x] p->pos.last-ms)
+                       (get-in p [->points 1 .x])")
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)
         (doseq [bad ["p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"]]
@@ -257,17 +261,29 @@ static int current(void) { return count; }")
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
   (doseq [bad ["(include \"extra.h\" [other 2]) (defn f [:-> int] 0)"
-               "(defn f [out :- (array int 0) :-> void] (aset out 0 1))"
-               "(defn f [out :- (array float 4) :-> void] (aset out 0 1))"
-               "(defn f [a :- (array (const int) 3) :-> void] (aset a 0 1))"
-               "(defn f [a :- (array int 3) :-> int] (aget a 0 1))"
-               "(defn f [a :- (array int 3) :-> int] (aget a 0.5))"
-               "(defn f [:-> int] (var a :- (array (const int) 3)) (aget a 0))"
-               "(defn f [a :- (array float 3) :-> void] (aset a 0 1f))
+               "(defn f [a :- (array int 3) :-> int] (aget a 0))"
+               "(defn f [a :- (array int 3) :-> void] (aset a 0 1))"
+               "(defn f [a :- (array int 3) :-> int] (get a [0]))"
+               "(defn f [a :- (array int 3) :-> int] (get a 0 1))"
+               "(defn f [a :- (array int 3) :-> int] (get-in a []))"
+               "(defn f [a :- (array int 3) :-> int] (get-in a 0))"
+               "(defn f [a :- (array int 3) :-> int] (get-in a [.x]))"
+               "(defn f [a :- (array int 3) :-> void] (set-in! a [0]))"
+               "(defn f [a :- (array int 3) :-> void] (set-in! a [] 1))"
+               "(defn f [a :- (array int 3) :-> void] (set! a 0 1 2))"
+               "(defn f [a :- (array (const (struct point)) 3) :-> void] (set-in! a [0 .x] 1))"
+               "(defn f [a :- (array (const int) 3) :-> void] (set! (get a 0) 1))"
+               "(defn f [out :- (array int 0) :-> void] (set! out 0 1))"
+               "(defn f [out :- (array float 4) :-> void] (set! out 0 1))"
+               "(defn f [a :- (array (const int) 3) :-> void] (set! a 0 1))"
+               "(defn f [a :- (array int 3) :-> int] (get-in a [0 1]))"
+               "(defn f [a :- (array int 3) :-> int] (get a 0.5))"
+               "(defn f [:-> int] (var a :- (array (const int) 3)) (get a 0))"
+               "(defn f [a :- (array float 3) :-> void] (set! a 0 1f))
                 (defn g [x :- (array (const float) 3) :-> void] (f x))"
-               "(defn f [a :- (array int 3) :-> int] (aget a 0))
+               "(defn f [a :- (array int 3) :-> int] (get a 0))
                 (defn g [x :- (array int 2) :-> int] (f x))"
-               "(defn f [out :- (array int n) :-> void] (aset out 0 1))"
+               "(defn f [out :- (array int n) :-> void] (set! out 0 1))"
                "(defn f [:-> int] (local p :- (struct a) (init (struct a b) 1)) p.x)"
                "(defn f [:-> int] (bit-or 1 1.0))"
                "(defn f [:-> int] (bit-not (unsigned 1)))"
@@ -286,11 +302,11 @@ static int current(void) { return count; }")
                "(defn f [p :- (* sample) :-> int] (local y p->field) y)"
                "(defn f [p :- (* sample) :-> int] p->)"
                "(defn f [p :- (* sample) :-> int] p..value)"
-               "(defn ^int f [] (aget table 1))"
-               "(defn ^int f [] (aget table 0 1.0))"
-               "(defn ^void f [] (aset table 0 1))"
-               "(defn ^void f [^ints out] (aset out 0 1))"
-               "(defn ^void f [^{:tag ints :length 4} out] (aset out 0 1.0))"
+               "(defn ^int f [] (get table 1))"
+               "(defn ^int f [] (get-in table [0 1.0]))"
+               "(defn ^void f [] (set-in! table [0 1] 1))"
+               "(defn ^void f [^ints out] (set! out 0 1))"
+               "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1.0))"
                "(defn ^void f [] (dotimes [i -1] (break)))"
                "(defn ^void f [] (dotimes [i 1 j] (break)))"
                "(defn ^void f [] (dotimes [i 1 j 0] (break)))"

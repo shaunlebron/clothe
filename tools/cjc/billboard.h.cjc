@@ -1,15 +1,15 @@
 (ns test.billboard.h {:outputs [:c-header]})
 
 (defn board-dot [a :- (array (const float) 3) b :- (array (const float) 3) :-> float]
-  (+ (* (aget a 0) (aget b 0))
-     (* (aget a 1) (aget b 1))
-     (* (aget a 2) (aget b 2))))
+  (+ (* (get a 0) (get b 0))
+     (* (get a 1) (get b 1))
+     (* (get a 2) (get b 2))))
 
 (defn board-cross [a :- (array (const float) 3) b :- (array (const float) 3)
                    c :- (array float 3) :-> void]
-  (aset c 0 (- (* (aget a 1) (aget b 2)) (* (aget a 2) (aget b 1))))
-  (aset c 1 (- (* (aget a 2) (aget b 0)) (* (aget a 0) (aget b 2))))
-  (aset c 2 (- (* (aget a 0) (aget b 1)) (* (aget a 1) (aget b 0)))))
+  (set! c 0 (- (* (get a 1) (get b 2)) (* (get a 2) (get b 1))))
+  (set! c 1 (- (* (get a 2) (get b 0)) (* (get a 0) (get b 2))))
+  (set! c 2 (- (* (get a 0) (get b 1)) (* (get a 1) (get b 0)))))
 
 (defn board-blend [stock-x :- (array (const float) 3) stock-y :- (array (const float) 3)
                    x :- (array float 3) y :- (array float 3) weight :- float :-> void]
@@ -39,8 +39,8 @@
   (local sr :- float (sinf (* weight roll)))
   (local cr :- float (cosf (* weight roll)))
   (dotimes [i 3]
-    (local right :- float (- (* cy (aget stock-x i)) (* sy (aget stock-z i))))
-    (local up :- float (- (* cp (aget stock-y i))
-                          (* sp (+ (* sy (aget stock-x i)) (* cy (aget stock-z i))))))
-    (aset x i (+ (* cr right) (* sr up)))
-    (aset y i (- (* cr up) (* sr right)))))
+    (local right :- float (- (* cy (get stock-x i)) (* sy (get stock-z i))))
+    (local up :- float (- (* cp (get stock-y i))
+                          (* sp (+ (* sy (get stock-x i)) (* cy (get stock-z i))))))
+    (set! x i (+ (* cr right) (* sr up)))
+    (set! y i (- (* cr up) (* sr right)))))

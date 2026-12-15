@@ -103,6 +103,15 @@ generation markers.
 See the [native source survey](../../goals/survey-cjc-native-coverage.md)
 for the file-by-file assessment and proposed experiments.
 
+## Native selectors
+
+Follow Sqwift's single-step and path forms. Use `get` or `set!` for one
+index or field and `get-in` or `set-in!` for a literal path. For example,
+`(get-in r [axis .lo])` emits `r[axis].lo`. The author writes `->points`
+when the receiver is a pointer. This keeps native access visible and
+lets reads and writes share the same rules for ranks and read-only inputs.
+See the [selector examples](README.md#native-selectors).
+
 ## Native storage
 
 Write the qualifier on the element, as in `(array (const float) 3)`.
