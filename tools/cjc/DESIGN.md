@@ -89,6 +89,12 @@ In [Manifold Garden](../../src/manifold/Aim.h.cjc), keeping the quaternion
 helpers, turn selection and landing spring together justified a migration
 that a single dot product could not.
 
+Keep graphics state changes in order. [Halo](../../src/halo/port/linux/src/flexfov_gl.h.cjc)
+calls GL directly and restores the engine's vertex array before invalidating
+its cache. A small helper groups the four repeated sampling parameters.
+The generator maps local include names to paths in the engine overlay.
+Shader text stays in the shader source header.
+
 Use the target compiler's `__STDC_HOSTED__` flag to omit the automatic
 `math.h` include on freestanding targets. Manifold Garden builds its
 [face rotations](../../src/manifold/Face.h.cjc) without a Windows SDK.

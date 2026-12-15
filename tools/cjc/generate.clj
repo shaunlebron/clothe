@@ -18,7 +18,8 @@
 
 (def port-sources
   {:doom ["src/doom/flex/angles.h.cjc" "src/doom/flex/sprite_edge.h.cjc"]
-   :halo ["src/halo/port/linux/src/capture_plan.h.cjc" "src/halo/port/linux/src/scope_view.h.cjc"]
+   :halo ["src/halo/port/linux/src/capture_plan.h.cjc" "src/halo/port/linux/src/scope_view.h.cjc"
+          "src/halo/port/linux/src/flexfov_gl.h.cjc"]
    :manifold ["src/manifold/Face.h.cjc"]
    :portal ["src/portal/flex/portal_matrix.h.cjc"]
    :q1 ["src/q1/WinQuake/flex/particle.h.cjc" "src/q1/WinQuake/flex/present.h.cjc"
@@ -89,11 +90,21 @@
 (defn output-path [name]
   (fs/path (fs/parent name) "_cjc" (fs/file-name name)))
 
+;; OpenCE includes the renderer from its overlay, six levels below the repo root.
+(def halo-includes
+  (let [common "../../../../../../src/_common/"]
+    (into {"flexfov_shader.h" "../flexfov_shader.h"
+           "web_shared.h" "../../../web/src/web_shared.h"
+           "capture_debug.h" (str common "capture_debug.h")}
+          (for [name ["resolution.h" "zoom.h" "endpoint.h" "stock_fit.h" "guide.h"]]
+            [name (str common "_cjc/" name)]))))
+
 (defn refresh [check? targets]
   (doseq [[port sources] port-sources :when (targets port), source sources]
     (let [file (fs/file root source)]
       (compile/compile! file (fs/path (fs/parent file) "_cjc")
-                        (if check? #{"--check"} #{}))))
+                        (if check? #{"--check"} #{})
+                        (when (= port :halo) {:include-paths halo-includes}))))
   (when (targets :common)
     (doseq [header camera-headers]
       (generate-header header (if check? #{"--check"} #{})))
