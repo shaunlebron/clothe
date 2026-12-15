@@ -536,10 +536,16 @@ source modules so the state has one owner. Putting it in a header would
 give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
-In [Unity](../../src/_common/unity/FlexNative.h.in), the C++ host owns the
-map and exposes a pointer to its existing entry with `viewFor(id)`.
-[Frame preparation](../../src/_common/unity/prepare.h.cjc) updates it
-directly. Put the generated exports inside the host’s `extern "C"` block
+[Unity’s view map](../../src/_common/unity/prepare.h.cjc) uses
+`(std/map int View)`. Insert a value-initialized `(View)` on open to zero
+the timers and texture slots. Look up delayed render events with `find`
+so they cannot recreate a closed view. Use `at` when the caller owns a
+live view. The [Metal cache](../../src/_common/unity/metal/render.h.cjc)
+uses the same template with a pixel format key and a protocol-qualified
+value type named by the host. Cache a null pipeline on failure to avoid
+compiling the same broken shader every frame.
+
+Put the generated exports inside the host’s `extern "C"` block
 to preserve the plug-in ABI without adding C++ linkage syntax to CJC.
 
 The [desktop plan](../../src/_common/desktop.h.cjc) is embedded in both
