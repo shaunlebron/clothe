@@ -125,6 +125,11 @@ host calls through. Expression checks never supply a missing declaration. For ex
 `(var t 0f)` declares a float, while `(local next :- float (+ t 1f))`
 requires a type even though both operands are floats.
 
+Keep native data layouts beside their operations. The CPU vector helpers
+use anonymous typedefs while the inverse mapping takes a pointer to a
+tagged `struct flex_hud_projection`. Their [assembly template](../../src/_common/projection.h.in)
+only supplies the header guard, math include and order of the three modules.
+
 ## What belongs in a module
 
 Keep related behavior together. Try the whole native file first, including
