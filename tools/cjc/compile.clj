@@ -42,7 +42,6 @@
                       :debug-file (when (flags "--debug") (fs/absolutize source)))
         outputs (with-module source
                   (fn [module]
-                    ;; Keep all targets during analysis so shared-code checks still apply.
                     (let [embedded (or (:embedded opts) #{})]
                       (when-not (every? embedded (:outputs module))
                         (remove #(embedded (:kind %)) (compiler/compile-module module source options))))))

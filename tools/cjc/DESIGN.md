@@ -193,8 +193,8 @@ The same escape hatch works for C-family declarations.
 
 A string is an opaque declaration prefix. CJC keeps the name and bounds
 structural and leaves type compatibility and qualifier legality to the
-target compiler. Shared C/GLSL modules still require portable types so
-CJC can translate them for each target.
+target compiler. When a type spelling varies by target, select it
+with a reader conditional.
 
 ## Which native spellings CJC normalizes
 
@@ -267,7 +267,7 @@ existing meaning before choosing syntax.
 | Where do declaration types come from? | Only direct literals supply a type in `var`, `let` and `loop`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | Does `let` imply `const`? | No. Write `:const` explicitly when the native declaration needs it. |
-| Can every form target every language? | A module requesting both C and GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Use `#[...]` in Objective-C hosts. Keep C++ template definitions native. |
+| Can every form target every language? | Each output uses its own dialect after reader conditionals are resolved. For example, a C branch may declare a pointer and a GLSL branch may declare a uniform in the same module. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
 Preserve the original operation order where rounding matters. The
@@ -281,8 +281,8 @@ use anonymous typedefs while the inverse mapping takes a pointer to a
 tagged `struct flex_hud_projection`. The [public header](../../src/_common/projection.h.cjc)
 includes `projection_math.h` before `projection_shared.h` so the C compiler
 sees vector types and helpers before their uses. Templates consume one
-output kind at a time. Keep both targets during analysis so the shared math
-still obeys GLSL restrictions.
+output kind at a time. The same forms compile identically for a given output
+whether the module lists that output alone or alongside others.
 
 [Marathon’s sprite mesh](../../src/marathon/flex/mesh.h.cjc) stores two
 `std::vector<GLfloat>` fields using one `VertexData` alias. A free function
@@ -449,7 +449,7 @@ protect a CJC guarantee, or repeat something the host already checks?
   a named mask. Only the host knows which aliases support bit operations
   and contextual conversion to Boolean. Preserve short-circuit evaluation
   and use the same truth rules in a ternary, statement or loop.
-- **Host variables.** Resolve CJC bindings first. In native-only modules,
+- **Host variables.** Resolve CJC bindings first. In native outputs,
   pass remaining identifiers through for reads and writes just as we do
   for external calls. Quake can assign to `sprite-width` and Manifold to
   `wallTurn` without duplicating a list of globals in the generator.

@@ -28,8 +28,10 @@ other forms still use the existing compiler rules.
 
 - Each format selects a backend, extension and dialect. For example, C++
   uses the C backend with its own form groups. Headers use the C dialect.
-  GLSL shared with native code uses the smaller `:shared-glsl` set.
-  Shader-only modules use the full dialect of each selected output.
+  CJC resolves reader conditionals for each output before applying that
+  output's dialect. Adding another output leaves the existing dialects
+  unchanged. For example, a GLSL branch can use `discard` even when the
+  same file also generates a C header.
 - A dialect includes groups by name. Unknown groups and duplicate heads
   fail when loading the registry. To try removing a feature, remove
   `:control` from `:cpp` and compare the C and C++ columns.
@@ -153,8 +155,10 @@ build directory for modules with the same filename. Removing a format from
 
 Standalone native modules support scalar math, native tables and fixed arrays. The language includes typed
 `defn`, scoped `let`, `if`, `->`, arithmetic and ordinary function calls.
+The thread-first operator `->` works in expressions on every target.
+For example, `(-> x (scale k) clamp-value)` emits `clamp_value(scale(x, k))`.
 Use floating-point literals such as `0.5` for shared math. Calls may reference
-earlier functions in the file. A native-only function can also call itself
+earlier functions in the file. A native function can also call itself
 with its declared signature. This emits an ordinary recursive call.
 Use `loop` and `recur` when iteration is required. Keep class declarations in the host.
 
@@ -264,7 +268,7 @@ operation, such as `(bit-shift-left (unsigned 1) bit)`.
 
 ## Calling native code
 
-A native-only module may call external functions by name in expressions
+Native code can call external functions by name in expressions
 and as statements. Provide declarations through an included header or the
 enclosing source file. The native compiler checks external names and arguments.
 CJC checks the number of operands for its operators and the argument
@@ -280,13 +284,12 @@ compiler checks that the function exists and resolves overloads.
 This calls `sqrtf`, `ready` and `update_camera` directly. You can pass a
 result straight to another call or return it without a local.
 
-Native-only modules can read and write names supplied by the host directly.
+Native code can read and write names supplied by the host directly.
 For example, `(set! sprite-width 1)` emits `sprite_width = 1;`. A CJC binding
 in scope takes precedence. CJC checks the shape of `set!` and `set-in!` and
 analyzes their expressions. The target compiler checks assignability,
 conversions and writes through const pointers. Use `--debug` to locate those errors in
-the CJC source. Shared C/GLSL modules require bound variables on both
-targets. Standalone shaders can use names from the enclosing renderer.
+the CJC source. Shaders can use names from the enclosing renderer.
 
 ### Embedding functions in a native host
 
@@ -394,7 +397,7 @@ complete shader, start with `#(version 300 es)` and `(precision highp float)`.
 CJC puts the version before its generated comment. Use `#(_include "guide.glsl")`
 to emit `#_include "guide.glsl"`. The host build replaces the marker with
 the supplied file contents before compilation. It leaves native `#include`
-directives intact. Standalone shader calls
+directives intact. Shader calls
 pass through to GLSL. See [Halo](../../src/halo/port/linux/src/flexfov_fragment.glsl.cjc)
 for an example and [target-specific lowering](DESIGN.md#target-specific-lowering)
 for the rules that apply to shared math.
@@ -402,7 +405,7 @@ for the rules that apply to shared math.
 C, C++, Objective-C and Objective-C++ accept the same convention, for
 example `(var counts :- ["unsigned long" 4])`. Keep the spelling on one
 line. Leave the name, array bounds and semicolon outside the string.
-Use structured types for pointers, callbacks and shared C/GLSL functions.
+Use structured types for pointers and callbacks.
 CJC passes quoted types through without translating or checking qualifiers.
 
 ### Threading types
@@ -668,7 +671,7 @@ and leaves initialization to the native type.
 In a native module compiled as C++ or Objective-C++, `(std/move flags)`
 emits `std::move(flags)`. Only a function name can carry this qualifier.
 Each part follows the usual hyphen-to-underscore rule. The host must
-supply the declaration. Shared shader code rejects qualified calls.
+supply the declaration. Use reader conditionals for names that differ across outputs.
 
 Native calls accept printable ASCII strings plus escaped newlines, carriage
 returns and tabs. For example, guide reads
@@ -796,7 +799,7 @@ nonempty vector of selectors. A leading dot selects a value field,
 | `(call (fetch state) ->refresh)` | `fetch(state)->refresh()` |
 | `(call-in handlers [i .update] dt)` | `handlers[i].update(dt)` |
 
-Member calls, `call` and `call-in` work in native-only modules as statements
+Member calls, `call` and `call-in` work in native outputs as statements
 or expressions. They invoke the final selection with zero or more arguments.
 The native compiler checks the callable and its arguments. Bind the result
 with an explicit type when storing it in a local.

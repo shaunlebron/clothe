@@ -1,5 +1,4 @@
-;; Formats choose a backend and a dialect. Shared GLSL has a smaller vocabulary
-;; than a standalone shader. Only the forms below have migrated so far.
+;; Each output selects its own backend and dialect.
 {:formats
  {:h     [:c ".h" :c]
   :c     [:c ".c" :c]
@@ -15,8 +14,7 @@
   :objc   [:functions :bindings :control]
   :objcpp [:functions :bindings :control]
   :metal  [:functions :bindings :control]
-  :glsl   [:functions :bindings :control :fragment]
-  :shared-glsl [:functions]}
+  :glsl   [:functions :bindings :control :fragment]}
 
  :groups
  {:functions
