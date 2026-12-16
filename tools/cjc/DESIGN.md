@@ -141,6 +141,26 @@ passes over data. We have no syntax attributed to Jolt so far.
 [native-trial]: ../../goals/explore-cjc-for-native-code.md#second-experiment
 [sq-trial]: ../../goals/simplify-cjc-with-sqwift.md#1-establish-native-syntax
 
+## Type markers
+
+Shaun’s rule is to show `:-` when switching from ordinary CJC to the type
+DSL. Apply it to names, aliases, casts, bridges and initializers. In
+`(init :- (struct flex-range) lo hi)`, the marker introduces one type.
+The remaining forms are expressions. Nested constructors, callback
+signatures and template arguments are already inside the type DSL.
+
+Track exceptions here and revisit them when the corresponding grammar
+changes or a new use makes the boundary hard to see.
+
+- Function results use `:->` to mark both the end of the parameters and
+  the start of the result type. Revisit with signature changes.
+- `(defstruct (typedef Request) ...)` names an anonymous struct and
+  declares its alias. It shares the spelling of a type constructor.
+  Revisit when extending struct declarations.
+- GNU label addresses and C++ rvalue references both spell the prefix
+  `&&`. Neither occurs in our CJC sources. Revisit each independently
+  when a native integration needs it.
+
 ## Which native spellings CJC normalizes
 
 | Native source | CJC choice | What to review |
@@ -510,7 +530,7 @@ labels select the two endpoint rays, floor and ceiling. The original
 C++ lambdas needed the same geometry. The generated code swaps vectors
 to retain the inside polygon and saves outside triangles only when a
 caller needs them. The splitter selects the initializer-list overload with
-`(init (std/initializer_list FFlatVertex) a b c)`. An explicit template type
+`(init :- (std/initializer_list FFlatVertex) a b c)`. An explicit template type
 uses C++ list initialization in expression position.
 
 The [Doom outline map](../../src/doom/flex/outline.h.cjc) uses a scoped

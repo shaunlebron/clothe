@@ -284,10 +284,10 @@
       (check (and t (not (:struct t)) (not (:element (:pointer t)))) "Invalid cast type" form)
       {:op op :type t :args [(expression ctx locals value)]})
     (and (:native? ctx) (seq? form) (= 'init (first form)))
-    (let [[_ raw & args] form
+    (let [[_ sep raw & args] form
           item (expand-type raw)
           t (or (struct-type item) (template-type item) (when (host-name? item) item))]
-      (check (and t (seq args)) "Expected (init Type fields...)" form)
+      (check (and (= :- sep) t (seq args)) "Expected (init :- Type fields...)" form)
       {:type t :op 'init :args (mapv #(expression ctx locals %) args)})
     (seq? form) (analyze-call ctx locals form false)
     :else (check false "Expected a number, variable or call" form)))

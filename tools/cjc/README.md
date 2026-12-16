@@ -351,10 +351,10 @@ Use `&view` to take an address and `*p` to read through a pointer.
 path, so `&cam->eye.x` takes the address of the coordinate. Use the full
 forms for expressions like `(addr (get views i))` or `(deref (lookup id))`.
 
-`(init View eye pose)` emits a
+`(init :- View eye pose)` emits a
 C99 compound literal in field order. In a local declaration the compiler
 uses a brace initializer so the same code also compiles as standard C++. For a named struct with no typedef,
-write `(init (struct flex-range) lo hi)`. Use `(return)` for an early exit in
+write `(init :- (struct flex-range) lo hi)`. Use `(return)` for an early exit in
 a void function. The host compiler validates C expressions and conversions.
 
 ## Native literals and math

@@ -387,7 +387,7 @@ int main(void) {
                      (local slot :- (& (std/unique_ptr Sample)) (get slots i))
                      (slot.reset (cpp/new Sample))
                      (var items :- (typedef Samples))
-                     (items.insert (items.end) (init (std/initializer_list Item) (slot.get)))
+                     (items.insert (items.end) (init :- (std/initializer_list Item) (slot.get)))
                      (set-in! pairs [0 i ._data] (get-in items [0 ->count]))
                      (get-in pairs [0 i ._data]))
                    (defn limit [value :- int, :-> int] (std/clamp value 2 64))
@@ -687,7 +687,7 @@ int main(void) {
   (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:c-header] " %1 "})\n" %2))
                   (compiler/compile-module "host.h.cjc" {:standalone true}) first :code)
         code (emit ""
-                   "(defn make-pair [x :- int, :-> Pair] (init Pair x 2))
+                   "(defn make-pair [x :- int, :-> Pair] (init :- Pair x 2))
                     (defn read-x [p :- (* (const (typedef Pair))), :-> int] p->x)
                     (defn read-y [p :- (* Pair), :-> int] p->y)
                     (defn ^:export store [p :- (* (typedef Pair)), :-> void]
@@ -897,8 +897,9 @@ int main(void) {
                  "(defn f [cb :- (* (fn int [] extra)), :-> int] 0)"
                  "(defn f [cb :- (fn int []), :-> int] 0)"
                  "(defn f [:-> (* [int 3])] 0)"
-                 "(defn f [:-> Pair] (init Other 0))"
-                 "(defn f [:-> Pair] (init Pair))"]]
+                 "(defn f [:-> Pair] (init Pair x y))"
+                 "(defn f [:-> Pair] (init :- Other 0))"
+                 "(defn f [:-> Pair] (init :- Pair))"]]
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
 
 (defn reader-tests []
@@ -1100,7 +1101,7 @@ int main(void) {
                "(defn f [a :- [int 3] :-> int] (get a 0))
                 (defn g [x :- [int 2] :-> int] (f x))"
                "(defn f [out :- [int n] :-> void] (set! out 0 1))"
-               "(defn f [:-> int] (local p :- (struct a) (init (struct a b) 1)) p.x)"
+               "(defn f [:-> int] (local p :- (struct a) (init :- (struct a b) 1)) p.x)"
                "(defn f [:-> int] (bit-or 1 1.0))"
                "(defn f [:-> int] (bit-not (unsigned 1)))"
                "(defn f [:-> int] (bit-shift-left 2))"
