@@ -58,14 +58,17 @@
 
 (def arc-qualifiers {'objc/strong "__strong" 'objc/weak "__weak" 'objc/unsafe-unretained "__unsafe_unretained"})
 
-;; A prefix can start a type or a thread. Keep nested constructors explicit.
-(defn- expand-type-form [form prefix?]
+;; Only a complete type or the base of a thread can carry a suffix.
+(defn- expand-type-form [form suffix?]
   (cond
     (::reader/prefix (meta form))
-    (let [base (second form)]
-      (check prefix? "Use a type prefix alone or at the start of a type thread" form)
-      (identifier base)
-      (with-meta (list (::reader/prefix (meta form)) base) (dissoc (meta form) ::reader/prefix)))
+    (check false "Put the pointer or reference suffix after the type name" form)
+
+    (simple-symbol? form)
+    (if-let [[_ base op] (re-matches #"([A-Za-z_][\w-]*)(\*+|&)" (name form))]
+      (do (check suffix? "Use a type suffix alone or at the start of a type thread" form)
+          (with-meta (list (symbol op) (symbol base)) (meta form)))
+      form)
 
     (and (seq? form) (= '> (first form)))
     (let [[_ base & steps] form]
@@ -254,8 +257,6 @@
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
-    (and (::reader/prefix (meta form)) (pointer-op? (first form)))
-    (check false "Multiple prefix stars require a type" form)
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
     (reader/native-string? form)
     (do (check (:native? ctx) "Prefixed strings require a native module" form)

@@ -151,7 +151,7 @@ header included by one translation unit.
 - `extern` emits a function prototype or a variable declaration such as
   `(extern flex-face :- int)`. CJC writes the C keyword in both cases.
   At file scope, `int foo(int *a);` and `extern int foo(int *a);` have the same
-  linkage rules. Both use `(extern foo [a :- *int, :-> int])` in CJC.
+  linkage rules. Both use `(extern foo [a :- int*, :-> int])` in CJC.
   For a variable, omitting `extern` can turn a declaration into a definition.
   A header may contain just declarations. Use it when the caller supplies the
   declaration. The native compiler checks calls against that prototype.
@@ -169,7 +169,7 @@ header included by one translation unit.
 
 Use `[name :- type, ... :-> result]` for signatures. Keywords are reserved
 for grammar. In native modules,
-`state :- *flex-endpoint` declares a pointer to `struct flex_endpoint`.
+`state :- flex-endpoint*` declares a pointer to `struct flex_endpoint`.
 Use native names directly in value declarations and return types.
 For example, `a :- Rotation` emits `Rotation a`. The host compiler resolves
 the name. A parameter can also spell the type `(typedef Rotation)`.
@@ -284,7 +284,7 @@ types. For example, `(> (std/vector int) *)` points to a vector.
 | Type | C declaration |
 | --- | --- |
 | `(> float const * [2])` | `const float *a[2]` |
-| `(> *float const [2])` | `float *const a[2]` |
+| `(> float* const [2])` | `float *const a[2]` |
 | `(> float const [2] *)` | `const float (*a)[2]` |
 
 The first array holds pointers to read-only floats. The second has
@@ -294,19 +294,19 @@ Both spellings use the same type checker. See the
 
 ### Pointers, references and aliases
 
-For a scalar pointer, `blend :- *float` emits `float *blend`.
+For a scalar pointer, `blend :- float*` emits `float *blend`.
 Write `(cast table.contents :- (> char const *))` for a native cast.
 Read the value as an expression and the part after `:-` as a type.
 A standalone cast must discard its result with `:- void`.
 Objective-C ownership bridges use the same order in `(objc/bridge value :- Type)`.
 
-Attach stars or a single `&` to a name for a complete type or the base
+Append stars or a single `&` to the name for a complete type or the base
 of a type thread. Inside other constructors keep the operator separate.
 For example, use `[(* float) 2]` for an array of pointers. C++ rvalue
 references (`&&`) are unsupported.
 
-Each `*` adds a pointer layer. `**char` means `(* (* char))`.
-`***void` emits `void ***`. Use `argv :- **char` for
+Each `*` adds a pointer layer. `char**` means `(* (* char))`.
+`void***` emits `void ***`. Use `argv :- char**` for
 `char **argv` and `tables :- (> char const ** [2])` for
 `const char **tables[2]`. In expressions, `(get argv 4)` reads a string
 and `(get-in argv [4 0])` reads its first character.
@@ -342,7 +342,7 @@ points to a slot containing that callback. See the [film capture
 helper](../../film/capture/capture.m.cjc) for C callbacks and Metal protocols.
 
 For a typedef, write `p :- (> View typedef *)` for `View *p` or
-`p :- (> View typedef const *)` for `const View *p`. A bare `*View`
+`p :- (> View typedef const *)` for `const View *p`. A bare `View*`
 selects `struct View *`. The old `:native-types` option is rejected so a
 previously registered pointer cannot silently change meaning.
 Use `&view` to take an address and `*p` to read through a pointer.
@@ -497,7 +497,7 @@ Use `@"project"` for an NSString literal and `"project"` for a C string.
 Neither spelling depends on the receiving method. Keep Objective-C messages
 and literals out of headers shared with plain C or C++ callers.
 
-For C++ reference parameters and initialized `local` bindings, `state :- &FRenderState` emits
+For C++ reference parameters and initialized `local` bindings, `state :- FRenderState&` emits
 `FRenderState &state`. Use a dot to call methods on the reference.
 For an indexable reference, `(get rows i)` emits `rows[i]`. A const
 reference also protects the indexed elements against assignment.

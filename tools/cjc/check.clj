@@ -218,12 +218,12 @@
                                                                '[fixed values rows names cb items item] %)) "])")
           code (emit (record fields))]
       (assert (= code (emit (record nested))))
-      (assert (= code (emit (record (assoc fields 0 "(> *float const [2])")))))
-      (assert (= (emit "(defn borrow [v :- &View, p :- *float, :-> *float] p)")
+      (assert (= code (emit (record (assoc fields 0 "(> float* const [2])")))))
+      (assert (= (emit "(defn borrow [v :- View&, p :- float*, :-> float*] p)")
                  (emit "(defn borrow [v :- (& View), p :- (* float), :-> (* float)] p)")))
-      (assert (= (emit "(defn rows [p :- ***char, :-> **char] *p)")
+      (assert (= (emit "(defn rows [p :- char***, :-> char**] *p)")
                  (emit "(defn rows [p :- (*** char), :-> (** char)] *p)")))
-      (assert (= (emit "(defstruct Slots [values :- (> **void [2])])")
+      (assert (= (emit "(defstruct Slots [values :- (> void** [2])])")
                  (emit "(defstruct Slots [values :- [(** void) 2]])")))
       (spit client (str "#include <type_traits>
 #include <vector>
@@ -1023,12 +1023,15 @@ int main(void) {
                "(defn f [x :- (> float), :-> int] 0)"
                "(defn f [x :- (> float unknown *), :-> int] 0)"
                "(defn f [x :- (> float []), :-> int] 0)"
-               "(defn f [x :- (* *float), :-> int] 0)"
-               "(defn f [x :- **int, :-> int] **x)"
-               "(defn f [x :- **int, :-> void] (set! **x 0))"
-               "(defn f [x :- (const &View), :-> int] 0)"
-               "(defstruct Test [x :- [*float 2]])"
-               "(defn f [x :- (> float *View), :-> int] 0)"
+               "(defn f [x :- *float, :-> int] 0)"
+               "(defn f [x :- &View, :-> int] 0)"
+               "(defn f [x :- View&&, :-> int] 0)"
+               "(defn f [x :- (* float*), :-> int] 0)"
+               "(defn f [x :- int**, :-> int] **x)"
+               "(defn f [x :- int**, :-> void] (set! **x 0))"
+               "(defn f [x :- (const View&), :-> int] 0)"
+               "(defstruct Test [x :- [float* 2]])"
+               "(defn f [x :- (> float View*), :-> int] 0)"
                "(defn f [x :- (> float const *), :-> void] (set! x 0 1f))"
                "(defn f [x :- (> float * const [2]), :-> void] (set! x 0 NULL))"
                "(using BadSlot :- (* (objc/strong int)))"

@@ -70,11 +70,11 @@ holds two pointers to read-only floats. Moving `const` after the star
 makes the pointers themselves read-only. In expressions, `>` compares values
 and `->` uses Clojure’s ordinary macro.
 
-Shaun extended the C-style prefixes to complete types and the base of
-a type thread. `*float`, `**char` and `&View` keep simple declarations short.
-Nested constructors stay explicit so the grouping remains visible.
-The reader records the prefix so type expansion can distinguish `*p`
-from an explicit `(deref p)`. In aliases, Shaun’s `:-` marks the start
+Shaun chose C and C++ declarator order for shorthand. In `p :- float*`
+the star follows the type name. In `*p` it precedes the expression.
+Similarly, `row :- Row&` declares a reference while `&row` takes an address.
+Use a suffix on the entire type or on the base of a type thread. Keep
+nested constructors explicit so the grouping remains visible. In aliases, Shaun’s `:-` marks the start
 of the type DSL even when the name denotes a type.
 
 We borrowed jank’s rule that a type constructor wraps another type.
@@ -111,14 +111,14 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `(doseq [wall :- (> HWWall typedef *), walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(> Polygon const &)` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
-| `state :- &FRenderState` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
+| `state :- FRenderState&` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
 | `#[NSString :stringWithFormat @"%@" & value]` | Objective-C variadic messages and Clojure’s `&` rest marker | Keep the selector labels distinct from the trailing arguments. |
 | `(objc/bridge value :- Type)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. CJC adds no memory manager. |
 | `#(define FLAG)` | C preprocessor presence flags | Define an empty replacement list before the header that reads the flag. |
 | `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with CJC reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
-| `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. Type positions interpret prefixes as constructors. |
+| `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. Type positions use suffixes. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `[float 4 2]`, `[[float 2] 4]` | Shaun’s vector syntax for CJC | Prefer dimensions in C order. Nesting lets a row type compose like any other element type. Both spellings lower to the same array before type checks. |
 | `(> Gfx typedef * [7])` | CJC composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
@@ -157,9 +157,9 @@ changes or a new use makes the boundary hard to see.
 - `(defstruct (typedef Request) ...)` names an anonymous struct and
   declares its alias. It shares the spelling of a type constructor.
   Revisit when extending struct declarations.
-- GNU label addresses and C++ rvalue references both spell the prefix
-  `&&`. Neither occurs in our CJC sources. Revisit each independently
-  when a native integration needs it.
+- GNU label addresses use `&&label` in expressions. C++ rvalue references
+  use `T&&` in types. Both are deferred until a native integration needs
+  them. Jank represents the latter with `(:&& T)` in its type DSL.
 
 ## Which native spellings CJC normalizes
 
@@ -458,21 +458,21 @@ same generated [camera update](../../src/_common/unreal/Prepare.h.cjc).
 One concrete type per translation unit makes a template unnecessary.
 [ABZÛ](../../src/abzu/Options.h.cjc) and [VHOLUME](../../src/vholume/Options.h.cjc)
 each define `calibrate` and `complete-view` as free functions taking an
-explicit `&Options`. The native hosts assert the Metal packet sizes.
+explicit `Options&`. The native hosts assert the Metal packet sizes.
 Preparation takes a pointer because it can replace the entire packet with
 `(set! *options previous)`. A native alias preserves the ARC ownership
 of the optional texture slot.
 
 [Doom’s scene](../../src/doom/flex/scene.h.cjc) passes `FRenderState &state`
-through several methods. Write `state :- &FRenderState` on the parameter
+through several methods. Write `state :- FRenderState&` on the parameter
 and call `(state.SetViewport ...)`. The standalone `&` is a C++ reference
 constructor in the jank-inspired type grammar. An attached `&state` in
 an expression takes an address. The name `addr` keeps this operation
-distinct from a reference binding. Likewise `*float` declares a pointer,
+distinct from a reference binding. Likewise `float*` declares a pointer,
 `*p` dereferences one and `(* x y)` multiplies. None requires type inference.
 
 [Manifold Garden](../../src/manifold/Composite.h.cjc) uses
-`(local batch :- &Captures (get captures serial))`. A value copy would
+`(local batch :- Captures& (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The C++ spelling
 `[=]` inspired `(cpp/lambda [:-> bool] …)`. It copies the serial while
@@ -587,7 +587,7 @@ bytes to OpenGL. Keep the owning object in scope through the upload.
 Keep a fixed set of suffixes in a local array of NSString pointers.
 `objc/bridge` borrows the bytes for Core Graphics while ARC owns the data.
 The autorelease pool encloses the work of the command-line tool. Its
-`argv :- **char` argument uses two explicit pointer layers.
+`argv :- char**` argument uses two explicit pointer layers.
 
 [Unreal shader setup](../../src/_common/unreal/Shader.h.cjc) uses NSString
 literals directly for function names and log formats. In Objective-C++ the

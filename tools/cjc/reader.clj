@@ -90,14 +90,13 @@
       ;; Keep the prefix distinct from explicit deref and addr in type positions.
       (re-matches #"\*+" text) (with-meta (symbol text) loc)
       (and (> (count text) 1) (#{\* \&} (first text)))
-      (let [prefix (re-find #"^(?:\*+|&)" text)
-            name (subs text (count prefix))
-            op (case prefix "*" 'deref "&" 'addr (symbol prefix))]
+      (let [name (subs text 1)
+            op (if (= \* (first text)) 'deref 'addr)]
         (when-not (re-matches #"[A-Za-z_][\w.>-]*" name)
           (fail loc "Expected a name or member path after * or &"))
-        (let [operand (atom-value name (update loc :col + (count prefix)))]
+        (let [operand (atom-value name (update loc :col inc))]
           (when-not (symbol? operand) (fail loc "Expected a pointer operand"))
-          (with-meta (list op operand) (assoc loc ::prefix (symbol prefix)))))
+          (with-meta (list op operand) (assoc loc ::prefix true))))
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/"))
       (do
