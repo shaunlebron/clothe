@@ -775,7 +775,9 @@ once and casts the opaque arguments where they enter the renderer.
 [Upload](../../src/witness/upload.h.cjc) reuses matching buffers under
 `objc/synchronized`. The native completion block uses `objc_precise_lifetime`
 to hold the replaced slot through the GPU read. [Water](../../src/witness/water.h.cjc)
-owns the ordered shader substitutions. The runtime method replacement and
+owns the ordered shader substitutions. The Witness build embeds the
+[shore foam snippet](../../src/witness/shore-foam.metal) as one line so
+later Metal diagnostics keep their original line numbers. The runtime method replacement and
 its retained-result declaration stay together in Objective-C.
 
 ## Asynchronous Metal readback
