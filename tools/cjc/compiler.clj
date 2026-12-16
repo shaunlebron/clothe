@@ -670,6 +670,9 @@
         (check (and (compatible? 'bool (:type test)) (seq body)) "Expected condition and body" form)
         {:op (if (= op 'while) :while :when) :test test
          :body (analyze-block (assoc ctx :in-loop (or in-loop (= op 'while))) env body)})
+      discard
+      (do (check (and (= :glsl (:target ctx)) (= 1 (count form))) "Expected (discard) in GLSL" form)
+          {:op :discard})
       (break continue)
       (do (check (and in-loop (= 1 (count form))) "Expected loop control inside a loop" form)
           {:op (keyword op)})
@@ -995,7 +998,7 @@
                :asm (str "__asm__" (when volatile? " volatile") "(" (expr value) ");")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
-               (:break :continue) (str (clojure.core/name op) ";")
+               (:discard :break :continue) (str (clojure.core/name op) ";")
                (:pool :synchronized)
                (str (if (= op :pool) "@autoreleasepool" (str "@synchronized(" (expr value) ")"))
                     " {\n" (emit-block target file (str indent "    ") body) indent "}")
@@ -1152,7 +1155,7 @@
     (if suffix (fs/strip-ext stem) stem)))
 
 (defn file-expression [target globals value]
-  (let [ctx {:target target :native? true :functions builtins :declared #{}}]
+  (let [ctx {:target target :native? (= target :c) :shader? (= target :glsl) :functions builtins :declared #{}}]
     (emit-expr target (expression ctx globals value))))
 
 (defn enum-entry [target globals entry]
@@ -1173,8 +1176,8 @@
   (reduce
     (fn [[globals lines] [op arg & more :as form]]
       (check (or (= :c target) (and (= target :glsl) (#{'pp/version 'precision 'pp/include} op))
-                 (and (= op 'var) (= 2 (count more)) (= :- (first more))))
-             "Expected an uninitialized shader variable" form)
+                 (and (= op 'var) (#{2 3} (count more)) (= :- (first more))))
+             "Expected a shader variable" form)
       (case op
         pp/version
         (do (check (and (= :glsl target) (pos-int? arg) (or (empty? more) (= '[es] more)))
@@ -1229,7 +1232,7 @@
                  "Expected a native storage declaration" form)
           (check-fresh globals arg)
           (when (= op 'constexpr) (check initialized? "Expected a constexpr initializer" form))
-          (when (and initialized? (not= op 'constexpr) (not (and (= op 'static) (seq? value))))
+          (when (and initialized? (= target :c) (not= op 'constexpr) (not (and (= op 'static) (seq? value))))
             (check (or (and (:spelling t) (literal-type value)) (= t (literal-type value))) "Expected a matching literal initializer" form))
           [(assoc globals arg t)
            (conj lines (str (case op static "static " inline "inline " constexpr "static constexpr "
