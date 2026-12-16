@@ -432,7 +432,7 @@ The second form emits `[enc setFragmentTexture:detail atIndex:6]`.
 Preserve the label spelling and order. Clang checks the method and types.
 Use this syntax only in native modules compiled as Objective-C or Objective-C++.
 A header takes its language from the file that includes it. For example,
-[hdr-walk.m](../../src/witness/hdr-walk.m) includes `cubemap.inc`, which
+[renderer.m](../../src/witness/renderer.m) includes `cubemap.inc`, which
 includes the generated `capture.h`. Clang therefore reads the Metal messages
 in [capture.h.cjc](../../src/witness/capture.h.cjc) as Objective-C.
 For a variadic method, put `&` after the last labeled argument.
