@@ -341,8 +341,10 @@ identifier and any array dimensions.
 This emits `uniform vec4 colors[8];` and assigns `colors[0]` to the output.
 An embedding shader can supply the version and default precision. For a
 complete shader, start with `#(version 300 es)` and `(precision highp float)`.
-CJC puts the version before its generated comment. `#(include "guide.glsl")`
-leaves an include for the host build to expand. Standalone shader calls
+CJC puts the version before its generated comment. Use `#(_include "guide.glsl")`
+to emit `#_include "guide.glsl"`. The host build replaces the marker with
+the supplied file contents before compilation. It leaves native `#include`
+directives intact. Standalone shader calls
 pass through to GLSL. See [Halo](../../src/halo/port/linux/src/flexfov_fragment.glsl.cjc)
 for an example and [target-specific lowering](DESIGN.md#target-specific-lowering)
 for the rules that apply to shared math.

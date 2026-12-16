@@ -387,7 +387,7 @@
 (defn analyze-call [ctx locals [op & args :as form] statement?]
   (check (symbol? op) "Expected a function name, member, call or call-in" form)
   (check (not= op 'case) "case is a statement" form)
-  (check (not (#{'pp/when 'pp/if 'pp/define 'pp/include 'pp/import} op)) "Invalid preprocessor directive in expression" form)
+  (check (not (#{'pp/when 'pp/if 'pp/define 'pp/include 'pp/_include 'pp/import} op)) "Invalid preprocessor directive in expression" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
       (= op 'asm) (check false "Assembly is a statement" form)
@@ -1214,8 +1214,8 @@
   (reduce
     (fn [[globals lines] [op arg & more :as form]]
       (check (or (= :c target)
-                 (and (= :metal target) (#{'pp/include 'pp/define 'pp/undef 'using-namespace 'defstruct 'enum} op))
-                 (and (= target :glsl) (#{'pp/version 'pp/extension 'precision 'pp/include 'pp/when 'pp/if 'pp/define} op))
+                 (and (= :metal target) (#{'pp/include 'pp/_include 'pp/define 'pp/undef 'using-namespace 'defstruct 'enum} op))
+                 (and (= target :glsl) (#{'pp/version 'pp/extension 'precision 'pp/include 'pp/_include 'pp/when 'pp/if 'pp/define} op))
                  (and (= op 'var) (#{2 3} (count more)) (= :- (first more))))
              "Expected a shader variable" form)
       (case op
@@ -1309,7 +1309,7 @@
         (pp/when pp/if)
         (let [branch (fn [directive]
                        (check (and (seq? directive)
-                                   (or (#{'pp/include 'pp/import 'pp/when 'pp/if} (first directive))
+                                   (or (#{'pp/include 'pp/_include 'pp/import 'pp/when 'pp/if} (first directive))
                                        (and (= target :glsl) (#{'precision 'pp/define} (first directive)))))
                               "Expected a conditional header directive" directive)
                        (first (second (emit-declarations target globals [directive] include-paths))))]
@@ -1321,6 +1321,11 @@
                                            (str (branch (first more)) "#else\n" (branch (second more)))
                                            (apply str (map branch more)))
                                     "#endif\n"))])
+        pp/_include
+        (do (check (and (#{:glsl :metal} target) (empty? more) (string? arg)
+                        (re-matches #"[a-zA-Z0-9_-]+\.(?:glsl|metal)" arg))
+                   "Expected #(_include \"shader.glsl\") or #(_include \"shader.metal\")" form)
+            [globals (conj lines (str "#_include \"" arg "\"\n"))])
         (pp/include pp/import)
         (let [angled? (= arg :<>)
               [path & options] (if angled? more (rest form))
@@ -1381,7 +1386,7 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [declarations #{'using-namespace 'pp/undef 'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
+  (let [declarations #{'using-namespace 'pp/undef 'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/_include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
                        'enum 'defstruct 'declare 'extern 'var 'static 'inline 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)

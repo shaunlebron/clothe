@@ -147,6 +147,7 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `(> Gfx typedef * [7])` | CJC composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
 | `[(typedef GLboolean) 4]` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
+| `#(_include "guide.glsl")` | Shaun’s convention for project build directives | CJC emits `#_include`. The host expands it using explicitly supplied shader files. Native `#include` stays intact. |
 | `#(include :<> "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `(defn ^:export f ...)` | [ClojureScript’s export metadata](https://clojurescript.org/reference/advanced-compilation#access-from-javascript) | Put visibility beside the definition. CJC gives the function external linkage in a native header. |
 | `(defn ^:constructor f ...)` | CJC function metadata and the native `__attribute__((constructor))` extension | Run a parameterless `void` function when the library loads. Keep it out of headers so inclusion cannot register it twice. |

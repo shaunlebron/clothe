@@ -1411,19 +1411,24 @@ int main(void) {
         metal "(ns shader {:outputs [:metal]}) "
         {:keys [filename code]}
         (compile-one (str metal
-                          "(defstruct V [^{:metal \"position\"} pos :- float4])
+                          "#(include :<> \"metal_stdlib\")
+                           #(_include \"adapter.metal\")
+                           (defstruct V [^{:metal \"position\"} pos :- float4])
                            (defn sampleColor :- float4 {:fn-prefix fragment}
                              [^{:metal \"stage_in\"} v :- V,
                               ^{:metal \"texture(0)\"} tex :- \"texture2d<float>\"]
                              (tex.read (uint2 v.pos.xy)))"))]
     (assert (= "shader.metal" filename))
-    (doseq [part ["float4 pos [[position]];" "fragment float4 sampleColor(V v [[stage_in]]"
+    (doseq [part ["#include <metal_stdlib>" "#_include \"adapter.metal\""
+                  "float4 pos [[position]];" "fragment float4 sampleColor(V v [[stage_in]]"
                   "texture2d<float> tex [[texture(0)]]" "return tex.read(uint2(v.pos.xy));"]]
       (assert (str/includes? code part) code))
     (assert (str/includes? (:code (compile-one "(ns shader {:outputs [:glsl]})
                                                 (defn f :- double [x :- double] (abs x))"))
                            "double f(double x)"))
-    (doseq [source [(str metal "(defstruct V [^{:metal \"texture(0)]]\"} pos :- float4])")
+    (doseq [source [(str metal "#(_include :<> \"adapter.metal\") (defn f :- void [] (return))")
+                    "(ns host {:outputs [:c]}) #(_include \"shader.glsl\") (defn f :- int [] 0)"
+                    (str metal "(defstruct V [^{:metal \"texture(0)]]\"} pos :- float4])")
                     "(ns shader {:outputs [:glsl]}) (defn f :- float [^{:metal \"position\"} x :- float] x)"
                     "(ns shader {:outputs [:metal :glsl]}) (defn f :- float [] 0.0)"]]
       (assert (try (compile-one source) false (catch clojure.lang.ExceptionInfo _ true))))))
