@@ -242,13 +242,9 @@
     (do (check (= 3 (count form)) "Expected receiver and selector or path" form)
         (selection ctx locals form))
     (and (:native? ctx) (seq? form) (#{'cast 'objc/bridge} (first form)))
-    (let [op (first form)
-          [value type] (if (= 'cast op)
-                         (do (check (and (= 4 (count form)) (= :- (nth form 2)))
-                                    "Expected (cast value :- Type)" form)
-                             [(second form) (last form)])
-                         (do (check (= 3 (count form)) "Expected (objc/bridge Type value)" form)
-                             [(last form) (second form)]))
+    (let [[op value sep type] form
+          _ (check (and (= 4 (count form)) (= :- sep))
+                   (str "Expected (" op " value :- Type)") form)
           t (binding-type type)]
       (check (and t (not (:struct t)) (not (:element (:pointer t)))) "Invalid cast type" form)
       {:op op :type t :args [(expression ctx locals value)]})

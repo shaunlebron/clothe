@@ -511,7 +511,7 @@ int main(void) {
                   #(define SILENT)
                   (defn show [obj :- id, :-> void]
                     (objc/autoreleasepool
-                      (display (objc/bridge (* void) obj))
+                      (display (objc/bridge obj :- (* void)))
                       #[Logger :write @\"pair\" & 3 4]))
                   (defn ^:export main [argc :- int, argv :- (** char), :-> int]
                     (show (lookup (get argv 0)))
@@ -1020,6 +1020,8 @@ int main(void) {
                "(defn f [:-> void] (objc/autoreleasepool))"
                "(defn f [:-> int] (objc/autoreleasepool (run)))"
                "(defn f [:-> int] (objc/bridge id))"
+               "(defn f [p :- (* void), :-> id] (objc/bridge id p))"
+               "(defn f [p :- (* void), :-> id] (objc/bridge p :as id))"
                "(defn f [:-> SEL] #[:bind value])"
                "(defn f [:-> SEL] #[:bind _ :atIndex])"
                "(defn f [:-> SEL] #[:bind _ & value])"

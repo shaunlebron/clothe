@@ -94,7 +94,7 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `(get polygon i)` on `(& (const Polygon))` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
 | `state :- (& FRenderState)` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
 | `#[NSString :stringWithFormat @"%@" & value]` | Objective-C variadic messages and Clojure’s `&` rest marker | Keep the selector labels distinct from the trailing arguments. |
-| `(objc/bridge Type value)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. CJC adds no memory manager. |
+| `(objc/bridge value :- Type)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. CJC adds no memory manager. |
 | `#(define FLAG)` | C preprocessor presence flags | Define an empty replacement list before the header that reads the flag. |
 | `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with CJC reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
@@ -511,7 +511,7 @@ in Objective-C. A lone keyword sends a zero-argument message.
 alternates labels and values. Sqwift uses `:label value` for Swift argument labels. CJC preserves
 the first Objective-C selector component even with no arguments. It uses
 `#[...]` to distinguish a send from a vector or a preprocessor directive. Clang checks the selector
-and ARC ownership rules. The Unity texture helper uses `(objc/bridge Texture (get view->textures index))`
+and ARC ownership rules. The Unity texture helper uses `(objc/bridge (get view->textures index) :- Texture)`
 to borrow a Metal object from a plug-in slot without a transfer of ownership.
 
 [VHOLUME](../../src/vholume/Render.h.cjc) also sends class messages to build

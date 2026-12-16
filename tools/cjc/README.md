@@ -270,7 +270,7 @@ For a scalar pointer, `blend :- (* float)` emits `float *blend`.
 Write `(cast table.contents :- (* (const char)))` for a native cast.
 Read the value as an expression and the part after `:-` as a type.
 A standalone cast must discard its result with `:- void`.
-Objective-C ownership bridges still use `(objc/bridge Type value)`.
+Objective-C ownership bridges use the same order in `(objc/bridge value :- Type)`.
 
 Each `*` adds a pointer layer. `(** char)` means `(* (* char))`.
 `(*** void)` emits `void ***`. Use `argv :- (** char)` for
@@ -443,7 +443,7 @@ Use `(objc/synchronized lock body ...)` for Objective-C's
 lookup, insertion and chapter transitions.
 
 `(objc/autoreleasepool ...)` wraps statements in an Objective-C autorelease
-pool. `(objc/bridge CFDataRef rows)` emits a non-transferring `__bridge`
+pool. `(objc/bridge rows :- CFDataRef)` emits a non-transferring `__bridge`
 cast. Keep the owning object alive while its borrowed pointer is in use.
 
 Use `@"project"` for an NSString literal and `"project"` for a C string.
