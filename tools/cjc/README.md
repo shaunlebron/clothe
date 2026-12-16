@@ -410,7 +410,12 @@ The enclosing function's locals are visible inside. A return exits the block.
 ```
 
 Clang handles capture and ownership. Keep captured local bindings read-only.
-Use this form in translation units with native block support. See
+In C++, `(cpp/lambda [:-> bool] …)` uses the same signature and emits
+a lambda with value capture (`[=]`). At file scope an explicitly typed
+`static` can call a function to initialize its value. Headers, declarations
+and functions retain source order.
+
+Use `objc/block` in translation units with native block support. See
 [Manifold Garden's controls](../../src/manifold/Controls.h.cjc).
 
 Use `(objc/weak T)` for Objective-C weak storage under ARC. For example,

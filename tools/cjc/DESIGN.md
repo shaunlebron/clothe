@@ -414,21 +414,20 @@ distinct from a reference binding. Likewise `(* float)` declares a pointer,
 [Manifold Garden](../../src/manifold/Composite.h.cjc) uses
 `(local batch :- (& Captures) (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
-the lock. A reference keeps the same slot throughout the wait. The host owns
-the predicate lambda and Objective-C block that installs the hook once.
-CJC declares the shared capture array and condition variable. Each worker's
-weak destination stays in native thread-local storage. The C++ installer
-runs after Unity's view map has been constructed. It calls CJC's `start`,
-which creates the device in an autorelease pool and installs the render
-callback only after the pipeline builds successfully.
+the lock. A reference keeps the same slot throughout the wait. The C++ spelling
+`[=]` inspired `(cpp/lambda [:-> bool] …)`. It copies the serial while
+each invocation reads the shared capture array again. An Objective-C
+block installs the hook once. Both forms reuse CJC function signatures.
+Emit headers and functions in source order so Unity sees `backendReady`
+and the view map exists before `(static installed :- bool (start))` runs.
 
 ## C++ qualified calls
 
 The [Marathon capture loop](../../src/marathon/flex/passes.h.cjc) uses
 `(std/move saved-flags)` when restoring the player’s flags. An unqualified
 `move` triggered Clang’s warning about C++ cast functions. Retain the
-qualification at the call site. Each side of the slash is a single native
-identifier. Use qualified names for native calls and template types. The
+qualification at the call site. Dotted Clojure namespaces give nested C++ scopes, as in
+`std.chrono/milliseconds` for `std::chrono::milliseconds`. Use qualified names for native calls and template types. The
 author chooses a translation unit compiled as C++ or Objective-C++.
 
 ## C++ template types

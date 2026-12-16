@@ -47,7 +47,7 @@
 
 (defn scoped-name [x]
   (if-let [ns (namespace x)]
-    (str (identifier (symbol ns)) "::" (identifier (symbol (name x))))
+    (str/join "::" (map #(identifier (symbol %)) (conj (str/split ns #"\." -1) (name x))))
     (identifier x)))
 
 (defn pointer-op? [op]
@@ -288,15 +288,15 @@
       (#{'objc/bridge 'objc/autoreleasepool 'objc/synchronized} op)
       (check false "Invalid Objective-C form in expression" form)
 
-      (= op 'objc/block)
+      (#{'objc/block 'cpp/lambda} op)
       (let [[params & body] args]
         (check (and (:native? ctx) (not statement?) (vector? params) (seq body))
-               "Expected (objc/block [parameters :-> result] body ...)" form)
+               (str "Expected (" op " [parameters :-> result] body ...)") form)
         ;; Captures are read-only. Loop exits and returns belong to this block.
         (let [inner (-> ctx (dissoc :in-loop)
                         (update :mutable #(set (filter (set (keys (:globals ctx))) %))))
               node (analyze-callable inner locals op params body form)]
-          {:op :objc-block :type :native :result (tag (:name node))
+          {:op op :type :native :result (tag (:name node))
            :params (:params node) :body (:body node)}))
 
       (#{'objc/selector 'objc/send} op)
@@ -781,10 +781,13 @@
           call (fn [f] (str f "(" (str/join ", " xs) ")"))
           c? (= target :c)]
       (case op
-        :objc-block (str "^" (type-name target result) "("
-                         (str/join ", " (map #(declaration target %) params)) ") {\n"
-                         (emit-block target nil (str *block-indent* "    ") body)
-                         *block-indent* "}")
+        (objc/block cpp/lambda)
+        (let [cpp? (= op 'cpp/lambda)]
+          (str (if cpp? "[=]" (str "^" (type-name target result)))
+               "(" (str/join ", " (map #(declaration target %) params)) ")"
+               (when cpp? (str " -> " (type-name target result))) " {\n"
+               (emit-block target nil (str *block-indent* "    ") body)
+               *block-indent* "}"))
         :message (str "[" (emit-expr target owner) " "
                       (if (seq xs)
                         (str (str/join " " (map #(str %1 ":" %2) labels xs))
@@ -1028,7 +1031,7 @@
     [entry (identifier entry)]))
 
 ;; The native compiler resolves includes and checks their declarations.
-(defn preamble [target forms include-paths]
+(defn emit-declarations [target globals forms include-paths]
   (reduce
     (fn [[globals lines] [op arg & more :as form]]
       (check (= :c target) "Native declaration in shader" form)
@@ -1067,7 +1070,7 @@
                  "Expected a native storage declaration" form)
           (check-fresh globals arg)
           (when (= op 'constexpr) (check initialized? "Expected a constexpr initializer" form))
-          (when (and initialized? (not= op 'constexpr))
+          (when (and initialized? (not= op 'constexpr) (not (and (= op 'static) (seq? value))))
             (check (= t (literal-type value)) "Expected a matching literal initializer" form))
           [(assoc globals arg t)
            (conj lines (str (case op static "static " constexpr "static constexpr "
@@ -1108,13 +1111,14 @@
           (check (seq names) "Expected enum constants" form)
           [(reduce (fn [env x] (check-fresh env x) (assoc env x 'int)) globals names)
            (conj lines (str "enum { " (str/join ", " (map second entries)) " };\n"))])))
-    [{} []] forms))
+    [globals []] forms))
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [declarations #{'pp/define 'pp/include 'using 'typedef 'constexpr 'static_assert
                        'enum 'defstruct 'extern 'var 'static 'thread_local}
-        [decls forms] (split-with #(and (seq? %) (declarations (first %))) forms)
+        declaration? #(and (seq? %) (declarations (first %)))
+        decls (filter declaration? forms)
         _ (when shared?
             (doseq [decl decls]
               (check (not (#{'using 'typedef 'constexpr 'static_assert 'pp/define} (first decl)))
@@ -1122,13 +1126,12 @@
         storage (keep #(when (#{'var 'static 'thread_local} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))
-        [globals lines] (preamble target decls (:include-paths options))
         native? (and (= target :c) (not shared?))]
-    (check (or (seq forms) (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct} (first %)) decls)))
+    (check (or (some (complement declaration?) forms) (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct} (first %)) decls)))
            "Expected a function, type, enum or extern" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
-                 {:target target :globals globals
+                 {:target target :globals {}
                   :scalar-only? scalar-only? :gnu89? gnu89?
                   :native? native? :mutable (set storage)
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
@@ -1136,20 +1139,27 @@
                   :functions (cond-> (merge builtins externs)
                                (not native?) (assoc 'atan2 '[double double double])
                                scalar-only? (dissoc 'vec2 'vec3))})
-           output lines]
-      (if (seq forms)
+           output []]
+      (cond
+        (empty? forms) (str/join "\n" output)
+
+        (declaration? (first forms))
+        (let [[group more] (split-with declaration? forms)
+              [globals lines] (emit-declarations target (:globals ctx) group (:include-paths options))]
+          (recur more (assoc ctx :globals globals) (into output lines)))
+
+        :else
         (let [form (first forms)
               _ (check (seq? form) "Expected defn" form)
               {:keys [name params] :as fn-node} (analyze ctx form)]
-          (check-fresh globals name)
+          (check-fresh (:globals ctx) name)
           (check (not (some #(= (identifier name) (identifier %))
                             (keys (:functions ctx)))) "Duplicate function" name)
           (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
                  (cond-> output
                    (or (nil? only) (only name))
                    (conj (emit-function target (when-not (and native? (:export (meta name))) linkage)
-                                        (when (= target :c) debug-file) fn-node)))))
-        (str/join "\n" output)))))
+                                        (when (= target :c) debug-file) fn-node)))))))))
 
 (defn emit [target forms options]
   (binding [*vector-names* (or (:vector-names options) {})]

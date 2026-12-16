@@ -360,6 +360,37 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
                                      "(defn f [:-> int] (run (objc/block [:-> int] 1)))")
                                   {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
+    ;; The header calls an earlier function. Its C++ object must be ready
+    ;; before the later initializer runs, even with optimizations enabled.
+    (let [forms (compiler/read-forms
+                  "(defn backendReady [:-> int] 7)
+                   #(include \"worker.h\")
+                   (static installed :- int (install))
+                   (defn await-ready [required :- int, :-> bool]
+                     (local guard :- Guard (Guard mutex))
+                     (signalReady.wait_for guard (std.chrono/milliseconds 2)
+                       (cpp/lambda [:-> bool] (= received required))))")
+          code (compiler/emit :c forms {})]
+      (spit (fs/file dir "worker.h")
+            "#include <condition_variable>
+#include <mutex>
+struct Registry { int value; Registry() : value(backendReady()) {} };
+static Registry registry;
+static int install() { return registry.value; }
+using Guard = std::unique_lock<std::mutex>;
+static std::mutex mutex;
+static std::condition_variable signalReady;
+static int received;
+")
+      (spit client (str code "
+int main() {
+    if (installed != 7 || await_ready(1)) return 1;
+    received = 1;
+    return !await_ready(1);
+}
+"))
+      (run {} "clang++" "-x" "c++" "-std=c++17" "-O2" "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe))
     ;; A worker borrows its encoder and sees only its own command state.
     (let [forms (compiler/read-forms
                   "(defstruct Pass [encoder :- (objc/unsafe-unretained id), serial :- unsigned])
@@ -706,6 +737,8 @@ int main(void) {
                  "(defn f [:-> void] #(if MODE (return) (return 1)))"
                  "(defn f [:-> void] (run (objc/block [:-> void])))"
                  "(defn f [:-> void] (run (objc/block [x :- int, x :- int, :-> int] x)))"
+                 "(defn f [:-> void] (while true (run (cpp/lambda [:-> void] (break)))))"
+                 "(defn f [:-> void] (var x 0) (run (cpp/lambda [:-> void] (set! x 1))))"
                  "(defn f [:-> void] (while true (run (objc/block [:-> void] (break)))))"
                  "(defn f [:-> void] (var x 0) (run (objc/block [:-> void] (set! x 1))))"
                  "(defn f [:-> void] (run (objc/block [:-> int] 1.5)))"
@@ -913,7 +946,7 @@ int main(void) {
                "(defn f [x :- float] x)"
                "(defn f [:-> int] (local x (external)) x)"
                "(defn f [:-> int] host/bad-argument)"
-               "(defn f [:-> int] (invalid.ns/name))"
+               "(defn f [:-> int] (invalid..ns/name))"
                "(defn f [:-> int] (later)) (defn later [:-> int] 1)"
                "(defn f [:-> int] 1) (defn g [:-> int] (f 1))"
                "(defn f [:-> void] (log-value 1)) (defn g [:-> int] (f))"
@@ -1014,6 +1047,7 @@ int main(void) {
                      (str/includes? (ex-message e) "repeated argument"))))
       (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {})))))))
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
+                                  [:c "(defn f [:-> int] (run (cpp/lambda [:-> int] 1)))" {:shared? true}]
                                   [:c "(thread_local x :- int) (defn f [:-> int] x)" {:shared? true}]
                                   [:c "(constexpr x 1) (defn f [:-> int] 1)" {:shared? true}]
                                   [:c "(defn f [:-> void] (objc/synchronized lock (run)))" {:shared? true}]
