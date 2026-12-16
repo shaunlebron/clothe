@@ -216,8 +216,11 @@ same lens settings.
 Keep related behavior together. Try the whole native file first, including
 its side effects. Keep resource acquisition, failure paths and cleanup in
 execution order. If a native construct needs a handwritten boundary, name
-the construct and keep the boundary small. For example, an inline JavaScript
-body can stay in a native wrapper while CJC decides when to upload a frame.
+the construct and keep the boundary small. [Marathon’s browser calls](../../src/marathon/flex/capture.h.cjc)
+use Emscripten’s existing `EM_ASM` and `EM_ASM_DOUBLE` macros with quoted
+JavaScript. Each string calls a browser function or reads one property.
+Keep the browser behavior in ClojureScript. The generated JavaScript and
+Wasm matched the original build byte for byte.
 Avoid a wrapper per API call. Revisit missing language features when they
 would make a real file easier to maintain.
 In [Manifold Garden](../../src/manifold/Aim.h.cjc), keeping the quaternion
@@ -506,6 +509,10 @@ so delete the old GL texture explicitly before resetting the owner.
 `(cpp/new FBO width height)` follows jank's allocation spelling and emits
 ordinary C++ construction. Keep the transfer of ownership visible at
 the call site.
+
+Marathon names the render flag vector explicitly with
+`(using Flags :- (std/vector uint16))`. This matches the pinned engine’s
+`RenderFlagList`. Check the element type when updating the pin.
 
 The `using` form follows the C++ alias declaration. Use it when the same
 type appears repeatedly or when an API type deserves a name. For example,
