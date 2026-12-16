@@ -749,9 +749,18 @@ and quote-only lookup. The second emits `#include "projection.h"` and
 searches beside the including file first. Both can use `-I` directories.
 Only quoted paths use the project's `:include-paths` rewrites.
 
-At file scope, guard one include or import per branch. For example,
-`#(when (or PLAY GRAVITY) #(include "Aim.h"))`. A branch can contain
-another conditional header directive. The Windows player uses
+At file scope, group adjacent includes and imports under one condition.
+`#(when ...)` accepts one or more directives. Each branch of `#(if ...)`
+takes one directive. Both allow nested conditions. In GLSL these can
+also guard precision declarations and macro definitions.
+
+```clojure
+#(when (defined SHARE_PORTAL_VIEWS)
+   #(include "portal_matrix.h")
+   #(include "aperture.h"))
+```
+
+The Windows player uses
 `(extern ^:dllimport CloseHandle :- int [file :- Object])` for a DLL
 import and `L"flex.dat"` for a wide filename.
 

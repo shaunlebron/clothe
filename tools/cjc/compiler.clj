@@ -1175,10 +1175,15 @@
 (defn emit-declarations [target globals forms include-paths]
   (reduce
     (fn [[globals lines] [op arg & more :as form]]
-      (check (or (= :c target) (and (= target :glsl) (#{'pp/version 'precision 'pp/include} op))
+      (check (or (= :c target) (and (= target :glsl) (#{'pp/version 'pp/extension 'precision 'pp/include 'pp/when 'pp/if 'pp/define} op))
                  (and (= op 'var) (#{2 3} (count more)) (= :- (first more))))
              "Expected a shader variable" form)
       (case op
+        pp/extension
+        (do (check (and (= target :glsl) (simple-symbol? arg) (= 1 (count more))
+                        (#{:enable :require :warn :disable} (first more)))
+                   "Expected #(extension NAME :behavior)" form)
+            [globals (conj lines (str "#extension " (identifier arg) " : " (name (first more)) "\n"))])
         pp/version
         (do (check (and (= :glsl target) (pos-int? arg) (or (empty? more) (= '[es] more)))
                    "Expected #(version number [es])" form)
@@ -1226,8 +1231,8 @@
                           :else [(first (typed-names form (rest form) true)) nil])
               t (tag x)]
           (when (= target :glsl)
-            (check (and (spelled-type? t) (not (:arc (meta x))))
-                   "Expected a quoted shader interface type" form))
+            (check (and (or (spelled-type? t) (simple-symbol? t)) (not (:arc (meta x))))
+                   "Expected a shader interface type" form))
           (check (and (= arg x) (not= t 'void) (or (:pointer t) (:record t) (not (:readonly t))))
                  "Expected a native storage declaration" form)
           (check-fresh globals arg)
@@ -1250,18 +1255,25 @@
                                     (when (seq more)
                                       (str " " (cond
                                                  (reader/macro-integer? value) (:text value)
+                                                 (= target :glsl) (file-expression target globals value)
                                                  (simple-symbol? value) (identifier value)
                                                  (string? value) (file-expression target globals value)
                                                  :else (check false "Expected an integer, name or string" form))))
                                     "\n"))])
         (pp/when pp/if)
         (let [branch (fn [directive]
-                       (check (and (seq? directive) (#{'pp/include 'pp/import 'pp/when 'pp/if} (first directive)))
+                       (check (and (seq? directive)
+                                   (or (#{'pp/include 'pp/import 'pp/when 'pp/if} (first directive))
+                                       (and (= target :glsl) (#{'precision 'pp/define} (first directive)))))
                               "Expected a conditional header directive" directive)
                        (first (second (emit-declarations target globals [directive] include-paths))))]
-          (check (= (if (= op 'pp/if) 2 1) (count more)) "Expected conditional header branches" form)
-          [globals (conj lines (str "#if " (flag-condition arg) "\n" (branch (first more))
-                                    (when (= op 'pp/if) (str "#else\n" (branch (second more))))
+          (check (if (= op 'pp/if) (= 2 (count more)) (seq more)) "Expected conditional header branches" form)
+          [globals (conj lines (str "#if " (if (and (= target :glsl) (seq? arg) (= '>= (first arg)))
+                                          (file-expression target globals arg)
+                                          (flag-condition arg))
+                                    "\n" (if (= op 'pp/if)
+                                           (str (branch (first more)) "#else\n" (branch (second more)))
+                                           (apply str (map branch more)))
                                     "#endif\n"))])
         (pp/include pp/import)
         (let [angled? (= arg :<>)
@@ -1321,7 +1333,7 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [declarations #{'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
+  (let [declarations #{'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
                        'enum 'defstruct 'declare 'extern 'var 'static 'inline 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)

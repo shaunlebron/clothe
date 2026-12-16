@@ -112,7 +112,7 @@
       :else (fail loc (str "Unexpected token " text)))))
 
 (def closing {"(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
-(def directives '{version pp/version define pp/define include pp/include import pp/import when pp/when if pp/if})
+(def directives '{extension pp/extension version pp/version define pp/define include pp/include import pp/import when pp/when if pp/if})
 
 (defn collection-value [open items loc]
   (case open
