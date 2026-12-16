@@ -99,6 +99,7 @@ supplies the stem. The namespace does not prefix function names.
 | `:cpp` | `.cpp` | The same native subset compiled as C++ |
 | `:objc` | `.m` | The same native subset compiled as Objective-C |
 | `:objcpp` | `.mm` | The same native subset compiled as Objective-C++ |
+| `:metal` | `.metal` | Standalone Metal library or snippet |
 | `:glsl` | `.glsl` | GLSL source or shared functions, with shared `double` mapped to `float` |
 
 Use one native implementation per binary. Each output contains the function
@@ -290,6 +291,34 @@ to run it at load time on Clang or GCC. For example,
 [Hidden.mm.cjc](../../src/_common/Hidden.mm.cjc) installs window handling
 when the test library loads. Keep the normal `:fn-prefix static` for a
 private function. The attribute adds no CJC runtime.
+
+### Metal shaders
+
+Use a `.metal.cjc` file and a single `:metal` output. Declare stages with
+`:fn-prefix` and attach the native attribute to a field or parameter.
+
+```clojure
+(ns sample.metal {:outputs [:metal]})
+
+#(include :<> "metal_stdlib")
+(using-namespace metal)
+
+(defstruct Vertex
+  [^{:metal "position"} pos :- float4])
+
+(defn color :- float4 {:fn-prefix fragment}
+  [^{:metal "stage_in"} v :- Vertex,
+   ^{:metal "texture(0)"} image :- "texture2d<float>"]
+  (image.read (uint2 v.pos.xy)))
+```
+
+The field emits `float4 pos [[position]];`. Call an indexed texture's
+method with `(call-in faces [i .sample] sampler uv)`. Keep address spaces
+and access qualifiers in the native type, such as `"constant Options &"`.
+Use `(do ...)` at file scope for a [statement snippet](../../src/witness/shore-foam.metal.cjc).
+The [adapter](../../src/_common/adapter.metal.cjc) scopes its `atan` macro
+with `#(define atan shared_atan)` and `#(undef atan)` around the shared
+math. Leave ordinary Metal names unchanged.
 
 ### Quoted native types
 

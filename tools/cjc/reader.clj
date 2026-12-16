@@ -104,7 +104,7 @@
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/"))
       (do
-        (when (#{"pp/define" "pp/if" "pp/when" "pp/include" "pp/import"} text)
+        (when (#{"pp/undef" "pp/define" "pp/if" "pp/when" "pp/include" "pp/import"} text)
           (fail loc "Write a preprocessor directive as #(...)"))
         (when (#{"objc/send" "objc/selector"} text)
           (fail loc "Write an Objective-C message or selector as #[...]"))
@@ -112,7 +112,7 @@
       :else (fail loc (str "Unexpected token " text)))))
 
 (def closing {"(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
-(def directives '{extension pp/extension version pp/version define pp/define include pp/include import pp/import when pp/when if pp/if})
+(def directives '{undef pp/undef extension pp/extension version pp/version define pp/define include pp/include import pp/import when pp/when if pp/if})
 
 (defn collection-value [open items loc]
   (case open
@@ -125,7 +125,7 @@
             (when-not (= (count items) (* 2 (count result))) (fail loc "Duplicate map key"))
             (with-meta result loc)))
     "#(" (let [op (directives (first items))]
-           (when-not op (fail loc "Expected #(version ...), #(define ...), #(include ...), #(import ...), #(when ...) or #(if ...)"))
+           (when-not op (fail loc "Expected #(undef ...), #(extension ...), #(version ...), #(define ...), #(include ...), #(import ...), #(when ...) or #(if ...)"))
            (with-meta (cons op (next items)) loc))))
 
 (defn span [start end]
@@ -146,7 +146,7 @@
                                 {(keyword (subs annotation 1)) true}))
                       [name end] (next-token)
                       x (when name (atom-value name end))]
-                  (when (= "{" annotation)
+                  (when (and (= "{" annotation) (not= #{:metal} (set (keys attrs))))
                     (let [names (:attributes attrs)]
                       (when-not (and (or (= #{:attributes} (set (keys attrs)))
                                           (and (= #{:export :attributes} (set (keys attrs)))

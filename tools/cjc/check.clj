@@ -61,12 +61,19 @@
       (spit header (replace! current "tools/cjc/compile.clj" "tools/projection/compile.clj"))
       (assert (zero? (:exit (invoke))))
       (assert (= current (slurp header))))
-    ;; Each single-output module must find the identical file already generated above.
+    ;; Shared GLSL lowers double to float. Match that spelling explicitly in
+    ;; a standalone shader. Metal only has a standalone build.
     (doseq [[kind [_ suffix]] compiler/formats]
       (let [single (fs/file dir (str "camera" suffix ".cjc"))]
-        (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n" function))
+        (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
+                          (if (#{:glsl :metal} kind) (str/replace function "double" "float") function)))
+        (when (= kind :metal)
+          (assert (zero? (:exit (compile-file single))))
+          (let [source (slurp (fs/file out "camera.metal"))]
+            (assert (str/includes? source "float half_angle(float x)"))
+            (assert (not (str/includes? source "math.h")))))
         (let [result (compile-file single)]
-          (assert (and (zero? (:exit result)) (empty? (:out result))) (str result)))))
+          (assert (and (zero? (:exit result)) (empty? (:out result))) (select-keys result [:out :err])))))
     (doseq [ext ["c" "cpp" "m" "mm"]]
       (run {} "clang" "-Wall" "-Werror" "-c" (str (fs/path out (str "camera." ext)))
            "-o" (str (fs/path out (str ext ".o")))))
@@ -1398,6 +1405,29 @@ int main(void) {
     (spit config "{:demo {:roots [\"../outside\"]}}")
     (assert (str/includes? (:err (invoke root)) "project-relative"))))
 
+(defn shader-target-tests []
+  (let [compile-one (fn [source]
+                      (first (compiler/compile-module (compiler/read-module source) "shader.cjc" {})))
+        metal "(ns shader {:outputs [:metal]}) "
+        {:keys [filename code]}
+        (compile-one (str metal
+                          "(defstruct V [^{:metal \"position\"} pos :- float4])
+                           (defn sampleColor :- float4 {:fn-prefix fragment}
+                             [^{:metal \"stage_in\"} v :- V,
+                              ^{:metal \"texture(0)\"} tex :- \"texture2d<float>\"]
+                             (tex.read (uint2 v.pos.xy)))"))]
+    (assert (= "shader.metal" filename))
+    (doseq [part ["float4 pos [[position]];" "fragment float4 sampleColor(V v [[stage_in]]"
+                  "texture2d<float> tex [[texture(0)]]" "return tex.read(uint2(v.pos.xy));"]]
+      (assert (str/includes? code part) code))
+    (assert (str/includes? (:code (compile-one "(ns shader {:outputs [:glsl]})
+                                                (defn f :- double [x :- double] (abs x))"))
+                           "double f(double x)"))
+    (doseq [source [(str metal "(defstruct V [^{:metal \"texture(0)]]\"} pos :- float4])")
+                    "(ns shader {:outputs [:glsl]}) (defn f :- float [^{:metal \"position\"} x :- float] x)"
+                    "(ns shader {:outputs [:metal :glsl]}) (defn f :- float [] 0.0)"]]
+      (assert (try (compile-one source) false (catch clojure.lang.ExceptionInfo _ true))))))
+
 (defn cond-tests []
   (let [emit #(compiler/emit :c (compiler/read-forms %) {})]
     (assert (= (emit "(defn f :- int [x :- int] (cond (< x 0) -1 (> x 0) 1 :else 0))")
@@ -1409,6 +1439,7 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo _ true))))))
 
 (defn check! [dir]
+  (shader-target-tests)
   (cond-tests)
   (project-tests dir)
   (host-tests (str dir))

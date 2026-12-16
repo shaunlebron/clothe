@@ -275,6 +275,8 @@
 (defn shader-expression [ctx env form]
   (let [expr #(expression ctx env %)]
     (cond
+      (and (= :metal (:target ctx)) (reader/float-literal? form)) {:value (:text form)}
+      (and (= :metal (:target ctx)) (qualified-symbol? form)) {:value (scoped-name form)}
       (symbol? form) (variable (assoc ctx :native? true) env form)
       (boolean? form) {:value (str form)}
       (or (int? form) (double? form)) {:value form}
@@ -290,7 +292,16 @@
                          - (seq args) (+ * / and or) (<= 2 (count args)) (= 2 (count args)))
                    "Invalid shader operator arity" form)
             {:op op :args (mapv expr args)})
-          {:op :invoke :callee {:name op} :args (mapv expr args)}))
+          init (let [[sep t & fields] args]
+                 (check (and (= :metal (:target ctx)) (= :- sep) (simple-symbol? t) (seq fields))
+                        "Expected (init :- Type fields...) in Metal" form)
+                 {:op :aggregate :result t :args (mapv expr fields)})
+          call-in (do (check (and (= :metal (:target ctx)) (<= 2 (count args))) "Expected a Metal method path" form)
+                      {:op :invoke :callee (selection ctx env form) :args (mapv expr (drop 2 args))})
+          {:op :invoke :callee (if (= :metal (:target ctx))
+                                (variable (assoc ctx :native? true) env op)
+                                {:name op})
+           :args (mapv expr args)}))
       :else (check false "Expected a shader expression" form))))
 
 ;; Expand to ordinary CJC branches so each test runs at most once.
@@ -738,7 +749,7 @@
              (vector? spec))
         (let [[_ x _ _ values] form
               t (array-type spec)]
-          (check (and (:native? ctx) (simple-symbol? x) (not (tag x))) "Expected native array" form)
+          (check (and (or (:native? ctx) (= :metal (:target ctx))) (simple-symbol? x) (not (tag x))) "Expected native array" form)
           (check-fresh env x)
           (recur ctx (assoc env x t) more
                  (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
@@ -827,8 +838,8 @@
   (let [options (when (map? (first tail)) (first tail))
         [params & body] (if options (next tail) tail)]
     (when options
-      (check (and native? (= [:fn-prefix] (keys options)) (simple-symbol? (:fn-prefix options)))
-             "Expected {:fn-prefix identifier} on a native function" form))
+      (check (and (or native? (= :metal (:target ctx))) (= [:fn-prefix] (keys options)) (simple-symbol? (:fn-prefix options)))
+             "Expected {:fn-prefix identifier} on a native or Metal function" form))
     (check (and (= op 'defn) (simple-symbol? f) (= :- sep) (vector? params) (seq body))
            "Expected (defn name :- result [parameters] body ...)" form)
     (check (not (#{'call 'call-in} f)) "Reserved call form" f)
@@ -864,7 +875,7 @@
 
 (defn type-name [target t]
   (case [target t]
-    [:glsl double] "float"
+    [:glsl double] (if *shared-types* "float" "double")
     [:c bool] "int"
     [:c :ull] "unsigned long long"
     [:c vec2] (vector-name :vec2)
@@ -916,6 +927,7 @@
                         (str (str/join " " (map #(str %1 ":" %2) labels xs))
                              (apply str (map #(str ", " %) (drop (count labels) xs))))
                         (first labels)) "]")
+        :aggregate (str (identifier result) "{" (str/join ", " xs) "}")
         :invoke (call (emit-expr target callee))
         objc/bridge (str "((__bridge " (type-name target type) ")" a ")")
         cast (str "((" (type-name target type) ")" a ")")
@@ -1002,7 +1014,13 @@
                  (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
 
 (defn declaration [target x]
-  (str (attributes target x) (plain-declaration target x)))
+  (str (attributes target x) (plain-declaration target x)
+       (when (contains? (meta x) :metal)
+         (let [attr (:metal (meta x))]
+           (check (and (= :metal target) (string? attr)
+                       (re-matches #"[A-Za-z_]\w*(?:\(\d+\))?" attr))
+                  "Expected a Metal binding such as texture(0)" x)
+           (str " [[" attr "]]")))))
 
 (defn emit-block [target file indent nodes]
   (let [expr #(binding [*block-indent* indent] (emit-expr target %))]
@@ -1081,6 +1099,7 @@
    :cpp      [:c ".cpp"]
    :objc     [:c ".m"]
    :objcpp   [:c ".mm"]
+   :metal    [:metal ".metal"]
    :glsl     [:glsl ".glsl"]})
 
 (def read-forms reader/read-forms)
@@ -1129,6 +1148,8 @@
     (check (and (vector? outputs) (seq outputs) (every? formats outputs)
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
+    (when (some #{:metal} outputs)
+      (check (= [:metal] outputs) "Metal requires a standalone shader" decl))
     (when (= 4 (count decl)) (check-globals (last decl)))
     (doseq [form (cons decl (module-members (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms)))
             :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
@@ -1172,7 +1193,7 @@
     (if suffix (fs/strip-ext stem) stem)))
 
 (defn file-expression [target globals value]
-  (let [ctx {:target target :native? (= target :c) :shader? (= target :glsl) :functions builtins :declared #{}}]
+  (let [ctx {:target target :native? (= target :c) :shader? (#{:metal :glsl} target) :functions builtins :declared #{}}]
     (emit-expr target (expression ctx globals value))))
 
 (defn enum-entry [target globals entry]
@@ -1192,10 +1213,18 @@
 (defn emit-declarations [target globals forms include-paths]
   (reduce
     (fn [[globals lines] [op arg & more :as form]]
-      (check (or (= :c target) (and (= target :glsl) (#{'pp/version 'pp/extension 'precision 'pp/include 'pp/when 'pp/if 'pp/define} op))
+      (check (or (= :c target)
+                 (and (= :metal target) (#{'pp/include 'pp/define 'pp/undef 'using-namespace 'defstruct 'enum} op))
+                 (and (= target :glsl) (#{'pp/version 'pp/extension 'precision 'pp/include 'pp/when 'pp/if 'pp/define} op))
                  (and (= op 'var) (#{2 3} (count more)) (= :- (first more))))
              "Expected a shader variable" form)
       (case op
+        (pp/undef using-namespace)
+        (do (check (and (= :metal target) (simple-symbol? arg) (empty? more))
+                   "Expected one Metal name" form)
+            [globals (conj lines (if (= op 'pp/undef)
+                                   (str "#undef " (identifier arg) "\n")
+                                   (str "using namespace " (identifier arg) ";\n")))])
         pp/extension
         (do (check (and (= target :glsl) (simple-symbol? arg) (= 1 (count more))
                         (#{:enable :require :warn :disable} (first more)))
@@ -1297,7 +1326,9 @@
               [path & options] (if angled? more (rest form))
               [option names] options]
           (check (and (string? path)
-                      (re-matches (if (= target :glsl)
+                      (re-matches (case target
+                                    :metal #"(?:metal_stdlib|[a-zA-Z0-9_-]+\.(?:metal|glsl))"
+                                    :glsl
                                     #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.glsl"
                                     #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.(?:h|inc))?") path))
                  (str "Expected a header name after " (name op) " or " (name op) " :<>") form)
@@ -1350,7 +1381,7 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [declarations #{'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
+  (let [declarations #{'using-namespace 'pp/undef 'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
                        'enum 'defstruct 'declare 'extern 'var 'static 'inline 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)
@@ -1404,6 +1435,10 @@
                  (conj output (str "namespace " (identifier scope) " {\n"
                                    (emit-forms target members options) "}\n"))))
 
+        (and (= target :metal) (seq? (first forms)) (= 'do (ffirst forms)))
+        (let [body (analyze-block ctx (:globals ctx) (rest (first forms)))]
+          (recur (next forms) ctx (conj output (emit-block target nil "" body))))
+
         (declaration? (first forms))
         (let [[group more] (split-with declaration? forms)
               [globals lines] (emit-declarations target (:globals ctx) group (:include-paths options))]
@@ -1414,8 +1449,8 @@
               _ (check (seq? form) "Expected defn" form)
               {:keys [name params] :as fn-node} (analyze ctx form)]
           (check-fresh (:globals ctx) name)
-          (check (not (some #(= (identifier name) (identifier %))
-                            (keys (:functions ctx)))) "Duplicate function" name)
+          (check (or (= :metal target)
+                     (not (some #(= (identifier name) (identifier %)) (keys (:functions ctx))))) "Duplicate function" name)
           (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
                  (cond-> output
                    (or (nil? only) (only name))
@@ -1450,7 +1485,7 @@
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
                                 (assoc options :linkage linkage
-                                       :shader-module? (= outputs [:glsl])
+                                       :shader-module? (contains? #{[:glsl] [:metal]} outputs)
                                        :shared? (and (> (count outputs) 1) (boolean (some #{:glsl} outputs)))))
                           (catch clojure.lang.ExceptionInfo e
                             (throw (ex-info (str kind " " (ex-message e))

@@ -68,6 +68,17 @@ arrived at a choice locally, say so. A resemblance alone is weak evidence
 of borrowing. Keep usage details in the [language guide](README.md) and
 layout conventions in [Formatting](../../FORMATTING.md).
 
+Metal uses its native stages and binding attributes. We chose
+`^{:metal "texture(0)"} image :- "texture2d<float>"` locally, following
+CJC's existing use of Clojure metadata for declaration attributes.
+The type describes the resource. The name carries the binding because
+another parameter of that type can occupy a different slot. Metal spells
+it `texture2d<float> image [[texture(0)]]`. The existing `:fn-prefix`
+option carries `vertex`, `fragment` or `kernel`. Metal's C++ syntax
+motivated `(using-namespace metal)` and reusing `filter/linear` for
+`filter::linear`. A top-level `do` groups statements in an inline Metal
+snippet, following Clojure's sequencing form. It emits no function wrapper.
+
 Clojure’s `cond` gives each alternative a test and a result. Quake III and
 Mario use it to pick a cube face. CJC expands `(cond front a :else b)`
 to `(if front a b)`. A value requires a final `:else` because CJC has no
@@ -230,10 +241,12 @@ float `min` calls become `fminf`, two `max` calls become `fmaxf`, and one
 `abs` becomes `fabsf`. Prefer explicit native names for new single-target
 calls. Review any new implicit rewrite against this list.
 
-Separately, five handwritten Metal shaders (Unity, ABZÛ, Manifold Garden,
-VHOLUME and The Witness) use `vec2` through `vec4` aliases and an overloaded
-`shared_atan` around the shared GLSL includes. Those adapters belong at
-the inclusion site. They are independent of compiler call rewriting.
+Five Metal programs include the [same adapter](../../src/_common/adapter.metal.cjc)
+before using the shared GLSL. It supplies vector aliases, radians and
+two overloads of `shared_atan`. The host expands those includes in order,
+replaces global `const` with `constant` and wraps the guide's vector equality
+in `all`. Keep those exceptions visible in the host and adapter. CJC
+passes standalone Metal calls through, including `mix` and `atan2`.
 
 ## Reserved forms and native names
 
@@ -847,7 +860,7 @@ once and casts the opaque arguments where they enter the renderer.
 `objc/synchronized`. The native completion block uses `objc_precise_lifetime`
 to hold the replaced slot through the GPU read. [Water](../../src/witness/water.h.cjc)
 owns the ordered shader substitutions. The Witness build embeds the
-[shore foam snippet](../../src/witness/shore-foam.metal) as one line so
+[shore foam snippet](../../src/witness/shore-foam.metal.cjc) as one line so
 later Metal diagnostics keep their original line numbers. The runtime method replacement and
 its retained-result declaration stay together in [material.h.cjc](../../src/witness/material.h.cjc).
 

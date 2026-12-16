@@ -57,7 +57,7 @@
                             text (str version (if guard
                                         (str header-banner "#ifndef " guard "\n#define " guard "\n")
                                         (str banner (when (= kind :c-header) "#pragma once\n")))
-                                      (when (not= kind :glsl)
+                                      (when (not (#{:glsl :metal} kind))
                                         "#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__\n#include <math.h>\n#endif\n")
                                       (if version (after-version code) code)
                                       (when guard "\n#endif\n"))]]
