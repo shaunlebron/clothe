@@ -228,11 +228,11 @@ conversion such as `(float elapsed)` when the expression needs a cast.
 (var count 0)
 (let [position :- (struct point), (get points i)
       distance :- float, position.x]
-  (max distance 0f))
+  (fmaxf distance 0f))
 ```
 
 CJC checks known expression types and uses them to select operations
-such as `min` and `mix`. The host compiler checks field access and
+such as `mix`. The host compiler checks field access and
 unknown native calls.
 
 ## Calling native code
@@ -491,10 +491,10 @@ rounds the literal directly. Use `(float expression)` for a conversion.
 ```
 
 Native `fminf`, `fabsf` and `atan2` are ordinary calls. The native compiler
-checks the arguments. Bind the result to a typed local before using it in
-an operation such as `min` that needs to choose an implementation.
-CJC also lowers `min`, `max` and `abs` on known native floats to the same
-single-precision functions. Shared C/GLSL code uses unsuffixed decimals
+checks the arguments and resolves overloads. Native `abs`, `sin`, `min` and
+`max` also keep their names. In C, use `abs` for integers and `fabsf` for
+floats. Use `(if (< size cap) size cap)` for a C integer minimum.
+Shared C/GLSL code uses unsuffixed decimals
 and shared operations such as `min` and `max`.
 
 ## Stateful camera helpers
@@ -707,9 +707,8 @@ compares the entire baker output with the checked-in table.
   branch for an early exit. See the [zoom module](../../src/_common/zoom.h.cjc) for a bounded
   search using both forms. Its host supplies the struct definition.
   Use `(break)` and `(continue)` inside a `while`. Comparisons between native
-  numeric types use C conversions. Integer `min` and `max` accept variables
-  and literals. This also applies to the first argument of scalar C `mix`
-  and the argument of GLSL `sinh`. These expansions repeat the argument.
+  numeric types use C conversions. Use variables or literals for the
+  first argument of scalar C `mix` and the argument of shared GLSL `sinh`. These expansions repeat the argument.
   Bind more complex expressions in a `let` first.
 - A native function can end in a `loop` with one typed accumulator,
   as in `(loop [i 1] (if (< i n) (recur (* i 2)) i))`. A tail

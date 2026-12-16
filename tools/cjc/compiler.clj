@@ -21,9 +21,12 @@
 ;; Signatures put the result first. Native functions can also call themselves.
 (def builtins
   '{vec2 [vec2 double double] vec3 [vec3 double double double]
-    sin [double double] cos [double double] tan [double double]
-    atan [double double] sinh [double double]
     normalize [vec3 vec3]})
+
+(def shared-math
+  '{sin [double double] cos [double double] tan [double double]
+    atan [double double] sinh [double double] atan2 [double double double]
+    min [double double double] max [double double double]})
 
 ;; Fallback belongs only in the default arm of signature. An invalid
 ;; intrinsic or a forward reference must never become an external call.
@@ -191,8 +194,6 @@
                  (cons 'bool types))
       double (when (and native? (#{'float 'int} a)) ['double a])
       int (when (and (= target :c) scalar?) ['int a])
-      abs (when (and (= target :c) (= a 'float)) '[float float])
-      (min max) (when (or scalar? integer?) [a a a])
       float (when (and (= target :c) (#{'double 'int 'bool} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
       if (when (and (condition? ctx a) b (= (decay b) (decay c))) [(decay b) a b c])
@@ -372,14 +373,13 @@
         [result & params] (or (when (:native? ctx) (native-signature op types)) (signature ctx op types))]
     (check (and result (or statement? (not= 'void result)) (= (count types) (count params))
                 (every? true? (map compatible? params types))
-                (not (and (some #{:native} types) (#{'min 'max 'mix} op))))
+                (not (and (some #{:native} types) (= 'mix op))))
            (str "Invalid call " op " " types) form)
     (when statement?
       (check (or (get (:functions ctx) op) (external-call? ctx op))
              "Expected a function call" form))
     ;; Only the arguments repeated by the target expansion need a binding.
     (let [repeated (cond
-                     (and (= result 'int) (#{'min 'max} op)) nodes
                      (and (= :c (:target ctx)) (= op 'mix) (= result 'double)) (take 1 nodes)
                      (and (= :glsl (:target ctx)) (= op 'sinh)) nodes)]
       (doseq [node repeated]
@@ -568,10 +568,10 @@
                {:return {:op 'if :type result :args [pred (:return a) (:return b)]}}
                {:test pred :yes a :no b})))
       recur (let [value (expression ctx env (second form))]
-              (check (and (= 2 (count form)) (= (env x) (:type value))) "Invalid recur" form)
+              (check (and (= 2 (count form)) (compatible? (env x) (:type value))) "Invalid recur" form)
               {:update x :value value})
       (let [value (expression ctx env form)]
-        (check (= result (:type value)) "Wrong loop return type" form)
+        (check (compatible? result (:type value)) "Wrong loop return type" form)
         {:return value}))))
 
 (defn analyze-result [ctx env f form]
@@ -907,7 +907,6 @@
     vec2 (vector-name :make2)
     vec3 (vector-name :make3)
     normalize (vector-name :normalize)
-    abs "fabsf"
     nil))
 
 (declare emit-block declaration)
@@ -958,9 +957,7 @@
         double (str "(double)" a)
         int (str "(int)" a)
         float (str "(float)" a)
-        (min max) (if (= type 'int)
-                    (str "(" a (if (= op 'min) " < " " > ") b " ? " a " : " b ")")
-                    (call (if c? (str "f" op (when (= type 'float) "f")) (str op))))
+        (min max) (call (if (and c? *shared-types*) (str "f" op) (str op)))
         (+ * - / > < <= >=) (cond
                         (and c? (= type 'vec2)) (call (vector-name :scale2))
                         (nil? b) (str "(-" a ")")
@@ -1416,7 +1413,7 @@
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)
-                               (not native?) (assoc 'atan2 '[double double double])
+                               (not native?) (merge shared-math)
                                scalar-only? (dissoc 'vec2 'vec3))})
            output []]
       (cond

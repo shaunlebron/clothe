@@ -110,7 +110,7 @@
                         (when (< i 2) (continue))
                         (let [step :- int, 1] (set! seen (+ seen step)))
                         (when (< 4 seen) (break)))
-                      (min seen limit))
+                      (if (< seen limit) seen limit))
                     (defn active-frame :- bool [n :- unsigned]
                       (and (>= n 12) (<= n 20) (not= n 16)))
                     (defn choose :- int [n :- int]
@@ -792,6 +792,23 @@ int main(void) {
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
+    (let [math (emit "" "(defn magnitude :- int [x :- int] (abs x))
+                         (defn positive :- float [x :- float] (abs x))
+                         (defn wave :- float [x :- float] (loop [i 0] (if i (sin x) (recur 1))))
+                         (defn bounded :- int [] (max 0 (min (sample) 3)))")
+          cpp (fs/file dir "math.cpp")]
+      (spit cpp (str "#include <algorithm>\n#include <cmath>\n#include <cstdlib>\n"
+                     "using namespace std;
+                      int calls;
+                      int sample() { ++calls; return 4; }\n" math
+                     "int main() {
+                        float x = -0.25f;
+                        return magnitude(-2) != abs(-2) || positive(x) != abs(x)
+                            || wave(x) != sin(x) || bounded() != 3 || calls != 1;
+                      }"))
+      (assert (str/includes? math "return abs(x);"))
+      (run {} "c++" "-std=c++17" cpp "-o" exe)
+      (run {} exe))
     (let [flags (emit "" "(defn matches :- int [x :- Flags, p :- int*]
                             (when p (set! *p (bit-and x 1)))
                             (while p (break))
@@ -1091,7 +1108,7 @@ int main(void) {
                  [s name (:text x) (:text y) (:text z)]))
       (assert (= 37 (:col (meta after))) (meta after)))
     (doseq [[target source] [[:c "(defn f :- double [] 0.5f)"]
-                             [:c "(defn f :- float [] (min (fabsf 1f) 2f))"]
+                             [:glsl "(defn f :- double [] (min 1.0))"]
                              [:glsl "(defn f :- double [] (atan2 1.0))"]
                              [:c "(defn f :- float [] 0.5M)"]
                              [:glsl "(defn f :- double [] (float 1f))"]
@@ -1272,7 +1289,7 @@ int main(void) {
                "(defn f :- int [] (later)) (defn later :- int [] 1)"
                "(defn f :- int [] 1) (defn g :- int [] (f 1))"
                "(defn f :- void [] (log-value 1)) (defn g :- int [] (f))"
-               "(defn f :- int [] (min (external) 1))"
+               "(defn f :- int [] (min (return) 1))"
                "(defn f :- float [x :- (typedef A B)] x.a)"
                "(defn f :- int [x :- int] (local y :- int 1) (set! y x) y)"
                "(defn f :- int [p :- (> sample struct *)] (local y p->field) y)"
@@ -1359,7 +1376,7 @@ int main(void) {
                 "(local ^int i :- int 1) i" "(break) 0" "(continue) 0" "(var i :- int 0) (set! i 1.0) i"
                 "(let [i :- int, 0] (set! i 1) i)" "(var i :- int 0) (var i :- int 2) i"
                 "(while 1) 0" "(if 1 2) 0"
-                "(var i :- int 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]
+                "(var i :- int 0) (when (< i 1) (break)) i" "(mix (+ 1.0 2.0) 3.0 0.5)"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str "(defn f :- int [] " body ")")) {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
@@ -1368,11 +1385,11 @@ int main(void) {
                          [:glsl "(sinh (sin x))"]]]
     (let [forms (compiler/read-forms (str "(defn f :- double [x :- double] " expr ")"))
           other (if (= target :c) :glsl :c)]
-      (assert (try (compiler/emit target forms {})
+      (assert (try (compiler/emit target forms {:shared? true})
                    false
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "repeated argument"))))
-      (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {})))))))
+      (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {:shared? true})))))))
   (doseq [[target input options] [[:c "(defn f :- int [] (recur 1))" {}]
                                   [:c "(defn f :- int [] (run (cpp/lambda :- int [] 1)))" {:shared? true}]
                                   [:c "(thread_local x :- int) (defn f :- int [] x)" {:shared? true}]

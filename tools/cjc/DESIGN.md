@@ -237,10 +237,12 @@ calls with target-dependent output. The vector helper names come from
 
 One vector multiplication also calls `flex_scale2` in C. Shared math
 lowers `double` to GLSL `float`. The C-only [resolution module](../../src/_common/resolution.h.cjc)
-has seven more rewrites. One integer `min` becomes a conditional, three
-float `min` calls become `fminf`, two `max` calls become `fmaxf`, and one
-`abs` becomes `fabsf`. Prefer explicit native names for new single-target
-calls. Review any new implicit rewrite against this list.
+now spells out its integer comparison and six single-precision calls.
+The generated comparison gained parentheses. The calls, argument order
+and precision stayed identical. Native `abs`, `min` and `max` can resolve
+to different overloads, so leave them to the host. Keep shared signatures
+with the existing shared math selection. The dialect registry currently
+describes declarations and statements, not expression signatures.
 
 Five Metal programs include the [same adapter](../../src/_common/adapter.metal.cjc)
 before using the shared GLSL. It supplies vector aliases, radians and
