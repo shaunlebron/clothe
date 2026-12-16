@@ -114,7 +114,7 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `state :- FRenderState&` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
 | `#[NSString :stringWithFormat @"%@" & value]` | Objective-C variadic messages and Clojure’s `&` rest marker | Keep the selector labels distinct from the trailing arguments. |
 | `(objc/bridge value :- Type)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. CJC adds no memory manager. |
-| `#(define FLAG)` | C preprocessor presence flags | Define an empty replacement list before the header that reads the flag. |
+| `#(define FLAG)`, `#(define OFFSET 0x90u)` | C object-like macros | Preserve presence flags and single-token replacements, including unsigned hexadecimal constants. |
 | `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with CJC reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
 | `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
@@ -522,6 +522,16 @@ alias in place. The native compiler resolves its uses like any host type.
 Names inside a C++ alias or template argument retain their C++ meaning,
 including `bool`. A qualified name such as `OutlineMap/iterator` can refer
 to a nested type.
+
+## Forced includes
+
+Source’s [Portal](../../src/portal/flex/portal1.h.cjc),
+[Half-Life 2](../../src/portal/flex/hl2.h.cjc) and
+[Portal 2](../../src/portal/flex/portal2.h.cjc) builds select one header
+with Clang’s `-include`. Keep the depot-specific constants together.
+The reader preserves integer tokens in a define so a reviewer can compare
+a hexadecimal offset directly with the engine layout. Do not convert the
+numeric flag `1` into an empty macro. The former also works in `#if`.
 
 ## Browser callbacks
 

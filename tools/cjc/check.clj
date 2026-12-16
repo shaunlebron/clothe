@@ -988,6 +988,10 @@ int main(void) {
       (assert (= (emit explicit) (emit short)) short))))
 
 (defn dependency-tests []
+  (assert (= "#define ENTRY fn_12\n\n#define OFFSET 0x00a0u\n\n#define ENABLED 1\n\n#define OPTION \"NAME\"\n"
+             (compiler/emit :c (compiler/read-forms
+                                 "#(define ENTRY fn-12) #(define OFFSET 0x00a0u)
+                                  #(define ENABLED 1) #(define OPTION \"NAME\")") {})))
   (let [emit #(compiler/compile-module
                 (compiler/read-module
                   (str "(ns test.h {:outputs [:c-header]} " % ")\n"
@@ -1012,7 +1016,7 @@ int main(void) {
     (assert (= bare (emit " :refer [lookup unused]"))))
   (doseq [form ["#(include :system \"old.h\")" "#(include :<>)" "#(include :<> \"../other.h\")"
                 "#(include :<> \"bad.h\" :unknown [])" "#(include :other \"host.h\")"
-                "#(define FOO 1)" "#[include \"host.h\"]" "#(include \"host.h\" :refer [1])"]]
+                "#(define FOO 1 2)" "#(define FOO (+ 1 2))" "#[include \"host.h\"]" "#(include \"host.h\" :refer [1])"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str "\n  " form " (defn f [:-> int] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo e
                    (= {:row 2 :col 3} (select-keys (merge (meta (:form (ex-data e))) (ex-data e)) [:row :col])))) form))

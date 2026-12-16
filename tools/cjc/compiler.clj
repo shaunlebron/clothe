@@ -1147,8 +1147,17 @@
                               (str " = " (file-expression target globals value)))
                             ";\n"))])
         pp/define
-        (do (check (and (simple-symbol? arg) (empty? more)) "Expected #(define FLAG)" form)
-            [globals (conj lines (str "#define " (identifier arg) "\n"))])
+        (let [value (first more)]
+          (check (and (simple-symbol? arg) (<= (count more) 1))
+                 "Expected #(define NAME) or #(define NAME token)" form)
+          [globals (conj lines (str "#define " (identifier arg)
+                                    (when (seq more)
+                                      (str " " (cond
+                                                 (reader/macro-integer? value) (:text value)
+                                                 (simple-symbol? value) (identifier value)
+                                                 (string? value) (file-expression target globals value)
+                                                 :else (check false "Expected an integer, name or string" form))))
+                                    "\n"))])
         (pp/when pp/if)
         (let [branch (fn [directive]
                        (check (and (seq? directive) (#{'pp/include 'pp/import 'pp/when 'pp/if} (first directive)))
@@ -1207,7 +1216,7 @@
         native? (and (= target :c) (not shared?))]
     (check (or (some (complement declaration?) forms)
                (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct 'inline
-                                       'pp/include 'pp/import} (first %)) decls)))
+                                       'pp/include 'pp/import 'pp/define} (first %)) decls)))
            "Expected a function, declaration or header" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]

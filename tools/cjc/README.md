@@ -680,8 +680,12 @@ another conditional header directive. The Windows player uses
 import and `L"flex.dat"` for a wide filename.
 
 Before an include, `#(define GL_SILENCE_DEPRECATION)` emits a valueless
-flag. Test presence with `(defined GL_SILENCE_DEPRECATION)`. Replacement
-text and macro parameters stay in the native host.
+flag. Test presence with `(defined GL_SILENCE_DEPRECATION)`. For an object-like
+macro, add a single integer, identifier or string. For example,
+`#(define VIEW_BYTES 0xc8)` preserves the radix and
+`#(define CLIENT_EFFECTS 0x16d45218u)` preserves the unsigned suffix.
+Use `#(define WORLD_FN fn_168b1780)` to alias a native symbol.
+Keep function-like macros and multi-token replacements in native code.
 
 Use the optional `:refer` vector to show which names a module uses from a
 project header. Write unqualified CJC symbols, including struct tags, functions

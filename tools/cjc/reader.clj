@@ -11,6 +11,10 @@
 (defrecord FloatLiteral [text])
 (defn float-literal? [x] (instance? FloatLiteral x))
 
+;; Macro replacement preserves the radix and suffix for the native compiler.
+(defrecord MacroInteger [text])
+(defn macro-integer? [x] (instance? MacroInteger x))
+
 (defn fail [loc message]
   (throw (ex-info message loc)))
 
@@ -149,6 +153,9 @@
                       (nil? token) (fail start (str "Unclosed " open ", expected " close))
                       (= text close) (collection-value open items (span start loc))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))
+                      (and (= open "#(") (= 2 (count items)) (= 'define (first items))
+                           (re-matches #"(?:0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)[uU]?" text))
+                      (recur (conj items (with-meta (->MacroInteger text) loc)))
                       :else (recur (conj items (form token))))))))]
       (loop [forms []]
         (if-let [token (next-token)]
