@@ -792,6 +792,18 @@ int main(void) {
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
+    (let [storage (emit "" "(defn read-out :- int []
+                              (var x :- int)
+                              (var p :- int*)
+                              (var view :- (> int const *))
+                              (fill &x)
+                              (set! p &x)
+                              (set! view p)
+                              *view)")]
+      (spit source (str "static void fill(int *p) { *p = 7; }\n" storage
+                        "int main(void) { int x; fill(&x); return read_out() != x; }"))
+      (run {} "cc" "-std=c99" source "-o" exe)
+      (run {} exe))
     (let [refs (emit "" "(defn sum :- int [x :- int&, y :- (const int)] (+ x y))
                          (defn read-count :- Count [x :- (> Count const &)] x)
                          (defn check-sum :- int [x :- int&] (sum x 2))")
@@ -1324,7 +1336,8 @@ int main(void) {
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(when (< 1 2) (return 1.0)) 0" "(if (< 1 2) (return 1)) 0"
-                "(var i :- int) i" "(let [a :- int, 1 b :- float] a)" "(local i :- float 1) i"
+                "(var i :- void) 0" "(var i :- (const int)) 0"
+                "(var p :- (> int const *)) (set! *p 1) 0" "(let [a :- int, 1 b :- float] a)" "(local i :- float 1) i"
                 "(local ^int i :- int 1) i" "(break) 0" "(continue) 0" "(var i :- int 0) (set! i 1.0) i"
                 "(let [i :- int, 0] (set! i 1) i)" "(var i :- int 0) (var i :- int 2) i"
                 "(while 1 (break)) 0"

@@ -897,6 +897,8 @@ compiled code. The template marker disappears before native compilation.
 - `(local stock :- [(const float) 4] [(- sx) sx (- sy) sy])` emits a
   local array with a C brace initializer. Supply one expression per element.
   Use `const` on the element to prevent writes.
+- Use `(var x :- int)` then `(fill &x)` for a native output parameter.
+  Pointers work too. Initialize each variable before reading it.
 - `(var normal :- [float 3])` declares uninitialized local storage.
   Fill every element before reading it. CJC does no initialization analysis.
   Elements can be `int`, `unsigned`, `float`, `double` or a host record such as

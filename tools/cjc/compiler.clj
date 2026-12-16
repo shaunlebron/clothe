@@ -764,10 +764,9 @@
                               :static? (:static rule) :value (array-init ctx env t values form) :source form})))
         (and (:storage rule) (= 4 (count form)) (= :- (nth form 2)))
         (let [[x spec] (storage-type (second form) spec)
-              t (or (when (or (:shader? ctx) (:static rule) (string? spec) (:arc (meta x))) (binding-type spec))
-                    (when (host-name? spec) spec) (struct-type spec) (array-type spec true))]
-          (check (and (or (:native? ctx) (:shader? ctx)) (simple-symbol? x) (not= 'void t)
-                      (not (:readonly t)) (not (tag x))) "Expected writable native storage" form)
+              t (if (vector? spec) (array-type spec true) (binding-type spec))]
+          (check (and (or (:native? ctx) (:shader? ctx)) (simple-symbol? x) t (not= 'void t)
+                      (not (and (:element t) (:readonly t))) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
           (recur (update ctx :mutable (fnil conj #{}) x)
                  (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)

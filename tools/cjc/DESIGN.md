@@ -436,6 +436,10 @@ protect a CJC guarantee, or repeat something the host already checks?
   `Count &` for an alias of `int`. Keep the constructor on the declaration
   and check reads against the underlying type. Carry read-only access
   through member and index selection. Parameters remain immutable.
+- **Local storage.** A C output parameter can initialize an ordinary
+  scalar, pointer or aggregate through its address. Only vectors in type
+  position need array bounds checks. A pointer to const data is writable
+  even though its pointee is read-only.
 - **Host variables.** Resolve CJC bindings first. In native-only modules,
   pass remaining identifiers through for reads and writes just as we do
   for external calls. Quake can assign to `sprite-width` and Manifold to
