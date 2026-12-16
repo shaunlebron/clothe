@@ -440,8 +440,12 @@ reuse in storage declarations and casts.
 Use `(using Points :- (std/vector float))` to emit
 `using Points = std::vector<float>;` before the functions that use it.
 In C++ aliases and template arguments, bare names denote native types.
-For example, `(using Flag :- bool)` preserves C++ `bool` where an ordinary
-CJC `bool` declaration would emit `int`.
+
+Use `bool`, `bool*` and `[bool 4]` for native Boolean data. Write
+`#(include :<> "stdbool.h")` in the C or Objective-C source that supplies
+`bool`. For shared math, put the include in the C host before the shared
+header. Both C and GLSL receive `bool`. Use `int` for an integer flag or
+a host function declared to return `int`.
 
 At file scope, `(typedef EndFrame :- (* (fn void [])))` declares
 `typedef void (*EndFrame)(void);`. Use the alias directly.
@@ -726,8 +730,8 @@ truth rules. For example, `(if p 1 0)` tests a pointer and
 Native-only code accepts `true` and `false` as boolean values and
 `unsigned` as a type or conversion from `int`. Use `bit-not`, binary
 `bit-and`, `bit-or`, `bit-xor`, `bit-shift-left` and `bit-shift-right`.
-The operands must be known `int` or `unsigned` values. Mixed bitwise
-operations produce unsigned results. Shifts retain the left operand's
+The host checks native operands, including flag aliases. Mixed `int` and
+`unsigned` bitwise operations produce unsigned results. Shifts retain the left operand's
 type. Use valid C shift counts and unsigned operands for high bits.
 See [visibility](../../src/_common/visibility.h.cjc) for recursive subdivision
 and mask updates, and [coverage](coverage.h.cjc) for shift examples.

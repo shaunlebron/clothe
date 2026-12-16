@@ -134,6 +134,7 @@
     (assert (not (fs/exists? out)))
     (let [result (invoke "--debug")]
       (assert (zero? (:exit result)) (:err result)))
+    (assert (not (str/includes? (slurp header) "stdbool.h")))
     (assert (str/includes? (slurp header) (str "#line 5 \"" src "\"")))
     (let [line (inc (count (take-while #(not (str/includes? % "dotimes")) (str/split-lines (slurp src)))))]
       (assert (= 3 (count (filter #(= % (str "#line " line " \"" src "\""))
@@ -149,7 +150,7 @@
         (assert (and (pos? exit) (str/includes? err "Stale") (= snapshot (slurp header))) err))
       (spit src original))
     (let [client (fs/file dir "blocks.c")]
-      (spit client "#include \"blocks/blocks.h\"\nint main(void) {
+      (spit client "#include <stdbool.h>\n#include \"blocks/blocks.h\"\nint main(void) {
           if (!active_frame(12) || active_frame(16) || active_frame(21)) return 1;
           return choose(0) != 1 || choose(1) != 2 || choose(2) != 3 || grid() != 30 || count_up(0) != 0 || count_up(3) != 2 || count_up(8) != 5 || twice(5) != 8;
         }")
@@ -792,6 +793,32 @@ int main(void) {
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
+    (let [forms (compiler/read-forms "(defn enabled :- bool [x :- bool] x)")]
+      (assert (str/includes? (compiler/emit :c forms {}) "bool enabled(bool x)"))
+      (assert (str/includes? (compiler/emit :c forms {:shared? true}) "bool enabled(bool x)"))
+      (assert (str/includes? (compiler/emit :glsl forms {:shared? true}) "bool enabled(bool x)")))
+    ;; Match a separately compiled host's Boolean layout and callback ABI.
+    (doseq [[lang std] [["c" "gnu89"] ["c" "c99"] ["c++" "c++17"]
+                        ["objective-c" "c11"] ["objective-c++" "c++17"]]]
+      (let [host (fs/file dir "flag-host.c")
+            decls (emit "" "(defstruct Packet [active :- bool, next :- char, bits :- [bool 2]])
+                            (typedef Callback :- (* (fn bool [bool])))
+                            (extern flip :- bool [x :- bool])
+                            (defn update :- void [p :- bool*, cb :- Callback]
+                              (set! *p (cb *p)))")]
+        (spit host "#include <stdbool.h>\nbool flip(bool x) { return !x; }")
+        (spit source (str "#include <stdbool.h>\n#include <stddef.h>\n" decls
+                          "struct Native { bool active; char next; bool bits[2]; };
+                           int main(void) {
+                             struct Packet p = {false, 31, {false, true}};
+                             bool (*cb)(bool) = flip;
+                             update(&p.active, cb);
+                             return !p.active || p.next != 31 || !p.bits[1]
+                                 || sizeof(p) != sizeof(struct Native)
+                                 || offsetof(struct Packet, next) != offsetof(struct Native, next);
+                           }"))
+        (run {} "clang" "-x" lang (str "-std=" std) "-Wall" "-Werror" source host "-o" exe)
+        (run {} exe)))
     (let [math (emit "" "(defn magnitude :- int [x :- int] (abs x))
                          (defn positive :- float [x :- float] (abs x))
                          (defn wave :- float [x :- float] (loop [i 0] (if i (sin x) (recur 1))))

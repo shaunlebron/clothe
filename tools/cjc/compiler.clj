@@ -122,7 +122,7 @@
         item (if readonly (second element) element)
         pointer (when (pointer-form? item) (pointer-type item))
         base (or (type-spelling item) pointer (template-type item) (struct-type item) item)]
-    (check (or (:spelling base) pointer (:template base) (#{'char 'int 'unsigned 'float 'double} base)
+    (check (or (:spelling base) pointer (:template base) (#{'char 'bool 'int 'unsigned 'float 'double} base)
                (host-name? item) (:struct base)) "Invalid array element" element)
     [base (boolean readonly)]))
 
@@ -885,7 +885,6 @@
 (defn type-name [target t]
   (case [target t]
     [:glsl double] (if *shared-types* "float" "double")
-    [:c bool] "int"
     [:c :ull] "unsigned long long"
     [:c vec2] (vector-name :vec2)
     [:c vec3] (vector-name :vec3)

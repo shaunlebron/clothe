@@ -205,7 +205,7 @@ CJC can translate them for each target.
 | Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `cjc.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
 | Initialized locals | `local` and `var` emit the same declaration | CJC checks reassignment. Only explicit `const` qualifies the native type. |
 | File-scope C++ storage | `thread_local` and `constexpr` also emit `static` | These forms choose internal linkage. |
-| Boolean and floating types | CJC `bool` emits native `int`. Shared `double` emits GLSL `float`. | Check ABI, layout and precision before migrating. Use an exact native alias where required. |
+| Floating types | Shared `double` emits GLSL `float`. | Check precision before migrating. |
 
 Keep `#import` and `#include` distinct, along with angle and quoted
 lookup. Check the original directives even when guards make the resulting
@@ -419,6 +419,15 @@ old generated section only if its banner names that exact source.
 Use this test when reviewing a special case. Does it change emitted code,
 protect a CJC guarantee, or repeat something the host already checks?
 
+- **Boolean ABI.** Native modules preserve `bool` in values, arrays, pointers
+  and callbacks. This matches Mario's `gfx_flex_capture_state` and removes
+  the need for aliases in ABZÛ, Doom and The Witness. In C, `<stdbool.h>`
+  supplies the spelling even in Clang's GNU89 and freestanding builds.
+  Portal explicitly returns `int` to match Source's `rt_mouse_released`.
+  Manifold's `keepAim` stays an `int` to retain the Win64 reference's
+  four-byte storage and instructions. Both projection targets use `bool`
+  for `warp`. The C entry header includes `<stdbool.h>` before the shared
+  code, so the shared module needs no target conditional.
 - **Native math calls.** Pass float functions and native `atan2` through
   together. The billboard nests `cosf` and `sinf` inside `atan2`. Checking just
   the outer call would require CJC to know the signatures of the inner
@@ -792,9 +801,8 @@ keeps the SDL window reference weak in function-local static storage.
 A saved AppKit block reads that slot each time the monitor receives an event.
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/FlexNative.mm.cjc)
-passes a four-element color mask to `glGetBooleanv`. CJC’s scalar `bool`
-emits C `int`. An array of those would have the wrong stride. Preserve
-the named element type. Shader logs use `char` arrays and Clojure string
+passes a four-element color mask to `glGetBooleanv`. Keep the API's
+`GLboolean` element type for the correct pointer signature and stride. Shader logs use `char` arrays and Clojure string
 escapes for tabs and line endings. Emit those as C escapes so each call
 still occupies one source line.
 
@@ -857,9 +865,8 @@ or storing a 16-byte SIMD vector. Check the struct layout with
 
 [Witness capture](../../src/witness/capture.h.cjc) copies four packed
 quaternion components into SIMD locals for named component access. Keep
-the original arithmetic order when taking the product. Use a host
-`WitnessBool` alias at the reflection callback boundary because CJC’s
-portable `bool` emits C `int` and the engine passes a native C `bool`.
+the original arithmetic order when taking the product. Use native
+`bool` at the reflection callback boundary to match the engine.
 The host extracts borrowed Metal objects. CJC owns the textures and
 shares one centered blit between color and compatible depth formats.
 
@@ -914,8 +921,8 @@ the frame counter.
 CJC follows C declarators for a file-level `(typedef Name :- type)`. The name
 occupies the same position as a variable in a declaration, including inside
 a function pointer. Refer to an existing alias by name, including in
-pointers and arrays. Reserve `typedef` for declarations. The film camera uses `_Bool` at the player boundary
-because a CJC scalar `bool` would emit `int` and write past the active flag.
+pointers and arrays. Reserve `typedef` for declarations. The film camera uses `bool*` at the player boundary
+so each write touches only the active flag.
 
 ## Declaration-only headers
 
@@ -1002,8 +1009,7 @@ File-level `var` defines storage independently of function linkage. A native
 header with such a definition needs a single owning translation unit.
 [Doom’s scene](../../src/doom/flex/scene.h.cjc) keeps its helpers private,
 while [sprite construction](../../src/doom/flex/sprite_mesh.h.cjc) reads
-the same view state through `extern`. Use the `(using DoomViewFlag :- bool)` alias
-to preserve C++ `bool` across files because CJC’s `bool` emits `int`.
+the same view state through `extern`. Use `bool` on both sides of that declaration.
 In [Quake II](../../src/q2/flex/software.h.cjc),
 `var` defines the basis that other renderer files read. File-level
 `static` keeps menu state private. The upload buffer and capacity are
