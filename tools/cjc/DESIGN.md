@@ -423,7 +423,9 @@ Use this test when reviewing a special case. Does it change emitted code,
 protect a CJC guarantee, or repeat something the host already checks?
 
 - **Boolean ABI.** Native modules preserve `bool` in values, arrays, pointers
-  and callbacks. This matches Mario's `gfx_flex_capture_state` and removes
+  and callbacks. Keep `true` and `false` in expressions too. Emitting `1`
+  and `0` selects the integer overload of a C++ function. The native
+  Boolean type matches Mario's `gfx_flex_capture_state` and removes
   the need for aliases in ABZÛ, Doom and The Witness. In C, `<stdbool.h>`
   supplies the spelling even in Clang's GNU89 and freestanding builds.
   Portal explicitly returns `int` to match Source's `rt_mouse_released`.

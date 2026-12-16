@@ -338,7 +338,7 @@
     (and (:native? ctx) (string? form))
     (do (check (re-matches #"[ -~\n\t\r]*" form) "Expected printable ASCII or a line break or tab" form)
         {:type :native :value (str/replace (pr-str form) "?" "\\?")})
-    (and (:native? ctx) (boolean? form)) {:type 'bool :value (if form 1 0)}
+    (and (:native? ctx) (boolean? form)) {:type 'bool :value (str form)}
     (and (int? form) (= target :c)) {:type 'int :value form}
     (reader/unsigned-long-long? form)
     (do (check (:native? ctx) "ULL suffixes require a native module" form)

@@ -732,8 +732,9 @@ Native `if`, `cond`, `when`, `while`, `and`, `or` and loop tests use host
 truth rules. For example, `(if p 1 0)` tests a pointer and
 `(when (bit-and flags 1) (draw))` tests a mask. Shared math uses Boolean tests.
 
-Native-only code accepts `true` and `false` as boolean values and
-`unsigned` as a type or conversion from `int`. Use `bit-not`, binary
+Native modules emit `true` and `false` as written. Use `1` and `0` for
+integer arguments, especially when calling overloaded C++ functions.
+Use `unsigned` as a type or conversion from `int`. Use `bit-not`, binary
 `bit-and`, `bit-or`, `bit-xor`, `bit-shift-left` and `bit-shift-right`.
 The host checks native operands, including flag aliases. Mixed `int` and
 `unsigned` bitwise operations produce unsigned results. Shifts retain the left operand's

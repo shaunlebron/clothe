@@ -795,10 +795,22 @@ int main(void) {
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
+    (let [code (emit "" "(static enabled true) (defn disable :- void [] (set! enabled false))")]
+      (assert (str/includes? code "static bool enabled = true;"))
+      (assert (str/includes? code "enabled = false;")))
     (let [forms (compiler/read-forms "(defn enabled :- bool [x :- bool] x)")]
       (assert (str/includes? (compiler/emit :c forms {}) "bool enabled(bool x)"))
       (assert (str/includes? (compiler/emit :c forms {:shared? true}) "bool enabled(bool x)"))
       (assert (str/includes? (compiler/emit :glsl forms {:shared? true}) "bool enabled(bool x)")))
+    ;; A numeric literal selects the int overload even when CJC tracks it as bool.
+    (let [calls (emit "" "(defn check-literals :- int []
+                            (+ (pick true) (pick false) (pick 1) (pick 0)))")]
+      (spit source (str "int pick(bool x) { return x ? 1 : 2; }
+                         int pick(int x) { return x ? 4 : 8; }\n" calls
+                        "int main() { return check_literals() != 15; }"))
+      (doseq [lang ["c++" "objective-c++"]]
+        (run {} "clang" "-x" lang "-std=c++17" "-Wall" "-Werror" source "-o" exe)
+        (run {} exe)))
     ;; Match a separately compiled host's Boolean layout and callback ABI.
     (doseq [[lang std] [["c" "gnu89"] ["c" "c99"] ["c++" "c++17"]
                         ["objective-c" "c11"] ["objective-c++" "c++17"]]]
