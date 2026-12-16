@@ -5,15 +5,12 @@
 (defrecord NativeString [prefix text])
 (defn native-string? [x] (instance? NativeString x))
 
-(defrecord UnsignedLongLong [text])
-(defn unsigned-long-long? [x] (instance? UnsignedLongLong x))
-
-(defrecord FloatLiteral [text])
-(defn float-literal? [x] (instance? FloatLiteral x))
-
-;; Macro replacement preserves the radix and suffix for the native compiler.
-(defrecord MacroInteger [text])
-(defn macro-integer? [x] (instance? MacroInteger x))
+;; Preserve each token for emission. Dimensions and bounds also need its magnitude.
+(defrecord NumericLiteral [text suffix magnitude])
+(defn numeric-literal? [x] (instance? NumericLiteral x))
+(defn integer-literal? [x] (and (numeric-literal? x) (some? (:magnitude x))))
+(defn positive-integer? [x]
+  (and (integer-literal? x) (pos? (:magnitude x)) (not (str/starts-with? (:text x) "-"))))
 
 (defn fail [loc message]
   (throw (ex-info message loc)))
@@ -52,32 +49,24 @@
           (str (char (Integer/parseInt (subs escape 1) 16)))
           (fail loc (str "Invalid string escape \\" escape)))))))
 
+(def integer-pattern
+  #"[+-]?(0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)([uU](?:ll|LL|l|L)?|(?:ll|LL|l|L)[uU]?)?")
+
 (defn number-value [text loc]
-  (cond
-    ;; Keep native unsigned IDs intact above Long/MAX_VALUE.
-    (re-matches #"(?:0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)ULL" text)
-    (let [digits (subs text 0 (- (count text) 3))
-          hex? (re-find #"^0[xX]" digits)]
-      (try (Long/parseUnsignedLong (if hex? (subs digits 2) digits)
-                                   (cond hex? 16 (str/starts-with? digits "0") 8 :else 10))
-           (catch NumberFormatException _ (fail loc "Unsigned integer out of range")))
-      (with-meta (->UnsignedLongLong text) loc))
-
-    (re-matches #"[+-]?(?:0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)" text)
-    (try (Long/decode text)
-         (catch NumberFormatException _ (fail loc "Integer out of range")))
-
-    (re-matches #"[+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?[fF]" text)
-    ;; Preserve the spelling so the target compiler rounds once, including -0f.
-    (let [n (subs text 0 (dec (count text)))]
-      (with-meta (->FloatLiteral (str n (when-not (re-find #"[.eE]" n) ".0") "f")) loc))
-
-    (re-matches #"[+-]?\d+(?:\.\d*(?:[eE][+-]?\d+)?|[eE][+-]?\d+)" text)
-    (let [n (parse-double text)]
-      (when-not (Double/isFinite n) (fail loc "Double out of range"))
-      n)
-
-    :else (fail loc (str "Invalid number " text))))
+  (if-let [[_ digits suffix] (re-matches integer-pattern text)]
+    (let [hex? (re-find #"^0[xX]" digits)
+          radix (cond hex? 16 (str/starts-with? digits "0") 8 :else 10)
+          n (BigInteger. (if hex? (subs digits 2) digits) radix)]
+      (when (> (.bitLength n) 64) (fail loc "Integer out of range"))
+      (with-meta (->NumericLiteral text (some-> suffix str/lower-case) n) loc))
+    (let [[_ digits suffix] (re-matches #"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)([fFlL]?)" text)
+          short? (and digits (not (re-find #"[.eE]" digits)))]
+      (when (or (not digits) (and short? (not (#{"f" "F"} suffix))))
+        (fail loc (str "Invalid number " text)))
+      (when (and (empty? suffix) (not (Double/isFinite (parse-double digits))))
+        (fail loc "Double out of range"))
+      (with-meta (->NumericLiteral (if short? (str digits ".0" suffix) text)
+                                  (str/lower-case suffix) nil) loc))))
 
 (defn atom-value [text loc]
   (case text
@@ -89,7 +78,7 @@
       (re-find #"^[@L]\"" text)
       (with-meta (->NativeString (subs text 0 1) (string-value (subs text 1) loc)) loc)
       (str/starts-with? text "\"") (string-value text loc)
-      (re-find #"^[+-]?\d" text) (number-value text loc)
+      (re-find #"^[+-]?\.?\d" text) (number-value text loc)
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
       ;; Keep the prefix distinct from explicit deref and addr in type positions.
       (re-matches #"\*+" text) (with-meta (symbol text) loc)
@@ -178,9 +167,6 @@
                       (nil? token) (fail start (str "Unclosed " open ", expected " close))
                       (= text close) (collection-value open items (span start loc))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))
-                      (and (= open "#(") (= 2 (count items)) (= 'define (first items))
-                           (re-matches #"(?:0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)[uU]?" text))
-                      (recur (conj items (with-meta (->MacroInteger text) loc)))
                       :else (recur (append-form items token)))))))]
       (loop [forms []]
         (if-let [token (next-token)]

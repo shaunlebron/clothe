@@ -266,9 +266,9 @@ existing meaning before choosing syntax.
 | Question | Decision |
 | --- | --- |
 | What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. CJC adds no runtime, allocator or collection model. |
-| What should CJC know? | Lexical scope, rebinding, source positions, declaration types and operations that change meaning by target. Retain enough type information to choose a correct translation. |
+| What should CJC know? | Lexical scope, source positions, declaration types and operations that change meaning by target. Retain enough type information to choose a correct translation. |
 | Who understands a host header? | Its native compiler. CJC accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
-| Where do declaration types come from? | A direct literal carries its own type. Write `:- type` for every other initializer, including a copy of another local. This rule applies before expansion. `dotimes` defaults to `int`. Use `[i :- size_t, n]` for allocation-sized loops. |
+| Where do declaration types come from? | Only direct literals supply a type in `var`, `let` and `loop`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | Does `let` imply `const`? | No. Write `:const` explicitly when the native declaration needs it. |
 | Can every form target every language? | A module requesting both C and GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Use `#[...]` in Objective-C hosts. Keep C++ template definitions native. |
@@ -279,10 +279,9 @@ can become GLSL `mix`, scalar C arithmetic or a vector helper. Preserve the
 original operation order where rounding matters. The [CPU vector blend](../../src/_common/projection_math.h.cjc)
 uses `(1-t)*a + t*b` while the scalar expansion uses `a + t*(b-a)`. This is where
 type information buys something. Calling an existing C function named
-`fminf` needs no such decision. Check known signatures and pass other
-host calls through. Expression checks never supply a missing declaration. For example,
-`(var t 0f)` declares a float, while `(var next :- float (+ t 1f))`
-requires a type even though both operands are floats.
+`fminf` needs no such decision. Check arity for known functions and
+leave argument conversion to the host. For example,
+`(var t 0f)` and `(var next :- float (+ t 1f))` both declare floats.
 
 Keep native data layouts beside their operations. The CPU vector helpers
 use anonymous typedefs while the inverse mapping takes a pointer to a
@@ -375,8 +374,8 @@ one symbol can express the whole chain. For indexing and computed receivers,
 follow Sqwift's single-step and path forms. Use `get`, `set!` or `call` for one
 index or field and `get-in`, `set-in!` or `call-in` for a literal path. For example,
 `(get-in r [axis .lo])` emits `r[axis].lo`. The author writes `->points`
-when the receiver is a pointer. CJC checks declared array types at function calls.
-The target compiler checks assignments to elements. For a native table, include its header
+when the receiver is a pointer. The target compiler checks indexing,
+argument conversions and assignments to elements. For a native table, include its header
 once and use its name directly. Repeating a rank and an approximate element
 type in CJC let the two declarations drift. For example, the resolution
 table stores `unsigned short` values and CJC used to describe them as `int`.
@@ -448,7 +447,7 @@ protect a CJC guarantee, or repeat something the host already checks?
   shared vector signatures where they choose a C helper or GLSL operation.
 - **References and const values.** C++ permits both `int &` and
   `Count &` for an alias of `int`. Keep the constructor on the declaration
-  and check reads against the underlying type. Emit assignments to
+  and emit reads directly. Emit assignments to
   parameters, members and indexed elements directly. The host compiler
   knows which targets are writable and which conversions apply.
 - **Local storage.** A C output parameter can initialize an ordinary
@@ -1020,16 +1019,14 @@ In [Quake II](../../src/q2/flex/software.h.cjc),
 function-local statics. Preserve the cast to `size_t` before multiplication
 so the width and height are multiplied at the native allocation width.
 
-A function-local `static` scalar has the same literal type rule as `var`
-and keeps its value across calls. Require a literal initializer so the same
-source has constant initialization in C and C++. This keeps timers such as
+A function-local `static` scalar keeps its value across calls. The host
+compiler checks whether the initializer is legal. This keeps timers such as
 `(var :static released -1000.0)` beside the transition they track.
 
 After `defn`, `var` and `declare`, take leading keywords and strings up
 to the first symbol. Apply the same rule at the start of each `let` binding. Emit keywords without their colon and quote strings.
 This covers storage, function specifiers, shader stages, language linkage
-and host macros without a list of recognized identifiers. The compiler
-still checks the binding rules for static initializers and constants.
+and host macros without a list of recognized identifiers.
 
 Use `(defn :EMSCRIPTEN_KEEPALIVE ...)` on each WebGL camera function and
 the two [capture diagnostics](../../src/_common/capture_debug.h.cjc)
@@ -1056,7 +1053,7 @@ length argument. Keep the caller's and callee's declared lengths consistent.
 Use the same array form for additional dimensions. A pointer to a row
 wraps the row type in `(* ...)`. Quake II can choose between four and six
 rows because each row has two floats. The caller keeps the count.
-Use a named integer of the index type for a variable `dotimes` bound so the loop
+Use a name for a variable `dotimes` bound so the loop
 test stays simple and cannot repeat a call expression.
 
 Native recursion uses the declared function signature and the host call

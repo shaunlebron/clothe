@@ -222,11 +222,11 @@ Chains such as `camera->position.x` and computed receivers such as
 evaluated once per access. Use `set!` for writes. The native compiler
 checks member names, access operators and const restrictions.
 
-In `var`, `let` and `loop`, omit the type only when the initializer
-is a literal. Native examples include `64` (int), `0f` (float), `1e-5`
-(double) and `false` (bool). Shared C/GLSL math accepts unsuffixed
-floating-point literals. An explicit type is always allowed if it matches.
-Variables, fields, calls, casts and arithmetic require a declared type.
+In `var`, `let` and `loop`, omit `:- type` only for a direct
+numeric or Boolean literal. Names, calls and arithmetic require an explicit
+type. Where the target supports deduction, `(var x :- auto (compute))`
+leaves it to the target compiler. Each `doseq` item still requires a type.
+
 An annotation declares storage without inserting a cast. Use an explicit
 conversion such as `(float elapsed)` when the expression needs a cast.
 
@@ -238,17 +238,19 @@ conversion such as `(float elapsed)` when the expression needs a cast.
   (fmaxf distance 0f))
 ```
 
-CJC checks known expression types and uses them to select operations
-such as `mix`. The host compiler checks field access and
-unknown native calls.
+For example, `(var x :- unsigned 0)` emits `unsigned x = 0;`.
+The host compiler handles conversions in initializers, calls, arithmetic,
+assignments and returns. Keep an explicit cast when it changes the
+operation, such as `(bit-shift-left (unsigned 1) bit)`. CJC still needs
+the operand type to choose a shared C helper for `mix`.
 
 ## Calling native code
 
 A native-only module may call external functions by name in expressions
 and as statements. Provide declarations through an included header or the
 enclosing source file. The native compiler checks external names and arguments.
-CJC still validates its own operators, intrinsic signatures and calls to
-earlier definitions. Shared C/GLSL modules require known functions on both
+CJC checks the number of operands for its operators and the argument
+count for known functions. Shared C/GLSL modules require known functions on both
 targets. Standalone GLSL and Metal calls use the shader compiler's own
 overloads.
 
@@ -399,7 +401,7 @@ types. For example, `(> (std/vector int) *)` points to a vector.
 
 The first array holds pointers to read-only floats. The second has
 fixed pointers to writable floats. The last is a pointer to a row.
-Both spellings use the same type checker. See the
+Both spellings use the same declaration parser. See the
 [formatting rule](../../FORMATTING.md#cjc-type-threading).
 
 ### Pointers, references and aliases
@@ -481,16 +483,26 @@ a void function. The host compiler validates C expressions and conversions.
 
 ## Native literals and math
 
-Use the C suffix `ULL` for unsigned long long values, including IDs
-above the signed 64-bit limit. The reader checks the 64-bit range
-and preserves decimal, octal and hexadecimal spellings. For example,
-`(var high 0x992C8EAEA95811E5ULL)` declares an unsigned long long.
-This suffix is native-only.
+The reader preserves integer radix, suffix case, decimal digits, exponents
+and signed zero. The shorthand `1f` emits `1.0f`. Use the suffixes supported
+by the target language.
 
-Use `0.5f` for a native float and `0.5` for a double. Decimal exponents
-and uppercase `F` work too. The reader accepts `1f` and emits `1.0f`.
-It preserves decimal digits and signed zero so the target compiler
-rounds the literal directly. Use `(float expression)` for a conversion.
+| Literal | Inferred native type |
+|---|---|
+| `42`, `052`, `0x2A` | `int` |
+| `42U` | `unsigned` |
+| `42L`, `42UL` | `long`, `unsigned long` |
+| `42LL`, `42ULL` | `long long`, `unsigned long long` |
+| `0.5f`, `0.5`, `0.5L` | `float`, `double`, `long double` |
+| `true`, `false` | `bool` |
+
+Integer magnitudes must fit in 64 bits. Give an explicit type when the
+magnitude exceeds the signed or unsigned 32-bit range for its suffix,
+or use `LL` or `ULL` for a corresponding 64-bit value.
+For example, `(var high 0x992C8EAEA95811E5ULL)` preserves the full ID.
+
+In shaders, `0.5` declares a `float`. Shared math emits `double` in C
+and `float` in GLSL. Use `(float expression)` for a native conversion.
 
 ```clojure
 #(include :<> "math.h")
@@ -526,9 +538,9 @@ struct named by a typedef. For a tag, declare the struct before functions, for e
 `(var r :- (struct flex-range))` needs its fields written before use.
 `(var :static last :- (struct flex-stock-cache))` starts zeroed and persists
 across calls within the translation unit. Both forms also accept arrays.
-For a function-local scalar that persists, give `var :static` a literal value,
-as in `(var :static progress 0f)` or `(var :static released :- double -1000.0)`.
-Its value is mutable. Calls and other expressions cannot initialize it.
+For a function-local scalar that persists, use `var :static`,
+as in `(var :static progress :- float 0f)` or `(var :static released :- double -1000.0)`.
+The host compiler checks which initializers are legal for static storage.
 
 For Objective-C messages, put the receiver first. Always use a keyword
 for the method. A keyword by itself sends a zero-argument message. Each
@@ -723,7 +735,7 @@ compares the entire baker output with the checked-in table.
   Bind more complex expressions in a `let` first.
 - A native function can end in a `loop` with one typed accumulator,
   as in `(loop [i 1] (if (< i n) (recur (* i 2)) i))`. A tail
-  `recur` assigns a value of the same type and continues the C loop.
+  `recur` assigns the value to the accumulator and continues the C loop.
   A value in that position returns from the function.
 - Loop branches support native `if` conditions and single-binding `let`.
   Boolean `and` and `or` short-circuit. Use `float` to convert native integers, doubles or booleans to float.
@@ -887,17 +899,17 @@ compiled code. The template marker disappears before native compilation.
 - `#(include "resolution_table.h" :refer [flex-density])` documents the table.
   Write `(get-in flex-density [i j k group])` to read the table. The native
   compiler uses the header to check the access, including whether a write
-  is legal. CJC checks known index types. It cannot check bounds or tell
-  whether a partial access was intentional.
+  is legal. CJC preserves the index expression and adds no bounds checks.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
   Use `(enum [Slots 32] [TagWidth 137])` for explicit values. The native
   compiler evaluates constant expressions such as `(sizeof Request)`.
 - For native C++ ranges, `(doseq [row :- (> Row const &), rows
   x :- int, (row.items)] (visit x))` nests two range-based loops. Each
   item needs a type. Use `continue` or `break` for the innermost loop.
-- `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive
-  literal or an `int` name as the bound. For `unsigned` or `size_t` counts,
-  match the index type, as in `(dotimes [i :- unsigned, n] ...)`. To evaluate a call once,
+- `(dotimes [group 4] ...)` introduces a scoped `int` index. A positive
+  integer literal supplies its type, so `[i 8U]` declares an unsigned index.
+  A named bound defaults to an `int` index regardless of the bound's type.
+  Override it with `[i :- unsigned, n]` or `[i :- size_t, n]`. To evaluate a call once,
   bind it with `var` or `let` first. The loop compares against the name each time.
   `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
@@ -907,8 +919,8 @@ compiled code. The template marker disappears before native compilation.
   runtime bounds checks.
 - Use `a :- [(const float) 3]` for a read-only input.
   `(get a i)` reads an element. Writable arrays can also be read and
-  passed to read-only parameters. CJC checks element types and lengths
-  between known functions. Native callers remain responsible for capacity.
+  passed to read-only parameters. Check the buffer length at the call
+  site. C array parameters can decay to pointers and lose their length. Native callers remain responsible for capacity.
 - `(var stock :- [(const float) 4] [(- sx) sx (- sy) sy])` emits a
   local array with a C brace initializer. Supply one expression per element.
   Use `const` on the element to prevent writes.

@@ -793,7 +793,7 @@ int main(void) {
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
-    (let [code (emit "" "(var :static enabled true) (defn disable :- void [] (set! enabled false))")]
+    (let [code (emit "" "(var :static enabled :- bool true) (defn disable :- void [] (set! enabled false))")]
       (assert (str/includes? code "static bool enabled = true;"))
       (assert (str/includes? code "enabled = false;")))
     (let [forms (compiler/read-forms "(defn enabled :- bool [x :- bool] x)")]
@@ -1067,7 +1067,6 @@ int main(void) {
                  "(defn f :- void [] (run (objc/block :- int [x :- int, x :- int] x)))"
                  "(defn f :- void [] (while true (run (cpp/lambda :- void [] (break)))))"
                  "(defn f :- void [] (while true (run (objc/block :- void [] (break)))))"
-                 "(defn f :- void [] (run (objc/block :- int [] 1.5)))"
                  "(var :static :thread_local x :- (objc/unsafe-unretained int)) (defn f :- void [] (run))"
                  "(defn f :- void [] (var x :- (objc/weak int) 1))"
                  "(defn f :- void [] (var x :- (objc/weak id id) obj))"
@@ -1085,7 +1084,6 @@ int main(void) {
                  "(defn f :- int [cb :- (fn int [])] 0)"
                  "(defn f :- (* [int 3]) [] 0)"
                  "(defn f :- Pair [] (init Pair x y))"
-                 "(defn f :- Pair [] (init :- Other 0))"
                  "(defn f :- Pair [] (init :- Pair))"]]
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
 
@@ -1105,17 +1103,18 @@ int main(void) {
   (let [literal (first (compiler/read-forms "  @\"a\\\"b\""))]
     (assert (= "a\"b" (:text literal)))
     (assert (= 3 (:col (meta literal)))))
-  (let [[message] (compiler/read-forms "; #[ignored label]\n  #[#[a :device] :bind (get xs 0)]")]
-    (assert (= '(objc/send (objc/send a :device) :bind (get xs 0)) message))
+  (let [[message] (compiler/read-forms "; #[ignored label]\n  #[#[a :device] :bind (get xs i)]")]
+    (assert (= '(objc/send (objc/send a :device) :bind (get xs i)) message))
     (assert (= {:row 2 :col 3} (select-keys (meta message) [:row :col])))
     (assert (= 5 (:col (meta (second message))))))
   (let [[name arg data] (compiler/read-forms "^:constructor run, cam->view.x {:values [0x1f +1 -2 1e3 true false 012 -0x20]}")]
     (assert (and (= name 'run) (:constructor (meta name)) (= 1 (:col (meta name)))))
     (assert (= 'cam->view.x arg))
-    (assert (= {:values [31 1 -2 1000.0 true false 10 -32]} data)))
+    (assert (= ["0x1f" "+1" "-2" "1e3" "true" "false" "012" "-0x20"]
+               (mapv #(or (:text %) (str %)) (:values data)))))
   (assert (= ["a\n\";#(when X)\\\t" 'std/move '/]
              (compiler/read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
-  (assert (= ["-0.0f" "1.234567890123456789f" "1e-05f"]
+  (assert (= ["-0.0f" "1.234567890123456789F" "1e-05f"]
              (mapv :text (compiler/read-forms "-0f,1.234567890123456789F 1e-05f"))))
   (doseq [[source col] [["@foo" 1] ["@\"open" 1] ["*1" 1] ["&nil" 1] ["&&View" 1]
                         ["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2]
@@ -1135,11 +1134,10 @@ int main(void) {
     (assert (str/includes? code "return fminf(1, (fabsf(x) / 0.5f));"))
     (let [[s name x y z after] (compiler/read-forms
                                  "\" 0.25f \" gain-1f -0.0f 1f 1.25e-3F after ; 2f\n")]
-      (assert (= [" 0.25f " 'gain-1f "-0.0f" "1.0f" "1.25e-3f"]
+      (assert (= [" 0.25f " 'gain-1f "-0.0f" "1.0f" "1.25e-3F"]
                  [s name (:text x) (:text y) (:text z)]))
       (assert (= 37 (:col (meta after))) (meta after)))
-    (doseq [[target source] [[:c "(defn f :- double [] 0.5f)"]
-                             [:glsl "(defn f :- double [] (min 1.0))"]
+    (doseq [[target source] [[:glsl "(defn f :- double [] (min 1.0))"]
                              [:glsl "(defn f :- double [] (atan2 1.0))"]
                              [:c "(defn f :- float [] 0.5M)"]
                              [:glsl "(defn f :- double [] (float 1f))"]
@@ -1155,9 +1153,25 @@ int main(void) {
            [:c "float" "(let [x 1f y :- float, x] y)" "(let [x :- float, 1f y :- float, x] y)"]
            [:c "int" "(loop [x 1] (let [y 2] (+ x y)))"
                      "(loop [x :- int, 1] (let [y :- int, 2] (+ x y)))"]
-           [:glsl "double" "(let [x 1e-5] x)" "(let [x :- double, 1e-5] x)"]]]
+           [:c "double" "(let [x 1e-5] x)" "(let [x :- double, 1e-5] x)"]]]
     (let [emit #(compiler/emit target (compiler/read-forms (str "(defn f :- " result " [] " % ")")) {})]
-      (assert (= (emit explicit) (emit short)) short))))
+      (assert (= (emit explicit) (emit short)) short)))
+  (doseq [[token type] [["0xFF" "int"] ["077u" "unsigned"] ["1L" "long"] ["2ul" "unsigned long"]
+                        ["3ll" "long long"] ["4LLU" "unsigned long long"] ["1.25L" "long double"]
+                        ["1e-5" "double"] [".5F" "float"]]]
+    (let [code (compiler/emit :c (compiler/read-forms (str "(var x " token ")")) {})]
+      (assert (str/includes? code (str type " x = " token ";")) code)))
+  (let [forms (compiler/read-forms "(defn f :- double [] (let [x 0.5] (mix x x x)))")]
+    (doseq [[target type] [[:c "double"] [:glsl "float"]]]
+      (assert (str/includes? (compiler/emit target forms {:shared? true}) (str type " x = 0.5;")))))
+  (doseq [target [:glsl :metal]]
+    (let [forms (compiler/read-forms "(defn f :- float [] (var x 0.5) x)")]
+      (assert (str/includes? (compiler/emit target forms {:shader-module? true}) "float x = 0.5;"))))
+  (let [code (compiler/emit :c (compiler/read-forms
+                                "(defn f :- void [count :- size_t] (var x :- auto (compute))
+                                   (dotimes [i 8U j 4 k count] (use x i j k)))") {})]
+    (doseq [fragment ["auto x = compute();" "unsigned i = 0; i < 8U" "int j = 0; j < 4" "int k = 0; k < count"]]
+      (assert (str/includes? code fragment) code))))
 
 (defn dependency-tests []
   (assert (= "#define ENTRY fn_12\n\n#define OFFSET 0x00a0u\n\n#define ENABLED 1\n\n#define OPTION \"NAME\"\n"
@@ -1240,7 +1254,6 @@ int main(void) {
                "(defn f :- int [] (call handlers [0]))"
                "(defn f :- int [] (call-in handlers []))"
                "(defn f :- int [] (call-in handlers 0))"
-               "(defn f :- void [] (call-in handlers [0.5 .update]))"
                "(defn f :- int [] ((get handlers 0) 1))"
                "(defn call-in :- int [] 0)"
                "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1))"
@@ -1251,8 +1264,6 @@ int main(void) {
                "#(include \"extra.h\" :refer [x :- int]) (defn f :- int [] 0)"
                "#(include \"extra.h\" :refer [host/x]) (defn f :- int [] 0)"
                "#(include \"extra.h\" :refer [x] :refer [y]) (defn f :- int [] 0)"
-               "(defn write :- void [p :- (* float)] (set! (deref p) 1f))
-                (defn f :- void [p :- (* (const float))] (write p))"
                "(defn f :- int [p :- (* (const camera extra))] 1)"
                "(defn f :- void [p :- (* (typedef Pair extra))] (return))"
                "(defn f :- void [p :- (* (typedef Pair))] (return))"
@@ -1264,30 +1275,19 @@ int main(void) {
                "(defn f :- int [a :- [int 3]] (get a 0 1))"
                "(defn f :- int [a :- [int 3]] (get-in a []))"
                "(defn f :- int [a :- [int 3]] (get-in a 0))"
-               "(defn f :- int [a :- [int 3]] (get-in a [.x]))"
                "(defn f :- void [a :- [int 3]] (set-in! a [0]))"
                "(defn f :- void [a :- [int 3]] (set-in! a [] 1))"
                "(defn f :- void [a :- [int 3]] (set! a 0 1 2))"
                "(defn f :- void [out :- [int 0]] (set! out 0 1))"
-               "(defn f :- int [a :- [int 3]] (get-in a [0 1]))"
-               "(defn f :- int [a :- [int 3]] (get a 0.5))"
                "(defn f :- int [] (var a :- [(const int) 3]) (get a 0))"
                "(defn f :- int [] (var a :- [int 2] [1]) (get a 0))"
                "(defn f :- int [] (var :static a :- [int 2 2] [[1] [2 3 4]]) 1)"
                "(defn f :- int [] (var :static a :- [int 2 0] [[] []]) 1)"
                "(defn f :- int [a :- (* [int])] 1)"
-               "(defn f :- int [a :- [int 2 2]] (var p :- (* [int 3]) a) 0)"
-               "(defn f :- int [a :- [(const int) 2 2]] (var p :- (* [int 2]) a) 0)"
-               "(defn f :- void [] (dotimes [i (count-rows)] (break)))"
-               "(defn f :- int [] (var a :- [int 2] [1 2.0]) (get a 0))"
-               "(defn f :- void [a :- [float 3]] (set! a 0 1f))
-                (defn g :- void [x :- [(const float) 3]] (f x))"
-               "(defn f :- int [a :- [int 3]] (get a 0))
-                (defn g :- int [x :- [int 2]] (f x))"
+               "(defn f :- void [] (dotimes [i :- int, (count-rows)] (break)))"
                "(defn f :- void [out :- [int n]] (set! out 0 1))"
                "(defn f :- int [] (var p :- (struct a) (init :- (struct a b) 1)) p.x)"
                "(defn f :- int [x :- Flags] (bit-or x 1 2))"
-               "(defn f :- int [] (bit-not (unsigned 1)))"
                "(defn f :- int [] (bit-shift-left 2))"
                "(defn f :- int [] (f 1))"
                "(defn f [x :- float] x)"
@@ -1302,19 +1302,18 @@ int main(void) {
                "(defn f :- int [] (invalid..ns/name))"
                "(defn f :- int [] (later)) (defn later :- int [] 1)"
                "(defn f :- int [] 1) (defn g :- int [] (f 1))"
-               "(defn f :- void [] (log-value 1)) (defn g :- int [] (f))"
                "(defn f :- int [] (min (return) 1))"
                "(defn f :- float [x :- (typedef A B)] x.a)"
                "(defn f :- int [p :- (> sample struct *)] (var y p->field) y)"
                "(defn f :- int [p :- (> sample struct *)] p->)"
                "(defn f :- int [p :- (> sample struct *)] p..value)"
                "#(include \"table.h\" [table :- int, 2]) (defn f :- int [] 0)"
-               "(defn f :- int [] (get-in table [0 1.0]))"
                "(defn f :- void [my-table :- [(const int) 2]] (set! my_table 0 1))"
                "(defn f :- void [out :- [int]] (set! out 0 1))"
                "(defn f :- void [] (case 1))"
                "(defn f :- void [] (case 1 2 (return) 2 (return)))"
                "(defn f :- void [] (case 1 (+ 1 2) (return)))"
+               "(var x 2147483648)"
                "(defn f :- void [] (dotimes [i -1] (break)))"
                "(defn f :- void [] (dotimes [i 1 j] (break)))"
                "(defn f :- void [] (dotimes [i 1 j 0] (break)))"
@@ -1333,10 +1332,6 @@ int main(void) {
                "(defn f :- int {:fn-prefix \"bad\"} [] 1)"
                "(defn f :- int {:typo API} [] 1)"
                "(defn f :- int [] (var a :- [int (+ 2 3)]) 0)"
-               "(defn f :- void [n :- size_t] (dotimes [i n] (break)))"
-               "(defn f :- void [n :- int] (dotimes [i :- size_t, n] (break)))"
-               "(defn f :- int [n :- int] (var :static x :- int n) x)"
-               "(defn f :- int [] (var :static x :- int (next-value)) x)"
                "(var :static :constexpr x :- int) (defn f :- int [] x)"
                "(static_assert) (defn f :- int [] 1)"
                "(static_assert true false) (defn f :- int [] 1)"
@@ -1376,9 +1371,9 @@ int main(void) {
       (assert (try (compiler/compile-module (compiler/read-module input) "test.h.cjc" {:standalone true})
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
-  (doseq [body ["(when (< 1 2) (return 1.0)) 0" "(if (< 1 2) (return 1)) 0"
+  (doseq [body ["(if (< 1 2) (return 1)) 0"
                 "(var i :- void) 0" "(var i :- (const int)) 0"
-                "(let [a :- int, 1 b :- float] a)" "(var i :- float 1) i"
+                "(let [a :- int, 1 b :- float] a)"
                 "(var ^int i :- int 1) i" "(break) 0" "(continue) 0"
                 "(var i :- int 0) (var i :- int 2) i"
                 "(while 1) 0" "(if 1 2) 0"
@@ -1427,9 +1422,7 @@ int main(void) {
                                   [:c "(defn f :- double [] (f))" {:shared? true}]
                                   [:glsl "(defn f :- double [] (var x 1.0) x)" {}]
                                   [:glsl "(defn f :- double [] (while (< 0.0 1.0) (break)) 1.0)" {}]
-                                  [:c "(defn f :- int [] (loop [i :- int, 1] (recur 1.0)))" {}]
                                   [:c "(defn f :- int [] (loop [i :- int, 1] (+ (recur i) 1)))" {}]
-                                  [:c "(defn f :- int [] (loop [i :- int, 1] (if (< i 2) (recur 2) 1.0)))" {}]
                                   [:c "(defn f :- int [x-y :- int] (loop [x_y :- int, 1] x_y))" {}]
                                   [:glsl "(defn f :- double [] (loop [x :- double, 1.0] x))" {}]
                                   [:glsl "(defn f :- double [state :- (* flex-endpoint)] state->progress)" {}]
@@ -1553,6 +1546,64 @@ int main(void) {
         (assert (= expected (compile-one :c body)))
         (assert (= 'when (first (:form (ex-data (failure #(compile-one :cpp body)))))))))))
 
+(defn conversion-tests [dir]
+  (let [forms (compiler/read-forms "(defn f :- vec2 [p :- vec2, x :- double] (mix (* p x) p x))")
+        emit #(compiler/emit % forms {:shared? true :vector-names '{:vec2 V :mix2 mix2 :scale2 scale2}})]
+    (assert (str/includes? (emit :c) "mix2(scale2(p, x), p, x)"))
+    (assert (str/includes? (emit :glsl) "mix((p * x), p, x)")))
+  ;; These forms all have a native spelling. Some require a diagnostic from the host.
+  (doseq [body ["(defn f :- void [] (run (objc/block :- int [] 1.5)))"
+                "(defn f :- Pair [] (init :- Other 0))"
+                "(defn f :- void [] (call-in handlers [0.5 .update]))"
+                "(defn write :- void [p :- (* float)] (set! (deref p) 1f))
+                (defn f :- void [p :- (* (const float))] (write p))"
+                "(defn f :- int [a :- [int 3]] (get-in a [.x]))"
+                "(defn f :- int [a :- [int 3]] (get-in a [0 1]))"
+                "(defn f :- int [a :- [int 3]] (get a 0.5))"
+                "(defn f :- int [a :- [int 2 2]] (var p :- (* [int 3]) a) 0)"
+                "(defn f :- int [a :- [(const int) 2 2]] (var p :- (* [int 2]) a) 0)"
+                "(defn f :- int [] (var a :- [int 2] [1 2.0]) (get a 0))"
+                "(defn f :- void [a :- [float 3]] (set! a 0 1f))
+                (defn g :- void [x :- [(const float) 3]] (f x))"
+                "(defn f :- int [a :- [int 3]] (get a 0))
+                (defn g :- int [x :- [int 2]] (f x))"
+                "(defn f :- int [] (bit-not (unsigned 1)))"
+                "(defn f :- void [] (log-value 1)) (defn g :- int [] (f))"
+                "(defn f :- int [] (get-in table [0 1.0]))"
+                "(defn f :- void [n :- size_t] (dotimes [i :- int, n] (break)))"
+                "(defn f :- void [n :- int] (dotimes [i :- size_t, n] (break)))"
+                "(defn f :- int [n :- int] (var :static x :- int n) x)"
+                "(defn f :- int [] (var :static x :- int (next-value)) x)"]]
+    (assert (seq (compiler/emit :c (compiler/read-forms body) {})) body))
+  (let [emit #(compiler/emit :c (compiler/read-forms %) {})
+        code (emit "(var :static initial :- unsigned 0)
+                    (defn next-count :- unsigned [x :- unsigned] (+ x 1))
+                    (defn probe :- double []
+                      (var x :- unsigned 0)
+                      (var a :- [unsigned 2] [0 1])
+                      (let [step :- float 1]
+                        (when initial (return 0))
+                        (loop [i :- unsigned 0]
+                          (if (< i (next-count 1))
+                            (recur (+ i (get a 1)))
+                            (+ x i step)))))")
+        source (fs/file dir "conversions.c")
+        exe (fs/file dir "conversions")]
+    (doseq [line ["static unsigned initial = 0;" "unsigned x = 0;" "float step = 1;"
+                  "unsigned i = 0;" "next_count(1)" "return 0;"]]
+      (assert (str/includes? code line) code))
+    (spit source (str code "int main(void) { return probe() != 3; }\n"))
+    (doseq [lang ["c" "c++"]]
+      (run {} "clang" "-x" lang "-Wall" "-Werror" source "-o" exe)
+      (run {} exe))
+    (doseq [bad ["(defn f :- int [p :- int*] (get p 0.5))"
+                 "(defn f :- int [p :- int*] (get p 0)) (defn g :- int [] (f 1.5))"
+                 "(defn f :- int* [] 1.5)"]]
+      (spit source (emit bad))
+      (let [{:keys [exit err]} (p/shell {:continue true :shutdown p/destroy :err :string}
+                                        "clang" "-fsyntax-only" (str source))]
+        (assert (and (pos? exit) (str/includes? err "error:")) err)))))
+
 (defn assignment-tests [dir]
   ;; Host compilers decide which assignments are legal. CJC must emit them all.
   (doseq [body ["(defn f :- int [] (let [saved 0] (set! saved 1) saved))"
@@ -1650,6 +1701,7 @@ int main(void) {
     (assert (try (compiler/read-forms bad :c) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
 
 (defn check! [dir]
+  (conversion-tests dir)
   (assignment-tests dir)
   (specifier-tests)
   (dialect-tests)
