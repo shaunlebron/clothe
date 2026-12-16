@@ -693,7 +693,7 @@ compares the entire baker output with the checked-in table.
   for an immutable binding in the current block. Declare a mutable
   local with `(var size 64)` and assign with `(set! size (* size 2))`.
   The last form returns the result.
-- Native statements include `while` and `when` with boolean conditions.
+- Native statements include `while` and `when` with native truth tests.
   Native `(case side LEFT (turn-left) RIGHT (turn-right) (straight))` evaluates
   the selector once. Each integer or enum label takes one statement and
   ends the branch automatically. The final default statement is optional.
@@ -715,10 +715,14 @@ compares the entire baker output with the checked-in table.
   as in `(loop [i 1] (if (< i n) (recur (* i 2)) i))`. A tail
   `recur` assigns a value of the same type and continues the C loop.
   A value in that position returns from the function.
-- Loop branches support boolean `if` conditions and single-binding `let`.
+- Loop branches support native `if` conditions and single-binding `let`.
   Boolean `and` and `or` short-circuit. Use `float` to convert native integers, doubles or booleans to float.
 - For native integers, binary `+`, `-`, `*`, `rem` and `quot` follow C `int` arithmetic.
   Division truncates toward zero. `rem` emits `%` and follows the dividend’s sign. Inputs must avoid overflow and zero divisors.
+
+Native `if`, `cond`, `when`, `while`, `and`, `or` and loop tests use host
+truth rules. For example, `(if p 1 0)` tests a pointer and
+`(when (bit-and flags 1) (draw))` tests a mask. Shared math uses Boolean tests.
 
 Native-only code accepts `true` and `false` as boolean values and
 `unsigned` as a type or conversion from `int`. Use `bit-not`, binary

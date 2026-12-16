@@ -440,6 +440,10 @@ protect a CJC guarantee, or repeat something the host already checks?
   scalar, pointer or aggregate through its address. Only vectors in type
   position need array bounds checks. A pointer to const data is writable
   even though its pointee is read-only.
+- **Native tests and masks.** Emit the same operator for a literal and
+  a named mask. Only the host knows which aliases support bit operations
+  and contextual conversion to Boolean. Preserve short-circuit evaluation
+  and use the same truth rules in a ternary, statement or loop.
 - **Host variables.** Resolve CJC bindings first. In native-only modules,
   pass remaining identifiers through for reads and writes just as we do
   for external calls. Quake can assign to `sprite-width` and Manifold to

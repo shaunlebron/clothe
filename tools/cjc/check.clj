@@ -792,6 +792,24 @@ int main(void) {
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
+    (let [flags (emit "" "(defn matches :- int [x :- Flags, p :- int*]
+                            (when p (set! *p (bit-and x 1)))
+                            (while p (break))
+                            (if (and p (bit-and x MASK)) (return 1) (return 0))
+                            0)
+                          (defn present :- int [p :- int*] (if p 1 0))
+                          (defn count-if :- int [p :- int*]
+                            (loop [i 0] (if p (if i i (recur 1)) 0)))")]
+      (spit source (str "typedef int Flags;\n#define MASK 1\n" flags
+                        "int main(void) {
+                           int x, i;
+                           for (i = 0; i < 4; ++i)
+                             if (matches(i, &x) != (i & MASK) || x != (i & 1)) return 1;
+                           return matches(1, 0) || present(0) || !present(&x)
+                               || count_if(0) || !count_if(&x);
+                         }"))
+      (run {} "cc" "-std=c99" source "-o" exe)
+      (run {} exe))
     (let [storage (emit "" "(defn read-out :- int []
                               (var x :- int)
                               (var p :- int*)
@@ -1237,7 +1255,7 @@ int main(void) {
                 (defn g :- int [x :- [int 2]] (f x))"
                "(defn f :- void [out :- [int n]] (set! out 0 1))"
                "(defn f :- int [] (local p :- (struct a) (init :- (struct a b) 1)) p.x)"
-               "(defn f :- int [] (bit-or 1 1.0))"
+               "(defn f :- int [x :- Flags] (bit-or x 1 2))"
                "(defn f :- int [] (bit-not (unsigned 1)))"
                "(defn f :- int [] (bit-shift-left 2))"
                "(defn f :- int [] (f 1))"
@@ -1340,7 +1358,7 @@ int main(void) {
                 "(var p :- (> int const *)) (set! *p 1) 0" "(let [a :- int, 1 b :- float] a)" "(local i :- float 1) i"
                 "(local ^int i :- int 1) i" "(break) 0" "(continue) 0" "(var i :- int 0) (set! i 1.0) i"
                 "(let [i :- int, 0] (set! i 1) i)" "(var i :- int 0) (var i :- int 2) i"
-                "(while 1 (break)) 0"
+                "(while 1) 0" "(if 1 2) 0"
                 "(var i :- int 0) (when (< i 1) (break)) i" "(min (+ 1 2) 3)"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str "(defn f :- int [] " body ")")) {})
                  false

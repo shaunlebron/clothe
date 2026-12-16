@@ -142,6 +142,9 @@
 (def bit-operators
   '{bit-and "&" bit-or "|" bit-xor "^" bit-shift-left "<<" bit-shift-right ">>"})
 
+(defn condition? [ctx t]
+  (or (:native? ctx) (= 'bool t) (= :native t)))
+
 (defn signature [{:keys [target functions native?] :as ctx} op [a b c :as types]]
   (let [scalar? (#{'double 'float} a)
         integer? (and (= target :c) (= a 'int))]
@@ -164,10 +167,13 @@
       (addr deref) (when (and native? (= 1 (count types))) [:native a])
       not (when (and native? (= 1 (count types))) ['bool a])
       unsigned (when (and native? (= types '[int])) '[unsigned int])
-      bit-not (when (and native? (#{'int 'unsigned} a)) [a a])
+      bit-not (when (and native? (= 1 (count types))) [(or (#{'int 'unsigned} a) :native) a])
       (bit-and bit-or bit-xor bit-shift-left bit-shift-right)
-      (when (and native? (= 2 (count types)) (every? #{'int 'unsigned} types))
-        [(if (or (#{'bit-shift-left 'bit-shift-right} op) (= a b)) a 'unsigned) a b])
+      (when (and native? (= 2 (count types)))
+        [(cond
+           (not-every? #{'int 'unsigned} types) :native
+           (or (#{'bit-shift-left 'bit-shift-right} op) (= a b)) a
+           :else 'unsigned) a b])
       (quot rem) (cond
                    (and native? (= 2 (count types)) (every? #{'int 'unsigned} types))
                    [(if (= a b) a 'unsigned) a b]
@@ -181,7 +187,7 @@
                       (and (= target :c) (#{'int 'float 'double} a) (#{'int 'float 'double} b))
                       ['bool a b]
                       scalar? ['bool a a])
-      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #(or (#{'bool :native} %) (host-name? %)) types))
+      (and or) (when (and (= target :c) (<= 2 (count types)) (every? #(condition? ctx %) types))
                  (cons 'bool types))
       double (when (and native? (#{'float 'int} a)) ['double a])
       int (when (and (= target :c) scalar?) ['int a])
@@ -189,7 +195,7 @@
       (min max) (when (or scalar? integer?) [a a a])
       float (when (and (= target :c) (#{'double 'int 'bool} a)) ['float a])
       mix (when (and (= a b) (#{'double 'vec2 'vec3} a)) [a a a 'double])
-      if (when (and (#{'int 'bool} a) b (= (decay b) (decay c))) [(decay b) a b c])
+      if (when (and (condition? ctx a) b (= (decay b) (decay c))) [(decay b) a b c])
       (or (functions op) (when (external-call? ctx op) (cons :native types))))))
 
 ;; Native members and unregistered calls have no CJC schema. Keep their type unknown until a
@@ -243,9 +249,7 @@
                    float (when (= 1 n) 'float)
                    int (when (= 1 n) 'int)
                    unsigned (when (= 1 n) 'unsigned)
-                   (bit-and bit-or bit-xor bit-shift-left bit-shift-right)
-                   (when (and (= n 2) (every? #(or (#{:native 'int 'unsigned} %) (host-name? %)) types)) :native)
-                   if (when (and (= 3 n) (#{'bool 'int :native} (first types)))
+                   if (when (= 3 n)
                         (let [[_ yes no] types]
                           (cond
                             (= (decay yes) (decay no)) (decay yes)
@@ -365,7 +369,7 @@
 (defn named-call [ctx locals [op & args :as form] statement?]
   (let [nodes (mapv #(expression ctx locals %) args)
         types (mapv #(let [t (:type %)] (if (:spelling t) :native t)) nodes)
-        [result & params] (or (native-signature op types) (signature ctx op types))]
+        [result & params] (or (when (:native? ctx) (native-signature op types)) (signature ctx op types))]
     (check (and result (or statement? (not= 'void result)) (= (count types) (count params))
                 (every? true? (map compatible? params types))
                 (not (and (some #{:native} types) (#{'min 'max 'mix} op))))
@@ -557,7 +561,7 @@
              :body (loop-tail ctx scope x result (last form))})
       if (let [[_ test yes no] form
                pred (expression ctx env test)]
-           (check (and (= 4 (count form)) (= 'bool (:type pred))) "Invalid loop condition" form)
+           (check (and (= 4 (count form)) (condition? ctx (:type pred))) "Invalid loop condition" form)
            (let [a (loop-tail ctx env x result yes)
                  b (loop-tail ctx env x result no)]
              (if (and (:return a) (:return b))
@@ -627,7 +631,7 @@
           {:op :return :value value}))
       if
       (let [test (expression ctx env arg)]
-        (check (and (compatible? 'bool (:type test)) (= 2 (count body))) "Expected condition and two statements" form)
+        (check (and (condition? ctx (:type test)) (= 2 (count body))) "Expected condition and two statements" form)
         {:op :when :test test
          :body (analyze-block ctx env [(first body)])
          :otherwise (analyze-block ctx env [(second body)])})
@@ -704,7 +708,7 @@
          :otherwise (when two? (analyze-block ctx env [(second body)]))})
       :conditional
       (let [test (expression ctx env (:expr parsed))]
-        (check (compatible? 'bool (:type test)) "Expected condition and body" form)
+        (check (condition? ctx (:type test)) "Expected condition and body" form)
         {:op (:op rule) :test test
          :body (analyze-block (assoc ctx :in-loop (or in-loop (:loop rule))) env (:body parsed))})
       :simple {:op (:op rule)}
