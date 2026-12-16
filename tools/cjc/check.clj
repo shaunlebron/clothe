@@ -205,6 +205,20 @@
         client (fs/file dir "calls.c")
         header (fs/file dir "native.h")
         exe (str (fs/path dir "calls"))]
+    ;; Local and search-path headers can have the same basename.
+    (let [headers (fs/create-dirs (fs/path dir "headers"))
+          forms (compiler/read-forms
+                  "#(include \"choice.h\")
+                   #(include :system \"choice.h\" :refer [SYSTEM_VALUE])
+                   (defn main [:-> int]
+                     (if (and (< LOCAL_VALUE 2) (> SYSTEM_VALUE 2)) 0 1))")
+          code (compiler/emit :c forms {:include-paths {"choice.h" "local.h"}})]
+      (spit (fs/file dir "local.h") "#define LOCAL_VALUE 1\n")
+      (spit (fs/file dir "choice.h") "#error shadowed system header\n")
+      (spit (fs/file headers "choice.h") "#define SYSTEM_VALUE 3\n")
+      (spit client code)
+      (run {} "clang" "-I" (str headers) (str client) "-o" exe)
+      (run {} exe))
     (spit header "#define OFFSET 2
 static int count;
 static const unsigned short sample_table[1][2] = {{0, 2}};
@@ -762,7 +776,9 @@ int main(void) {
         bare (emit "")]
     (assert (str/includes? bare "#include \"../host.h\""))
     (assert (= bare (emit " :refer [lookup unused]"))))
-  (doseq [form ["#(define FOO 1)" "#[include \"host.h\"]" "#(include \"host.h\" :refer [1])"]]
+  (doseq [form ["#(include :system)" "#(include :system \"../other.h\")"
+                "#(include :system \"bad.h\" :unknown [])" "#(include :other \"host.h\")"
+                "#(define FOO 1)" "#[include \"host.h\"]" "#(include \"host.h\" :refer [1])"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str "\n  " form " (defn f [:-> int] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo e
                    (= {:row 2 :col 3} (select-keys (merge (meta (:form (ex-data e))) (ex-data e)) [:row :col])))) form))

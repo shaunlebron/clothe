@@ -1075,14 +1075,18 @@
         (do (check (and (simple-symbol? arg) (empty? more)) "Expected #(define FLAG)" form)
             [globals (conj lines (str "#define " (identifier arg) "\n"))])
         pp/include
-        (let [[option names] more]
-          (check (and (string? arg) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.h)?" arg))
-                 "Expected a local header name" form)
+        (let [system? (= arg :system)
+              [path & options] (if system? more (rest form))
+              [option names] options]
+          (check (and (string? path) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.h)?" path))
+                 "Expected a header name after include or include :system" form)
           ;; :refer documents dependencies without introducing bindings.
-          (check (or (empty? more)
-                     (and (= 2 (count more)) (= :refer option) (name-vector? names)))
+          (check (or (empty? options)
+                     (and (= 2 (count options)) (= :refer option) (name-vector? names)))
                  "Expected :refer followed by a vector of unqualified names" form)
-          [globals (conj lines (str "#include \"" (get include-paths arg arg) "\"\n"))])
+          [globals (conj lines (if system?
+                                 (str "#include <" path ">\n")
+                                 (str "#include \"" (get include-paths path path) "\"\n")))])
         defstruct
         (let [[fields] more
               alias (typedef-name arg)
