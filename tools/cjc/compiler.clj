@@ -58,6 +58,25 @@
 
 (def arc-qualifiers {'objc/strong "__strong" 'objc/weak "__weak" 'objc/unsafe-unretained "__unsafe_unretained"})
 
+;; Expand only at type boundaries. In expressions > still compares values.
+(defn expand-type [form]
+  (cond
+    (and (seq? form) (= '> (first form)))
+    (let [[_ base & steps] form]
+      (check (seq steps) "Expected (> base type-step ...)" form)
+      (reduce (fn [t step]
+                (with-meta
+                  (cond
+                    (or (pointer-op? step) (#{'const 'typedef 'struct '&} step)
+                        (arc-qualifiers step)) (list step t)
+                    (and (vector? step) (seq step)) (into [t] step)
+                    :else (check false "Expected a unary type constructor or dimensions" form))
+                  (meta form)))
+              (expand-type base) steps))
+    (seq? form) (with-meta (apply list (map expand-type form)) (meta form))
+    (vector? form) (with-meta (mapv expand-type form) (meta form))
+    :else form))
+
 ;; Reserve built-in constructors before interpreting a list as a template.
 (defn template-type [t]
   (when (and (seq? t) (symbol? (first t))
@@ -70,7 +89,7 @@
 (defn array-element [element]
   (let [readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
-        pointer (when (and (not readonly) (pointer-form? item)) (pointer-type item))
+        pointer (when (pointer-form? item) (pointer-type item))
         base (or pointer (template-type item) (struct-type item) (typedef-name item) item)]
     (check (or pointer (:template base) (#{'char 'int 'unsigned 'float 'double} base)
                (typedef-name item) (:struct base)) "Invalid array element" element)
@@ -250,11 +269,12 @@
     (let [[op value sep type] form
           _ (check (and (= 4 (count form)) (= :- sep))
                    (str "Expected (" op " value :- Type)") form)
-          t (binding-type type)]
+          t (binding-type (expand-type type))]
       (check (and t (not (:struct t)) (not (:element (:pointer t)))) "Invalid cast type" form)
       {:op op :type t :args [(expression ctx locals value)]})
     (and (:native? ctx) (seq? form) (= 'init (first form)))
-    (let [[_ item & args] form
+    (let [[_ raw & args] form
+          item (expand-type raw)
           t (or (struct-type item) (template-type item) (when (host-name? item) item))]
       (check (and t (seq args)) "Expected (init Type fields...)" form)
       {:type t :op 'init :args (mapv #(expression ctx locals %) args)})
@@ -373,6 +393,7 @@
                        "Expected an ARC-qualified object alias" item)
                 {:pointer (second item) :ownership (arc-qualifiers (first item))})
             (pointer-form? item) {:pointer (pointer-type item)}
+            (template-type item) {:pointer (template-type item)}
             alias {:pointer alias}
             (#{'void 'char 'short 'int 'unsigned 'float 'double} base) {:pointer base}
             (simple-symbol? base) {:record base}
@@ -410,7 +431,7 @@
       pairs
       (let [[x sep t] xs
             typed? (= sep :-)
-            [x t] (if typed? (storage-type x t) [x t])
+            [x t] (if typed? (storage-type x (expand-type t)) [x t])
             type (if typed?
                    (or (binding-type t) (when (= 'local (first form)) (reference-type t)))
                    (literal-type sep))
@@ -547,6 +568,7 @@
           {:op :assign :lhs lhs :value rhs}))
       doseq
       (let [[x sep spec items & more] (when (vector? arg) arg)
+            spec (expand-type spec)
             t (or (reference-type spec) (binding-type spec))]
         (check (and (:native? ctx) (simple-symbol? x) (not (tag x)) (= :- sep)
                     t (not= t 'void) items (zero? (mod (count arg) 4)) (seq body))
@@ -607,6 +629,8 @@
 (defn analyze-block [ctx env forms & [result-fn]]
   (loop [ctx ctx, env env, [form & more :as remaining] forms, nodes []]
     (let [op (when (seq? form) (first form))
+          spec (when (and (#{'static 'local 'var} op) (= :- (nth form 2 nil)))
+                 (expand-type (nth form 3 nil)))
           returning (when-not more result-fn)]
       (cond
         (empty? remaining) nodes
@@ -627,8 +651,8 @@
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
         (and (#{'local 'static} op) (= 5 (count form)) (= :- (nth form 2))
-             (vector? (nth form 3)))
-        (let [[_ x _ spec values] form
+             (vector? spec))
+        (let [[_ x _ _ values] form
               t (array-type spec)]
           (check (and (:native? ctx) (simple-symbol? x) (not (tag x))) "Expected native array" form)
           (check-fresh env x)
@@ -636,7 +660,7 @@
                  (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
                               :static? (= op 'static) :value (array-init ctx env t values form) :source form})))
         (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
-        (let [[x spec] (storage-type (second form) (last form))
+        (let [[x spec] (storage-type (second form) spec)
               t (or (when (or (= op 'static) (:arc (meta x))) (binding-type spec))
                     (typedef-name spec) (struct-type spec) (array-type spec true))]
           (check (and (:native? ctx) (simple-symbol? x) (not= 'void t)
@@ -676,7 +700,7 @@
   (check (zero? (mod (count args) 3)) "Expected name :- type" form)
   (mapv (fn [[x sep t]]
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
-          (let [[x t] (storage-type x t)
+          (let [[x t] (storage-type x (expand-type t))
                 type (or (callback-type t) (binding-type t) (typedef-name t)
                          (when (symbol? form) (reference-type t))
                          (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
@@ -688,7 +712,7 @@
 
 (defn signature-vector [f params]
   (let [[arrow raw] (take-last 2 params)
-        result (binding-type raw)
+        result (binding-type (expand-type raw))
         args (drop-last 2 params)]
     (check (and (= :-> arrow) result (not (:element (:pointer result))) (not (tag f))) "Expected [name :- type ... :-> result]" f)
     [(vary-meta f assoc :tag result)
@@ -767,7 +791,7 @@
       (:reference t) (str (when (:readonly t) "const ") (type-name target (:reference t)) " &")
       (:qualified t) (str "const " (identifier (:qualified t)))
       (:struct t) (str "struct " (identifier (:struct t)))
-      (map? (:pointer t)) (str (type-name target (:pointer t)) "*")
+      (map? (:pointer t)) (str (type-name target (:pointer t)) (if (:template (:pointer t)) " *" "*"))
       (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t))
                         (when-let [ownership (:ownership t)] (str " " ownership)) " *")
       (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
@@ -865,8 +889,10 @@
     (if (:element item)
       (let [n (:length item)]
         (recur (:element item) (str suffix "[" (if (symbol? n) (identifier n) n) "]")))
-      (str (when (:readonly t) "const ") (type-name :c item)
-           (when-not (or (:pointer item) (:record item)) " ") name suffix))))
+      (let [pointer? (or (:pointer item) (:record item))]
+        (str (when (and (:readonly t) (not pointer?)) "const ") (type-name :c item)
+             (when (and (:readonly t) pointer?) "const ")
+             (when-not pointer? " ") name suffix)))))
 
 ;; A declaration can use a brace initializer in both C and C++. Keep the
 ;; compound literal for an init expression passed as an argument.
@@ -1067,7 +1093,7 @@
         using
         (do
           (check (and (simple-symbol? arg) (= 1 (count more))) "Expected (using Name type)" form)
-          [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (first more)) ";\n"))])
+          [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (expand-type (first more))) ";\n"))])
         extern
         (if (= :- (first more))
           (do
@@ -1130,8 +1156,9 @@
                                  (str "#" (name op) " \"" (get include-paths path path) "\"\n")))])
         defstruct
         (let [[fields] more
-              alias (typedef-name arg)
-              tag (or alias arg)]
+              spec (expand-type arg)
+              alias (typedef-name spec)
+              tag (or alias spec)]
           (check (and (simple-symbol? tag) (= 1 (count more)) (vector? fields) (seq fields))
                  "Expected (defstruct name [field :- type ...])" form)
           (let [members (typed-names form fields)]

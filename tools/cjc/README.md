@@ -143,7 +143,7 @@ as in [capture diagnostics](../../src/_common/capture_debug.h.cjc).
 header included by one translation unit.
 
 ```clojure
-(extern q2-flex-upload [slot :- int, w :- int, h :- int, pixels :- (* (const void)), :-> void])
+(extern q2-flex-upload [slot :- int, w :- int, h :- int, pixels :- (> void const *), :-> void])
 (var flex-face -1)
 (static flex-menu :- qboolean)
 ```
@@ -161,7 +161,7 @@ header included by one translation unit.
   Other translation units can use `extern`. A header can own storage
   while all its functions remain private.
   Omitted initializers get C's zero initialization.
-- Inside a function, `(static rgba :- (* (typedef Uint32)))` starts as a
+- Inside a function, `(static rgba :- (> Uint32 typedef *))` starts as a
   null pointer and persists between calls. `(cast w :- size_t)` converts
   before multiplication. `(const vec3_t)` qualifies a native parameter.
 
@@ -274,19 +274,39 @@ to run it at load time on Clang or GCC. For example,
 when the test library loads. Keep the normal `:fn-prefix static` for a
 private function. The attribute adds no CJC runtime.
 
+### Threading types
+
+Write `(> uint8_t typedef const *)` for `(* (const (typedef uint8_t)))`.
+Each step wraps the preceding type. A nonempty vector step adds dimensions
+in C order. Keep callback and template applications together as complete
+types. For example, `(> (std/vector int) *)` points to a vector.
+
+| Type | C declaration |
+| --- | --- |
+| `(> float const * [2])` | `const float *a[2]` |
+| `(> float * const [2])` | `float *const a[2]` |
+| `(> float const [2] *)` | `const float (*a)[2]` |
+
+The first array holds pointers to read-only floats. The second has
+fixed pointers to writable floats. The last is a pointer to a row.
+Both spellings use the same type checker. See the
+[formatting rule](../../FORMATTING.md#cjc-type-threading).
+
+### Pointers, references and aliases
+
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
-Write `(cast table.contents :- (* (const char)))` for a native cast.
+Write `(cast table.contents :- (> char const *))` for a native cast.
 Read the value as an expression and the part after `:-` as a type.
 A standalone cast must discard its result with `:- void`.
 Objective-C ownership bridges use the same order in `(objc/bridge value :- Type)`.
 
 Each `*` adds a pointer layer. `(** char)` means `(* (* char))`.
 `(*** void)` emits `void ***`. Use `argv :- (** char)` for
-`char **argv` and `tables :- [(** (const char)) 2]` for
+`char **argv` and `tables :- (> char const ** [2])` for
 `const char **tables[2]`. In expressions, `(get argv 4)` reads a string
 and `(get-in argv [4 0])` reads its first character.
-Write `p :- (* (const float))` for `const float *p`, or
-`p :- (* (const camera))` for `const struct camera *p`.
+Write `p :- (> float const *)` for `const float *p`, or
+`p :- (> camera const *)` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
 In a native C++ type position, use `(std/vector float)` for
 `std::vector<float>` or `(Box int)` for `Box<int>`. Type constructors
@@ -312,12 +332,12 @@ CJC `bool` declaration would emit `int`.
 
 At file scope, `(typedef EndFrame (* (fn void [])))` declares
 `typedef void (*EndFrame)(void);`. A type position uses the single-argument
-form to refer to an existing alias. For example, `(* (typedef EndFrame))`
+form to refer to an existing alias. For example, `(> EndFrame typedef *)`
 points to a slot containing that callback. See the [film capture
 helper](../../film/capture/capture.m.cjc) for C callbacks and Metal protocols.
 
-For a typedef, write `p :- (* (typedef View))` for `View *p` or
-`p :- (* (const (typedef View)))` for `const View *p`. A bare `(* View)`
+For a typedef, write `p :- (> View typedef *)` for `View *p` or
+`p :- (> View typedef const *)` for `const View *p`. A bare `(* View)`
 selects `struct View *`. The old `:native-types` option is rejected so a
 previously registered pointer cannot silently change meaning.
 Use `&view` to take an address and `*p` to read through a pointer.
@@ -424,7 +444,7 @@ The enclosing function's locals are visible inside. A return exits the block.
 
 #[NSEvent
    :addLocalMonitorForEventsMatchingMask mask
-   :handler (objc/block [event :- (* (typedef NSEvent)), :-> (* (typedef NSEvent))]
+   :handler (objc/block [event :- (> NSEvent typedef *), :-> (> NSEvent typedef *)]
               (if (handle-event event) nullptr event))]
 ```
 
@@ -437,7 +457,7 @@ and functions retain source order.
 Use `objc/block` in translation units with native block support. See
 [Manifold Garden's controls](../../src/manifold/Controls.h.cjc).
 
-Use `(* (objc/strong Texture))` for a pointer to a strong object slot,
+Use `(> Texture objc/strong *)` for a pointer to a strong object slot,
 as in `Texture __strong *`. The object type inside the qualifier here
 is an alias. Clang checks ownership and manages writes through the pointer.
 
@@ -486,7 +506,7 @@ supply the declaration. Shared shader code rejects qualified calls.
 
 Native calls accept printable ASCII strings plus escaped newlines, carriage
 returns and tabs. For example, guide reads
-`(local setting :- (* (const char)) (getenv "FLEX_STOCK_FRAME"))`.
+`(local setting :- (> char const *) (getenv "FLEX_STOCK_FRAME"))`.
 
 Use `bb tools/cjc/generate.clj` to refresh the headers. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
@@ -614,7 +634,7 @@ Keep file-scope declarations in dependency order, as in
 
 ```clojure
 #(include :<> "mutex")
-(constexpr portName :- (* (const char)) "VHF")
+(constexpr portName :- (> char const *) "VHF")
 #(include "Options.h" :refer [Options])
 (static_assert (= (sizeof Options) 48))
 ```
@@ -664,7 +684,7 @@ compiled code. The template marker disappears before native compilation.
 
 ### Tables and fixed arrays
 
-- `[(* (typedef Gfx)) 7]` stores seven pointers to native commands.
+- `(> Gfx typedef * [7])` stores seven pointers to native commands.
   Use `=` and `not=` to compare pointer addresses.
 
 - Use `[char 4096]` for a log buffer. For an array of a native alias,
@@ -678,7 +698,7 @@ compiled code. The template marker disappears before native compilation.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
   Use `(enum [Slots 32] [TagWidth 137])` for explicit values. The native
   compiler evaluates constant expressions such as `(sizeof Request)`.
-- For native C++ ranges, `(doseq [row :- (& (const Row)), rows
+- For native C++ ranges, `(doseq [row :- (> Row const &), rows
   x :- int, (row.items)] (visit x))` nests two range-based loops. Each
   item needs a type. Use `continue` or `break` for the innermost loop.
 - `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive

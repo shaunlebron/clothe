@@ -205,6 +205,36 @@
         client (fs/file dir "calls.c")
         header (fs/file dir "native.h")
         exe (str (fs/path dir "calls"))]
+    ;; Compare both type spellings and ask C++ to verify the resulting
+    ;; declarators independently. Expression threading still adds one.
+    (let [emit #(compiler/emit :c (compiler/read-forms %) {})
+          fields ["(> float * const [2])" "(> float const * [2])"
+                  "(> float [4 2] *)" "(> char const **)" "(> (fn void [int]) *)"
+                  "(> (std/vector int) *)" "(> Item typedef const *)"]
+          nested ["[(const (* float)) 2]" "[(* (const float)) 2]"
+                  "(* [float 4 2])" "(** (const char))" "(* (fn void [int]))"
+                  "(* (std/vector int))" "(* (const (typedef Item)))"]
+          record #(str "(defstruct Test [" (str/join ", " (map (fn [n t] (str n " :- " t))
+                                                               '[fixed values rows names cb items item] %)) "])")
+          code (emit (record fields))]
+      (assert (= code (emit (record nested))))
+      (spit client (str "#include <type_traits>
+#include <vector>
+using Item = int;
+" code "
+static_assert(std::is_same_v<decltype(Test::fixed), float *const[2]>);
+static_assert(std::is_same_v<decltype(Test::values), const float *[2]>);
+static_assert(std::is_same_v<decltype(Test::rows), float (*)[4][2]>);
+static_assert(std::is_same_v<decltype(Test::names), const char **>);
+static_assert(std::is_same_v<decltype(Test::cb), void (*)(int)>);
+static_assert(std::is_same_v<decltype(Test::items), std::vector<int> *>);
+static_assert(std::is_same_v<decltype(Test::item), const Item *>);
+" (emit "(defn step [p :- (> int const *), :-> int] (-> (get p 0) (+ 1)))
+         (defn main [:-> int]
+           (local xs :- (> int const [2]) [1 2])
+           (if (> (step (cast xs :- (> int const *))) 1) 0 1))")))
+      (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe))
     ;; The Win64 code has no SDK headers. Clang checks the import and
     ;; wide literal while the preprocessor chooses the active header.
     (let [forms (compiler/read-forms
@@ -982,6 +1012,11 @@ int main(void) {
                "#(import \"a.h\" :refer [1])"
                "(pp/import \"a.h\")"
                "(defn f [:-> int] (import 1))"
+               "(defn f [x :- (> float), :-> int] 0)"
+               "(defn f [x :- (> float unknown *), :-> int] 0)"
+               "(defn f [x :- (> float []), :-> int] 0)"
+               "(defn f [x :- (> float const *), :-> void] (set! x 0 1f))"
+               "(defn f [x :- (> float * const [2]), :-> void] (set! x 0 NULL))"
                "(using BadSlot (* (objc/strong int)))"
                "(using BadSlot (* (objc/strong id id)))"
                "#(when TEST (defn f [:-> int] 0))"
