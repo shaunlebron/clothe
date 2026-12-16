@@ -477,6 +477,9 @@ Read only the grammar the compiler needs. Keep evaluation, user-defined
 reader macros and target selection out of the reader. The compiler checks
 where `^:export` and directives are legal. Clang still chooses active branches.
 
+The [reader conditional proposal](../../goals/cjc-reader-conditionals.md)
+explores grouping several forms under one output keyword.
+
 ## Build targets
 
 Keep output formats with the module and insertion points with the native
