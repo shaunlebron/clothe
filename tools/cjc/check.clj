@@ -350,11 +350,14 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
     (let [forms (compiler/read-forms
                   "(static observed :- (objc/weak id))
                    (defn ^:export watch [owner :- (* (typedef NSObject)), :-> void]
-                     (set! observed (cast id owner))
+                     (objc/synchronized (lockFor owner)
+                       (set! observed (cast id owner)))
                      (local weak-owner :- (objc/weak (* (typedef NSObject))) owner)
                      (save (objc/block [:-> id] (cast id weak-owner))))")
           code (compiler/emit :c forms {})]
       (spit client (str "#import <Foundation/Foundation.h>
+static int locks;
+static id lockFor(id obj) { ++locks; return obj; }
 static id (^saved)(void);
 static void save(id (^callback)(void)) { saved = callback; }
 " code "
@@ -362,7 +365,7 @@ int main(void) {
     @autoreleasepool {
         NSObject *owner = [NSObject new];
         watch(owner);
-        if (saved() != owner || observed != owner) return 1;
+        if (locks != 1 || saved() != owner || observed != owner) return 1;
     }
     return saved() != nil || observed != nil;
 }
@@ -899,6 +902,8 @@ int main(void) {
                "(enum [A])"
                "(defn f [:-> void] #[])"
                "(defn f [:-> void] #[enc])"
+               "(defn f [:-> void] (objc/synchronized lock))"
+               "(defn f [:-> int] (objc/synchronized lock (run)))"
                "(defn f [:-> void] (objc/autoreleasepool))"
                "(defn f [:-> int] (objc/autoreleasepool (run)))"
                "(defn f [:-> int] (objc/bridge id))"
@@ -951,6 +956,7 @@ int main(void) {
       (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {})))))))
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
                                   [:c "(constexpr x 1) (defn f [:-> int] 1)" {:shared? true}]
+                                  [:c "(defn f [:-> void] (objc/synchronized lock (run)))" {:shared? true}]
                                   [:c "(static_assert true) (defn f [:-> int] 1)" {:shared? true}]
                                   [:glsl "(defn f [a :- (* [double 2]), :-> double] 1.0)" {}]
                                   [:c "(defn f [:-> int] (static a :- [int 1 1] [[1]]) 1)" {:shared? true}]

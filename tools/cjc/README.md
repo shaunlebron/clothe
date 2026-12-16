@@ -417,6 +417,11 @@ Use `(objc/weak T)` for Objective-C weak storage under ARC. For example,
 [Wine](../../src/_common/unreal/Wine.h.cjc) captures a weak layer in a timer
 and reads it into a strong local for the duration of each tick.
 
+Use `(objc/synchronized lock body ...)` for Objective-C's
+`@synchronized (lock) { ... }`. The lock expression is evaluated once.
+[ABZÛ](../../src/abzu/Water.h.cjc) uses the same map for synchronized
+lookup, insertion and chapter transitions.
+
 `(objc/autoreleasepool ...)` wraps statements in an Objective-C autorelease
 pool. `(objc/bridge CFDataRef rows)` emits a non-transferring `__bridge`
 cast. Keep the owning object alive while its borrowed pointer is in use.

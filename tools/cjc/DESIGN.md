@@ -528,7 +528,12 @@ The autorelease pool encloses the work of the command-line tool. Its
 literals directly for function names and log formats. In Objective-C++ the
 same angle brackets used for C++ template types express protocol qualification.
 `(id MTLLibrary)` emits `id<MTLLibrary>`. Clang interprets the type.
-The host still supplies selector hooks and completion blocks.
+[ABZÛ water](../../src/abzu/Water.h.cjc) uses the same grammar for
+`NSMapTable<NSNumber *, Buffer>`. Objective-C's `@synchronized` maps
+directly to `(objc/synchronized lock body ...)`. The native statement
+evaluates the lock once and handles cleanup when the scope exits. Keep
+the address conversion as an explicit NSNumber message. The map holds
+weak values because the renderer reuses addresses across chapters.
 
 In [Source](../../src/portal/flex/targets.h.cjc), keep `GLint` for queried
 bindings and `GLuint` for allocated object names. Cast the saved binding

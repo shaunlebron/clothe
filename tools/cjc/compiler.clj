@@ -282,8 +282,8 @@
   (check (not (#{'pp/when 'pp/if 'pp/define 'pp/include} op)) "Invalid preprocessor directive in expression" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
-      (#{'objc/bridge 'objc/autoreleasepool} op)
-      (check false "Expected a native bridge expression or autorelease pool statement" form)
+      (#{'objc/bridge 'objc/autoreleasepool 'objc/synchronized} op)
+      (check false "Invalid Objective-C form in expression" form)
 
       (= op 'objc/block)
       (let [[params & body] args]
@@ -508,6 +508,9 @@
                            [(expression ctx env label) (analyze-block ctx env [branch])])
                          pairs)
          :otherwise (when (odd? (count body)) (analyze-block ctx env [(last body)]))})
+      objc/synchronized
+      (do (check (and (:native? ctx) (seq body)) "Expected (objc/synchronized lock body ...)" form)
+          {:op :synchronized :value (expression ctx env arg) :body (analyze-block ctx env body)})
       objc/autoreleasepool
       (do (check (and (:native? ctx) (next form)) "Expected a native autorelease pool body" form)
           {:op :pool :body (analyze-block ctx env (rest form))})
@@ -873,7 +876,9 @@
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
-               :pool (str "@autoreleasepool {\n" (emit-block target file (str indent "    ") body) indent "}")
+               (:pool :synchronized)
+               (str (if (= op :pool) "@autoreleasepool" (str "@synchronized(" (expr value) ")"))
+                    " {\n" (emit-block target file (str indent "    ") body) indent "}")
                :doseq (str "for (" (declaration target name) " : " (expr value) ") {\n"
                            (emit-block target file (str indent "    ") body) indent "}")
                :dotimes (let [i (identifier name)
