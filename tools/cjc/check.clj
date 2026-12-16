@@ -421,6 +421,15 @@ int main(void) {
                         "void display(void *); id lookup(const char *);\n" code))
       (doseq [lang ["objective-c" "objective-c++"]]
         (run {} "clang" "-x" lang "-fobjc-arc" "-fsyntax-only" "-Wall" "-Werror" (str client))))
+    (let [source "(ns startup.c {:outputs [:c] :fn-prefix static})
+                  (static ready :- int)
+                  (defn ^:constructor start [:-> void] (set! ready 1))
+                  (defn ^:export main [:-> int] (- 1 ready))"
+          module (compiler/read-module source)]
+      (spit client (:code (first (compiler/compile-module module "startup.c.cjc" {:standalone true}))))
+      (doseq [lang ["c" "c++"]]
+        (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
+        (run {} exe)))
     ;; math.h owns the signatures of direct native calls.
     (doseq [bad ["(fabsf 1f 2f)" "(fminf 1f)" "(atan2 1f)" "(call handlers 0 1 2)"]]
       (let [forms (compiler/read-forms (str "(defn f [:-> float] " bad ")"))
@@ -462,7 +471,11 @@ int main(void) {
     (doseq [bad [":exports [missing]" ":exports [f f]" ":exports f"]]
       (assert (try (emit bad "(defn f [:-> int] 1)") false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
-    (doseq [bad ["(ns f.h {:outputs [:c-header]}) (defn f [^:export x :- int, :-> int] x)"
+    (doseq [bad ["(ns f.h {:outputs [:c-header]}) (defn ^:constructor f [:-> void] (start))"
+                 "(ns f.c {:outputs [:c]}) (defn ^:constructor f [:-> int] 0)"
+                 "(ns f.c {:outputs [:c]}) (defn ^:constructor f [x :- int, :-> void] (run x))"
+                 "(ns f.c {:outputs [:c]}) (static ^:constructor x :- int)"
+                 "(ns f.h {:outputs [:c-header]}) (defn f [^:export x :- int, :-> int] x)"
                  "(ns f.h {:outputs [:c-header]}) (defn ^:private f [:-> int] 1)"
                  "(ns f.h {:outputs [:c-header]}) (extern ^:export f [:-> int])"
                  "(ns f.c {:outputs [:c]}) (defn ^:export f [:-> int] 1)"

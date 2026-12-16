@@ -923,7 +923,9 @@
     (str (decl name) "(" (if (and (= target :c) (empty? params)) "void" (str/join ", " (map decl params))) ")")))
 
 (defn emit-function [target linkage file {:keys [name params source body prefix]}]
-  (str (line-directive file source) linkage (when prefix (str (identifier prefix) " "))
+  (str (line-directive file source)
+       (when (:constructor (meta name)) "__attribute__((constructor)) ")
+       linkage (when prefix (str (identifier prefix) " "))
        (prototype target name params) " {\n"
        (emit-block target file "    " body) "}\n"))
 
@@ -980,9 +982,13 @@
     (doseq [form (cons decl (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms))
             :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
             x (tree-seq coll? seq form)
-            :when (:export (meta x))]
-      (check (and (or (= [:c-header] outputs) (= 'static (:fn-prefix opts))) (identical? x name))
-             "Use ^:export on a function name with static linkage" x))
+            :when (or (:export (meta x)) (:constructor (meta x)))]
+      (if (:constructor (meta x))
+        (check (and (identical? x name) (every? #{:c :cpp :objc :objcpp} outputs)
+                    (= [:-> 'void] (nth form 2 nil)))
+               "Use ^:constructor on a native source function with signature [:-> void]" x)
+        (check (and (or (= [:c-header] outputs) (= 'static (:fn-prefix opts))) (identical? x name))
+               "Use ^:export on a function name with static linkage" x)))
     (when (contains? opts :fn-prefix)
       (check (and (every? #{:c :cpp :objc :objcpp} outputs) (simple-symbol? (:fn-prefix opts)))
              "Expected one function prefix identifier on native source outputs" decl))

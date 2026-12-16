@@ -260,6 +260,12 @@ A native source module with `:fn-prefix static` can mark its public functions
 with `^:export` too. See [Portal’s offscreen renderer](../../src/portal/flex/still.m.cjc)
 for a complete `.m.cjc` example with `main` as the only public function.
 
+Use `^:constructor` on a native source function with signature `[:-> void]`
+to run it at load time on Clang or GCC. For example,
+[Hidden.mm.cjc](../../src/_common/Hidden.mm.cjc) installs window handling
+when the test library loads. Keep the normal `:fn-prefix static` for a
+private function. The attribute adds no CJC runtime.
+
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
 Each `*` adds a pointer layer. `(** char)` means `(* (* char))`.
 `(*** void)` emits `void ***`. Use `argv :- (** char)` for

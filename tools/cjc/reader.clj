@@ -120,11 +120,12 @@
                 (closing text) (group text loc)
                 (= text "^")
                 (let [[annotation] (next-token)]
-                  (when-not (= annotation ":export") (fail loc "Expected ^:export"))
+                  (when-not (#{":export" ":constructor"} annotation)
+                    (fail loc "Expected ^:export or ^:constructor"))
                   (let [[name end] (next-token)
                         x (when name (atom-value name end))]
-                    (when-not (simple-symbol? x) (fail loc "Expected a function name after ^:export"))
-                    (with-meta x (assoc (span loc end) :export true))))
+                    (when-not (simple-symbol? x) (fail loc "Expected a function name after metadata"))
+                    (with-meta x (assoc (span loc end) (keyword (subs annotation 1)) true))))
                 :else (atom-value text loc)))
             (group [open start]
               (let [close (closing open)]

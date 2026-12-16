@@ -106,6 +106,7 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
 | `#(include "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `(defn ^:export f ...)` | [ClojureScript’s export metadata](https://clojurescript.org/reference/advanced-compilation#access-from-javascript) | Put visibility beside the definition. CJC gives the function external linkage in a native header. |
+| `(defn ^:constructor f ...)` | CJC function metadata and the native `__attribute__((constructor))` extension | Run a parameterless `void` function when the library loads. Keep it out of headers so inclusion cannot register it twice. |
 | `:globals`, `:reads`, `:writes`, `:outputs`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
 
 The [language audit][audit] also records compiler influences. Fennel
