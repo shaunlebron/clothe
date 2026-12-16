@@ -137,13 +137,24 @@
               (cond
                 (closing text) (group text loc)
                 (= text "^")
-                (let [[annotation] (next-token)]
-                  (when-not (#{":export" ":extern-c" ":dllimport" ":constructor"} annotation)
-                    (fail loc "Expected ^:export, ^:extern-c, ^:dllimport or ^:constructor"))
-                  (let [[name end] (next-token)
-                        x (when name (atom-value name end))]
-                    (when-not (simple-symbol? x) (fail loc "Expected a function name after metadata"))
-                    (with-meta x (assoc (span loc end) (keyword (subs annotation 1)) true))))
+                (let [[annotation :as token] (next-token)
+                      attrs (if (= "{" annotation)
+                              (form token)
+                              (do
+                                (when-not (#{":export" ":extern-c" ":dllimport" ":constructor"} annotation)
+                                  (fail loc "Expected declaration metadata"))
+                                {(keyword (subs annotation 1)) true}))
+                      [name end] (next-token)
+                      x (when name (atom-value name end))]
+                  (when (= "{" annotation)
+                    (let [names (:attributes attrs)]
+                      (when-not (and (or (= #{:attributes} (set (keys attrs)))
+                                          (and (= #{:export :attributes} (set (keys attrs)))
+                                               (true? (:export attrs)))) (vector? names) (seq names)
+                                     (every? simple-symbol? names))
+                        (fail loc "Expected ^{:attributes [name ...]}"))))
+                  (when-not (simple-symbol? x) (fail loc "Expected a name after metadata"))
+                  (with-meta x (merge (span loc end) attrs)))
                 :else (atom-value text loc)))
             (group [open start]
               (let [close (closing open)]

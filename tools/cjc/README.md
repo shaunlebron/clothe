@@ -436,7 +436,7 @@ The second form emits `[enc setFragmentTexture:detail atIndex:6]`.
 Preserve the label spelling and order. Clang checks the method and types.
 Use this syntax only in native modules compiled as Objective-C or Objective-C++.
 A header takes its language from the file that includes it. For example,
-[renderer.m](../../src/witness/renderer.m) includes `cubemap.inc`, which
+[renderer.m.cjc](../../src/witness/renderer.m.cjc) includes `cubemap.h`, which
 includes the generated `capture.h`. Clang therefore reads the Metal messages
 in [capture.h.cjc](../../src/witness/capture.h.cjc) as Objective-C.
 For a variadic method, put `&` after the last labeled argument.
@@ -536,6 +536,43 @@ generator declares loop indices before the loop for OpenCE's GNU89 builds.
 The original C functions in
 [reference_endpoint.h](../checks/cjc/references/reference_endpoint.h) and [reference_zoom.h](../checks/cjc/references/reference_zoom.h)
 are test references.
+
+## Native declarations and entry points
+
+```clojure
+(objc/deftype Counter :- NSObject [number :- int]
+  (setNumber :- void [n :- int]
+    (set! self->number n))
+
+  (number :- int []
+    number))
+```
+
+This emits an Objective-C interface with public ivars followed by its
+implementation. Each instance method takes zero or one explicit parameter.
+The selector is `number` or `setNumber:` respectively. Use `self` for the
+receiver. When helpers need access to the fields before the methods are
+defined, split the same form at the field vector.
+
+```clojure
+(objc/interface Counter :- NSObject [number :- int])
+#(include "counter_helpers.h")
+(objc/implementation Counter
+  (number :- int []
+    (read-number self)))
+```
+
+`(declare prepare :- void [])` emits a static forward declaration.
+Use `extern` for an external function. Headers may include generated
+`.inc` fragments at file scope.
+
+Put parameterless Clang attributes on the declaration name, for example
+`(defn ^{:attributes [used noinline]} marker :- void [] (asm :volatile ""))`.
+The same metadata works on typedefs, file storage and locals. Include
+`:export true` in the map for external linkage in a header. Clang checks
+the attributes. Basic `asm` joins literal instruction strings with newlines.
+Only a `naked` adapter can end a non-void function with assembly supplying
+its own return or jump.
 
 ## Native resolution module
 

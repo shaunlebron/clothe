@@ -580,6 +580,29 @@ int main() {
       (run {} "clang++" "-x" "objective-c++" "-std=c++17" "-fobjc-arc" "-framework" "Foundation"
            "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
+    ;; Combined and split class declarations share the same instance methods.
+    (let [emit #(compiler/emit :c (compiler/read-forms %) {:linkage "static "})
+          methods "(setNumber :- void [n :- int] (set! self->number n))
+                   (number :- int [] number)"
+          proxy (emit (str "(objc/deftype Counter :- NSObject [number :- int] " methods ")"))
+          split (emit (str "(objc/interface Counter :- NSObject [number :- int])
+                            (objc/implementation Counter " methods ")"))
+          marker (emit "(declare marker :- void [])
+                        (defn ^{:attributes [used noinline]} marker :- void []
+                          (asm :volatile \"\" \"\"))")]
+      (assert (= (str/replace split "\n\n@implementation" "\n@implementation") proxy))
+      (assert (str/includes? marker "__attribute__((used, noinline))"))
+      (assert (str/includes? marker "__asm__ volatile(\"\\n\")"))
+      (spit client (str "#import <Foundation/Foundation.h>\n" marker proxy "
+int main(void) {
+    Counter *counter = [Counter new];
+    [counter setNumber:7];
+    marker();
+    return [counter number] != 7;
+}"))
+      (run {} "clang" "-x" "objective-c" "-fobjc-arc" "-framework" "Foundation"
+           "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe))
     ;; A saved block must not extend the lifetime of the window or layer.
     (let [forms (compiler/read-forms
                   "(static observed :- (objc/weak id))
@@ -1278,6 +1301,11 @@ int main(void) {
                                   [:glsl "(defn f :- double [p :- (typedef Rotation)] p.x)" {}]
                                   [:c "(defn f :- double [p :- Rotation] p.x)" {:shared? true}]
                                   [:glsl "(defn f :- (struct point) [x :- (struct point)] x)" {}]
+                                  [:c "(objc/deftype Box :- Base [i :- int] (:get :- int [] i))" {}]
+                                  [:c "(objc/implementation Box (set :- void [x :- int, y :- int] (return)))" {}]
+                                  [:c "(defn f :- void [] (asm x))" {}]
+                                  [:c "(defn no-result :- int [] (asm \"nop\"))" {}]
+                                  [:c "(declare x :- int)" {}]
                                   [:glsl "(defn f :- double [] (f))" {}]
                                   [:c "(defn f :- double [] (f))" {:shared? true}]
                                   [:glsl "(defn f :- double [] (var x 1.0) x)" {}]

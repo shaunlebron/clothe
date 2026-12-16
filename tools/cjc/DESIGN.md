@@ -751,8 +751,8 @@ the cast from `IMP` on the same function pointer type.
 [Walk](../../src/witness/walk.h.cjc) retains a pointer to the game's
 previous direction. In `(static last-direction :- (> float const *))`,
 `const` qualifies the floats. Rebinding the pointer is legal. Writing
-through it is an error. Keep the exact calling convention in a prefix
-macro when assembly calls a generated function by name.
+through it is an error. Keep the calling convention on the function name with
+`^{:attributes [used noinline preserve_all]}`.
 
 The [gesture plane](../../src/witness/cursor.h.cjc) stores three packed
 floats per direction. Copy the field's size, 12 bytes, when loading
@@ -783,7 +783,29 @@ to hold the replaced slot through the GPU read. [Water](../../src/witness/water.
 owns the ordered shader substitutions. The Witness build embeds the
 [shore foam snippet](../../src/witness/shore-foam.metal) as one line so
 later Metal diagnostics keep their original line numbers. The runtime method replacement and
-its retained-result declaration stay together in Objective-C.
+its retained-result declaration stay together in [material.h.cjc](../../src/witness/material.h.cjc).
+
+## Objective-C classes and native entry points
+
+The method shape in [renderer.m.cjc](../../src/witness/renderer.m.cjc)
+borrows from Clojure's `deftype` and `reify`. A symbol introduces a method,
+just as it introduces a function. Keywords identify selectors in sends.
+CJC takes the superclass and public fields directly from the Objective-C
+interface. It keeps the implicit receiver and emits ordinary instance
+methods. A single argument adds the selector colon. Defer multi-part
+definitions until a native example needs them.
+
+`objc/deftype` emits both halves together. Keep `objc/interface` and
+`objc/implementation` separate when a helper needs the fields and the
+methods need that helper. This preserves C declaration order. For a
+static function called before its definition, Clojure's `declare` supplies
+the name for an explicit typed forward declaration.
+
+Clojure metadata carries Clang's parameterless attributes on names.
+The attribute spellings and the optional `volatile` on basic assembly
+come from native C. Assembly remains literal text in the architecture
+adapter. CJC supplies quoting and line breaks. Compare optimized assembly
+for both translation units whenever changing this boundary.
 
 ## Asynchronous Metal readback
 

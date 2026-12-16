@@ -324,6 +324,8 @@
   (check (not (#{'pp/when 'pp/if 'pp/define 'pp/include 'pp/import} op)) "Invalid preprocessor directive in expression" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
+      (= op 'asm) (check false "Assembly is a statement" form)
+
       (#{'objc/bridge 'objc/autoreleasepool 'objc/synchronized} op)
       (check false "Invalid Objective-C form in expression" form)
 
@@ -532,6 +534,12 @@
   (check (seq? form) "Expected a statement" form)
   (let [[op arg & body] form]
     (case op
+      asm
+      (let [volatile? (= :volatile arg)
+            lines (if volatile? body (rest form))]
+        (check (and (:native? ctx) (seq lines) (every? string? lines))
+               "Expected (asm string ...) with optional :volatile before the strings" form)
+        {:op :asm :value (expression ctx env (str/join "\n" lines)) :volatile? volatile?})
       return
       (if (= 'void (:return-type ctx))
         (do (check (= 1 (count form)) "Expected (return)" form) {:op :return})
@@ -658,7 +666,8 @@
             (if (or more (and (:gnu89? ctx) (seq nodes) (seq decls)))
               (recur ctx env more (conj nodes {:op :scope :body block :source form}))
               (into nodes block))))
-        returning
+        ;; A naked adapter supplies its own return instruction or tail jump.
+        (and returning (not (and (= op 'asm) (some #{'naked} (:attributes (meta returning))))))
         (let [result (analyze-result ctx env returning form)]
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
@@ -913,7 +922,12 @@
     init (str "{" (str/join ", " (map #(emit-expr target %) (:args value))) "}")
     (emit-expr target value)))
 
-(defn declaration [target x]
+(defn attributes [target x]
+  (when-let [names (:attributes (meta x))]
+    (check (= target :c) "Attributes require native declarations" x)
+    (str "__attribute__((" (str/join ", " (map identifier names)) ")) ")))
+
+(defn plain-declaration [target x]
   (let [t (tag x)]
     (cond
       (:callback t) (callback-declaration target t (identifier x))
@@ -922,14 +936,18 @@
       :else (str (when-let [q (:arc (meta x))] (str q " ")) (type-name target t)
                  (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
 
+(defn declaration [target x]
+  (str (attributes target x) (plain-declaration target x)))
+
 (defn emit-block [target file indent nodes]
   (let [expr #(binding [*block-indent* indent] (emit-expr target %))]
     (apply str
-      (for [{:keys [op name type lhs value test body branches otherwise source bound gnu89? static?]} nodes]
+      (for [{:keys [op name type lhs value test body branches otherwise source bound gnu89? static? volatile?]} nodes]
         (str (line-directive file source) indent
              (case op
                :storage (str (when static? "static ") (declaration target name) ";")
                :declare (str (when static? "static ") (declaration target name) " = " (emit-initializer target value) ";")
+               :asm (str "__asm__" (when volatile? " volatile") "(" (expr value) ");")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
                (:break :continue) (str (clojure.core/name op) ";")
@@ -1119,15 +1137,18 @@
             (let [alias (first (typed-names form (rest form)))]
               [globals (conj lines (str "typedef " (declaration target alias) ";\n"))])
             [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (expand-type (second more))) ";\n"))]))
-        extern
+        (extern declare)
         (let [[sep type params] more]
+          (check (or (= op 'extern) (vector? params)) "Expected a function declaration" form)
           (check (and (simple-symbol? arg) (= :- sep)
                       (or (= 2 (count more)) (and (= 3 (count more)) (vector? params))))
                  "Expected (extern name :- type) or (extern name :- result [parameters])" form)
           (if params
             (let [[f params] (callable-signature arg type params)]
               (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
-              [globals (conj lines (str (if (:dllimport (meta arg)) "__declspec(dllimport) " "extern ")
+              [globals (conj lines (str (cond (= op 'declare) "static "
+                                             (:dllimport (meta arg)) "__declspec(dllimport) "
+                                             :else "extern ")
                                         (prototype target f params) ";\n"))])
             [globals (conj lines (str "extern " (declaration target (first (typed-names form (rest form)))) ";\n"))]))
         (static_assert _Static_assert)
@@ -1185,7 +1206,7 @@
         (let [angled? (= arg :<>)
               [path & options] (if angled? more (rest form))
               [option names] options]
-          (check (and (string? path) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.h)?" path))
+          (check (and (string? path) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.(?:h|inc))?" path))
                  (str "Expected a header name after " (name op) " or " (name op) " :<>") form)
           ;; :refer documents dependencies without introducing bindings.
           (check (or (empty? options)
@@ -1214,10 +1235,30 @@
            (conj lines (str "enum { " (str/join ", " (map second entries)) " };\n"))])))
     [globals []] forms))
 
+(defn emit-interface [ctx [_ class sep base fields :as form]]
+  (check (and (:native? ctx) (= 5 (count form)) (simple-symbol? class)
+              (= :- sep) (simple-symbol? base) (vector? fields) (seq fields))
+         "Expected (objc/interface Name :- Base [public fields])" form)
+  (let [members (typed-names form fields)]
+    (check (apply distinct? (map identifier members)) "Duplicate instance variable" form)
+    (str "@interface " (identifier class) " : " (identifier base) " {\n@public\n"
+         (apply str (for [x members] (str "    " (declaration :c x) ";\n")))
+         "}\n@end\n")))
+
+(defn emit-method [ctx [label sep result args & body :as form]]
+  (check (and (simple-symbol? label) (objc-label? (keyword label)) (= :- sep) (vector? args)
+              (#{0 3} (count args)) (seq body))
+         "Expected (selector :- result [optional argument] body ...)" form)
+  (let [{:keys [name params body]} (analyze-callable ctx (:globals ctx) label result args body form)
+        param (first params)]
+    (str "- (" (type-name :c (tag name)) ")" (clojure.core/name label)
+         (when param (str ":(" (type-name :c (tag param)) ")" (identifier param)))
+         " {\n" (emit-block :c nil "    " body) "}\n")))
+
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [declarations #{'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
-                       'enum 'defstruct 'extern 'var 'static 'inline 'thread_local '_Thread_local}
+                       'enum 'defstruct 'declare 'extern 'var 'static 'inline 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)
         _ (when shared?
@@ -1229,7 +1270,7 @@
                  "File storage requires a native-only module" (first storage))
         native? (and (= target :c) (not shared?))]
     (check (or (some (complement declaration?) forms)
-               (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct 'inline
+               (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct 'declare 'inline
                                        'pp/include 'pp/import 'pp/define} (first %)) decls)))
            "Expected a function, declaration or header" forms)
     (loop [forms forms
@@ -1245,6 +1286,20 @@
            output []]
       (cond
         (empty? forms) (str/join "\n" output)
+
+        (and (seq? (first forms)) (= 'objc/interface (ffirst forms)))
+        (recur (next forms) ctx (conj output (emit-interface ctx (first forms))))
+
+        (and (seq? (first forms)) (#{'objc/implementation 'objc/deftype} (ffirst forms)))
+        (let [[op class & tail :as form] (first forms)
+              combined? (= op 'objc/deftype)
+              methods (if combined? (drop 3 tail) tail)]
+          (check (and native? (simple-symbol? class) (seq methods) (every? seq? methods))
+                 "Expected (objc/implementation Name methods ...)" form)
+          (recur (next forms) ctx
+                 (conj output (str (when combined? (emit-interface ctx (take 5 form)))
+                                   "@implementation " (identifier class) "\n"
+                                   (str/join "\n" (map #(emit-method ctx %) methods)) "@end\n"))))
 
         (and (seq? (first forms)) (= 'cpp/namespace (ffirst forms)))
         (let [[_ scope & members :as form] (first forms)]
