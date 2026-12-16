@@ -196,7 +196,7 @@
 ;; declaration or a call with a known result gives us a concrete type.
 (defn compatible? [expected actual]
   (or (= expected actual) (:spelling expected) (:spelling actual) (= :native actual)
-      (and (:reference expected) (= (:reference expected) actual))
+      (= (or (:reference expected) (:qualified expected)) actual)
       (and (host-name? expected) (contains? #{'bool 'int} actual))
       (and (:pointer expected) (= expected (decay actual)))
       (and (:readonly expected) (map? actual)
@@ -229,7 +229,8 @@
                 (or (and (= target :c) (not (#{'vec2 'vec3} (:type owner))))
                     (and (or shader? (:spelling (:type owner))) (str/starts-with? selector "."))) (member owner selector)
                 :else (check false "Invalid shader selector" form)))
-            {:type t :name x} path)))
+            {:type (or (:reference t) (:qualified t) t) :name x
+             :readonly (and (or (:reference t) (:qualified t)) (:readonly t))} path)))
 
 (defn native-signature [op types]
   (when (some #{:native} types)
@@ -577,12 +578,15 @@
            :body (loop-tail ctx scope name (tag f) (last form))}))
     (expression ctx env form)))
 
+(defn value-name? [t]
+  (and (simple-symbol? t) (not= 'void t)))
+
 (defn reference-type [t]
   (when (and (seq? t) (= '& (first t)) (= 2 (count t)))
     (let [item (second t)
           readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
           base (if readonly (second item) item)]
-      (check (or (host-name? base) (template-type base)) "Expected a named reference target" t)
+      (check (or (value-name? base) (template-type base)) "Expected a named reference target" t)
       {:reference (or (template-type base) base) :readonly (boolean readonly)})))
 
 (declare analyze-block)
@@ -801,7 +805,7 @@
           (let [[x t] (storage-type x (expand-type t))
                 type (or (callback-type t) (binding-type t)
                          (when (symbol? form) (reference-type t))
-                         (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
+                         (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (value-name? (second t)))
                            {:qualified (second t) :readonly true})
                          (when (vector? t) (array-type t static?)))]
             (check type "Invalid parameter or field type" t)
@@ -887,7 +891,7 @@
       (:template t) (str (scoped-name (:template t)) "<"
                          (str/join ", " (map template-argument (:arguments t))) ">")
       (:reference t) (str (when (:readonly t) "const ") (type-name target (:reference t)) " &")
-      (:qualified t) (str "const " (identifier (:qualified t)))
+      (:qualified t) (str "const " (type-name target (:qualified t)))
       (:struct t) (str "struct " (identifier (:struct t)))
       (map? (:pointer t)) (str (type-name target (:pointer t)) (if (:template (:pointer t)) " *" "*"))
       (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t))

@@ -432,6 +432,10 @@ protect a CJC guarantee, or repeat something the host already checks?
   `struct` adds the tag keyword, just as for values and array elements.
   Generating either spelling requires no knowledge of host headers. Keep
   shared vector signatures where they choose a C helper or GLSL operation.
+- **References and const values.** C++ permits both `int &` and
+  `Count &` for an alias of `int`. Keep the constructor on the declaration
+  and check reads against the underlying type. Carry read-only access
+  through member and index selection. Parameters remain immutable.
 - **Host variables.** Resolve CJC bindings first. In native-only modules,
   pass remaining identifiers through for reads and writes just as we do
   for external calls. Quake can assign to `sprite-width` and Manifold to

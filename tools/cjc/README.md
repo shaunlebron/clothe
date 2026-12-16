@@ -614,6 +614,8 @@ Use `@"project"` for an NSString literal and `"project"` for a C string.
 Neither spelling depends on the receiving method. Keep Objective-C messages
 and literals out of headers shared with plain C or C++ callers.
 
+Built-in types and aliases accept the same parameter constructors, as in
+`[x :- int&, limit :- (const int), count :- (> Count const &)]`.
 For C++ reference parameters and initialized `local` bindings, `state :- FRenderState&` emits
 `FRenderState &state`. Use a dot to call methods on the reference.
 For an indexable reference, `(get rows i)` emits `rows[i]`. A const

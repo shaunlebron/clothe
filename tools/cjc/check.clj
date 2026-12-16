@@ -792,6 +792,15 @@ int main(void) {
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
+    (let [refs (emit "" "(defn sum :- int [x :- int&, y :- (const int)] (+ x y))
+                         (defn read-count :- Count [x :- (> Count const &)] x)
+                         (defn check-sum :- int [x :- int&] (sum x 2))")
+          cpp (fs/file dir "refs.cpp")]
+      (spit cpp (str "using Count = int;\n" refs
+                     "int reference(int &x, const int y) { return x + y; }\n"
+                     "int main() { int x = 7; return check_sum(x) != reference(x, 2) || read_count(x) != x; }"))
+      (run {} "c++" "-std=c++17" cpp "-o" exe)
+      (run {} exe))
     (assert (str/includes? code "\nvoid store(Pair *p)"))
     (assert (str/includes? code "static inline Pair make_pair"))
     (assert (str/includes? code "read_x(const Pair *p)"))
@@ -986,6 +995,10 @@ int main(void) {
                  "(typedef Bad :- int float)"
                  "(defn f :- int [a :- [[int] 3]] 0)"
                  "(defn f :- int [a :- [[int 0] 3]] 0)"
+                 "(defn f :- void [x :- void&] (return))"
+                 "(defn f :- void [x :- (const void)] (return))"
+                 "(defn f :- void [x :- int&] (set! x 1))"
+                 "(defn f :- void [x :- (const Count)] (set! x.n 1))"
                  "(defn f :- void [a :- [[(const int) 2] 3]] (set-in! a [0 1] 1))"
                  "(defn f :- void [] (local a :- [[int 2] 1] [[1]]))"
                  "(defn f :- int [cb :- (* (fn int [void]))] 0)"
