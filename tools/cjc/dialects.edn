@@ -10,10 +10,10 @@
   :glsl     [:glsl ".glsl" :glsl]}
 
  :dialects
- {:c      [:functions :bindings :control :storage]
-  :cpp    [:functions :bindings :control :storage]
-  :objc   [:functions :bindings :control :storage]
-  :objcpp [:functions :bindings :control :storage]
+ {:c      [:functions :bindings :control]
+  :cpp    [:functions :bindings :control]
+  :objc   [:functions :bindings :control]
+  :objcpp [:functions :bindings :control]
   :metal  [:functions :bindings :control]
   :glsl   [:functions :bindings :control :fragment]
   :shared-glsl [:functions]}
@@ -21,15 +21,11 @@
  :groups
  {:functions
   {defn {:context :module :analyze :function
-         :grammar [:name :- :type :params :body+]
-         :options-before :params}}
+         :grammar [:name :- :type :params :body+]}}
 
   :bindings
   {local {:context :block :analyze :binding :array true}
-   var   {:context :block :analyze :binding :mutable true :storage true}}
-
-  :storage
-  {static {:context :block :analyze :binding :mutable true :storage true :array true :static true}}
+   var   {:context :block :analyze :binding :mutable true :storage true :array true}}
 
   :control
   {when    {:context :statement :analyze :conditional :grammar [:expr :body+] :op :when}

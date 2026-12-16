@@ -111,18 +111,33 @@ compiler checks both conventions against `:outputs`. Save this example as
 (ns flex.camera
   {:outputs [:c-header :glsl]})
 
-(defn half-angle :- double [angle :- double]
+(defn #?@(:c-header [:static :inline]) half-angle :- double [angle :- double]
   (* angle 0.5))
 ```
 
 This writes `build/camera.h` and `build/camera.glsl`. The input filename
 supplies the stem. The namespace does not prefix function names.
-`half-angle` becomes `half_angle` in both files.
+`half-angle` becomes `half_angle` in both files. The header gets
+`static inline` and the shader gets no specifiers.
+
+Use `#?` to select one form by output keyword and `#?@` to splice a
+vector of forms into the surrounding sequence, including at file scope.
+An unmatched conditional contributes no forms. Use the exact output name,
+such as `:c-header` for a header. Leave a blank line between multiline pairs.
+
+```clojure
+#?@(:c-header
+    [#(include :<> "math.h")
+     #(include :<> "stdbool.h")]
+
+    :glsl
+    [#(include "helpers.glsl")])
+```
 
 | Output | Extension | Contents |
 | --- | --- | --- |
-| `:c-header` | `.h` | Static inline functions with a header guard via `#pragma once` |
-| `:c` | `.c` | C functions with external linkage |
+| `:c-header` | `.h` | Header with `#pragma once` by default |
+| `:c` | `.c` | C source |
 | `:cpp` | `.cpp` | The same native subset compiled as C++ |
 | `:objc` | `.m` | The same native subset compiled as Objective-C |
 | `:objcpp` | `.mm` | The same native subset compiled as Objective-C++ |
@@ -151,20 +166,19 @@ C translation unit. Run `bb tools/cjc/generate.clj --common` to generate
 
 ```clojure
 (ns flex.camera.c
-  {:outputs [:c]
-   :fn-prefix EMSCRIPTEN_KEEPALIVE})
+  {:outputs [:c]})
 
 #(include "emscripten.h")
-(static angle :- float)
+(var :static angle :- float)
 
-(defn degrees :- float [] angle)
+(defn :EMSCRIPTEN_KEEPALIVE degrees :- float [] angle)
 ```
 
-The optional `:fn-prefix` places one identifier before every function's
-return type. Here it makes Emscripten retain and export `degrees` as
-`_degrees`. The namespace option requires native source outputs. For a single native
-definition, use `(defn read-frame :- int {:fn-prefix EMSCRIPTEN_KEEPALIVE} [] ...)`
-as in [capture diagnostics](../../src/_common/capture_debug.h.cjc).
+After `defn`, `declare` or `var`, CJC reads keywords and strings up to
+the name symbol. It emits them in order, stripping the colon from each
+keyword and keeping strings quoted. The host compiler checks the resulting
+specifiers. Plain forms get no implicit specifiers, even in headers.
+Here the macro makes Emscripten retain and export `degrees` as `_degrees`.
 
 ### Native definitions and prototypes
 
@@ -172,28 +186,21 @@ as in [capture diagnostics](../../src/_common/capture_debug.h.cjc).
 header included by one translation unit.
 
 ```clojure
-(extern q2-flex-upload :- void [slot :- int, w :- int, h :- int, pixels :- (> void const *)])
+(declare :extern q2-flex-upload :- void [slot :- int, w :- int, h :- int, pixels :- (> void const *)])
 (var flex-face -1)
-(static flex-menu :- qboolean)
+(var :static flex-menu :- qboolean)
 ```
 
-- `extern` emits a function prototype or a variable declaration such as
-  `(extern flex-face :- int)`. CJC writes the C keyword in both cases.
-  The parameter vector distinguishes a function from a variable. For example,
-  `(extern speed :- float [])` declares `extern float speed(void);` and
-  `(extern speed :- float)` declares `extern float speed;`.
-  At file scope, `int foo(int *a);` and `extern int foo(int *a);` have the same
-  linkage rules. Both use `(extern foo :- int [a :- int*])` in CJC.
-  For a variable, omitting `extern` can turn a declaration into a definition.
-  A header may contain just declarations. Use it when the caller supplies the
-  declaration. The native compiler checks calls against that prototype.
-- File-level `var` defines externally visible storage. File-level `static`
-  keeps a private copy per translation unit. Use file-level `var` only in a
-  native source or a header included by exactly one translation unit.
-  Other translation units can use `extern`. A header can own storage
-  while all its functions remain private.
-  Omitted initializers get C's zero initialization.
-- Inside a function, `(static rgba :- Uint32*)` starts as a
+- `declare` takes a parameter vector after the type for a function.
+  `(declare :extern speed :- float [])` emits `extern float speed(void);`.
+  `(declare :extern speed :- float)` emits `extern float speed;`.
+  A vector in the type position describes an array, as in
+  `(declare :extern samples :- [float 4])`.
+- `var` defines storage. Use `(var :static ...)` for a private copy per
+  translation unit. For a shared variable, define it once and use
+  `(declare :extern ...)` elsewhere. Omitting `:extern` on a variable
+  declaration can define storage.
+- Inside a function, `(var :static rgba :- Uint32*)` starts as a
   null pointer and persists between calls. `(cast w :- size_t)` converts
   before multiplication. `(const vec3_t)` qualifies a native parameter.
 
@@ -287,19 +294,14 @@ when the module reads and updates it.
 CJC checks the syntax only. It never opens the named files or uses these
 lists to resolve names, restrict access or generate code.
 
-A native header can give selected functions external linkage. Include it in
-one translation unit when using this option. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
-marks the function name with `(defn ^:export FlexParticle ...)`. Both direct compilation
-and `bb tools/cjc/generate.clj --q1` honor that declaration. In the emitted
-header, `(VectorSubtract p->org r-origin delta)` becomes
-`VectorSubtract(p->org, r_origin, delta);`. The C preprocessor expands it.
-
-A native source module with `:fn-prefix static` can mark its public functions
-with `^:export` too. See [Portal’s offscreen renderer](../../src/portal/flex/still.m.cjc)
-for a complete `.m.cjc` example with `main` as the only public function.
+Include a header defining externally linked functions in one translation
+unit. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
+defines `(defn FlexParticle ...)` with external linkage.
+[Portal’s offscreen renderer](../../src/portal/flex/still.m.cjc) uses
+`:static` on helpers and a plain `defn` for `main`.
 
 For C++ and Objective-C++ functions called by name from C or a plug-in
-loader, `(defn ^:extern-c FlexOpen :- int [] ...)` emits
+loader, `(defn :extern "C" FlexOpen :- int [] ...)` emits
 `extern "C" int FlexOpen(void)`. A header using this form requires a
 C++ or Objective-C++ translation unit.
 
@@ -310,21 +312,21 @@ program one variable, while `static` gives each translation unit its own.
 
 ```clojure
 (cpp/namespace marathon
-  (inline scale 1.0)
-  (inline endpoint 0.0)
+  (var :inline scale 1.0)
+  (var :inline endpoint 0.0)
   #(include "mesh.h"))
 ```
 
 Use `^:constructor` on a native source function with signature `:- void []`
 to run it at load time on Clang or GCC. For example,
 [Hidden.mm.cjc](../../src/_common/Hidden.mm.cjc) installs window handling
-when the test library loads. Keep the normal `:fn-prefix static` for a
-private function. The attribute adds no CJC runtime.
+when the test library loads. Use `(defn :static ^:constructor start :- void [] ...)`
+for a private function. The attribute adds no CJC runtime.
 
 ### Metal shaders
 
 Use a `.metal.cjc` file and a single `:metal` output. Declare stages with
-`:fn-prefix` and attach the native attribute to a field or parameter.
+`:vertex`, `:fragment` or `:kernel` and attach the native attribute to a field or parameter.
 
 ```clojure
 (ns sample.metal {:outputs [:metal]})
@@ -335,7 +337,7 @@ Use a `.metal.cjc` file and a single `:metal` output. Declare stages with
 (defstruct Vertex
   [^{:metal "position"} pos :- float4])
 
-(defn color :- float4 {:fn-prefix fragment}
+(defn :fragment color :- float4
   [^{:metal "stage_in"} v :- Vertex,
    ^{:metal "texture(0)"} image :- "texture2d<float>"]
   (image.read (uint2 v.pos.xy)))
@@ -522,10 +524,10 @@ Use `(defstruct (typedef Point) [x :- float, y :- float])` for an anonymous
 struct named by a typedef. For a tag, declare the struct before functions, for example
 `(defstruct flex-range [lo :- double, hi :- double])`. A block-local
 `(var r :- (struct flex-range))` needs its fields written before use.
-`(static last :- (struct flex-stock-cache))` starts zeroed and persists
+`(var :static last :- (struct flex-stock-cache))` starts zeroed and persists
 across calls within the translation unit. Both forms also accept arrays.
-For a function-local scalar that persists, give `static` a literal value,
-as in `(static progress 0f)` or `(static released :- double -1000.0)`.
+For a function-local scalar that persists, give `var :static` a literal value,
+as in `(var :static progress 0f)` or `(var :static released :- double -1000.0)`.
 Its value is mutable. Calls and other expressions cannot initialize it.
 
 For Objective-C messages, put the receiver first. Always use a keyword
@@ -581,7 +583,7 @@ The enclosing function's locals are visible inside. A return exits the block.
 Clang handles capture and ownership. Keep captured local bindings read-only.
 In C++, `(cpp/lambda :- bool [] …)` uses the same signature and emits
 a lambda with value capture (`[=]`). At file scope an explicitly typed
-`static` can call a function to initialize its value. Headers, declarations
+`var :static` can call a function to initialize its value. Headers, declarations
 and functions retain source order.
 
 Use `objc/block` in translation units with native block support. See
@@ -600,12 +602,11 @@ For a borrowed reference that must retain its original ARC semantics,
 the object nor clears itself when the owner releases it. Only use the
 reference while an independent owner keeps the object alive.
 
-For C11 or Objective-C, `(_Thread_local current :- int)` emits
-`static _Thread_local int current;`. A header uses the spelling of
-the translation units that include it. Mark the name `^:export` to give
-one definition external linkage, as in `(_Thread_local ^:export slot :- int)`.
+For C11 or Objective-C, `(var :static :_Thread_local current :- int)`
+emits `static _Thread_local int current;`. Omit `:static` for external
+linkage, as in `(var :_Thread_local slot :- int)`.
 
-`(thread_local state :- PassState)` emits `static thread_local PassState state;`
+`(var :static :thread_local state :- PassState)` emits `static thread_local PassState state;`
 in C++ or Objective-C++. Each thread gets its own instance. See
 [ABZÛ](../../src/abzu/Flex.mm.cjc) for the difference between per-command
 state and shared Metal resources.
@@ -672,14 +673,13 @@ defined, split the same form at the field vector.
     (read-number self)))
 ```
 
-`(declare prepare :- void [])` emits a static forward declaration.
-Use `extern` for an external function. Headers may include generated
+`(declare :static prepare :- void [])` emits a static forward declaration.
+Use `(declare :extern prepare :- void [])` for an external function. Headers may include generated
 `.inc` fragments at file scope.
 
 Put parameterless Clang attributes on the declaration name, for example
 `(defn ^{:attributes [used noinline]} marker :- void [] (asm :volatile ""))`.
-The same metadata works on typedefs, file storage and locals. Include
-`:export true` in the map for external linkage in a header. Clang checks
+The same metadata works on typedefs, file storage and locals. Clang checks
 the attributes. Basic `asm` joins literal instruction strings with newlines.
 Only a `naked` adapter can end a non-void function with assembly supplying
 its own return or jump.
@@ -797,8 +797,8 @@ are complete native modules, each with its own declarations. Use
 
 ```clojure
 #(if (defined __EMSCRIPTEN__)
-  (extern flex-game-frozen :- int [])
-  (defn flex-game-frozen :- int [] 0))
+  (declare :extern flex-game-frozen :- int [])
+  (defn :static :inline flex-game-frozen :- int [] 0))
 ```
 
 [Freeze](../../src/_common/freeze.h.cjc) groups several definitions with
@@ -811,17 +811,17 @@ Keep file-scope declarations in dependency order, as in
 
 ```clojure
 #(include :<> "mutex")
-(constexpr portName :- (> char const *) "VHF")
+(var :static :constexpr portName :- (> char const *) "VHF")
 #(include "Options.h" :refer [Options])
 (static_assert (= (sizeof Options) 48))
 ```
 
-`constexpr` emits a private `static constexpr` definition with a required
+`(var :static :constexpr ...)` emits a private definition with a required
 initializer. Use an explicit type except for direct numeric and Boolean
 literals. Clang checks whether the value is constant and evaluates
 `static_assert` using the target's actual type layout. In C11 use
 `(_Static_assert condition "diagnostic")`. For a file-local read-only scalar,
-write `(static scale :- (const float) 1.25f)`.
+write `(var :static scale :- (const float) 1.25f)`.
 
 ### Native includes and imports
 
@@ -847,7 +847,7 @@ also guard precision declarations and macro definitions.
 ```
 
 The Windows player uses
-`(extern ^:dllimport CloseHandle :- int [file :- Object])` for a DLL
+`(declare ^:dllimport CloseHandle :- int [file :- Object])` for a DLL
 import and `L"flex.dat"` for a wide filename.
 
 Before an include, `#(define GL_SILENCE_DEPRECATION)` emits a valueless
@@ -925,15 +925,15 @@ dimensions **before** the inner dimensions. An initializer needs one vector
 per row. In C++ type position `(array float 4)` names a template.
 
 An uninitialized array may use a named bound, as in
-`(static previous :- [int FLEX_DEBUG_SERIAL])` or
+`(var :static previous :- [int FLEX_DEBUG_SERIAL])` or
 `(var path :- [char PATH_MAX])`. Use a compile-time constant for portable C++.
 Parameter dimensions and initialized arrays still require numeric lengths.
 
-Use a function-local `static` to keep a table between calls. The native
+Use a function-local `var :static` to keep a table between calls. The native
 compiler checks the target's requirements for static initializers.
 
 ```clojure
-(static square :- [(const float) 4 2]
+(var :static square :- [(const float) 4 2]
   [[0f 0f] [1f 0f] [1f 1f] [0f 1f]])
 (local corners :- (* [(const float) 2]) square)
 ```
@@ -987,9 +987,8 @@ buffer swaps and palette timing in CJC and calls the browser through
 [an Emscripten library](../../src/q1/WinQuake/flex/library.js).
 Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
 whole gravity turn with its foreign declarations and storage. It uses
-the same typed field accessors as the player and renderer. Its build entry sets
-`:inline? false` to keep plain `static` helpers in the standalone header.
-Functions marked `^:export` have external linkage.
+the same typed field accessors as the player and renderer. Its helpers use
+`(defn :static ...)` and its externally linked functions use plain `defn`.
 
 `bb tools/checks/cjc/manifold.clj` compares 19 optimized Win64 camera builds
 with the [aim](../checks/cjc/references/manifold/reference.h), [face](../checks/cjc/references/manifold/reference_face.h), [channel](../checks/cjc/references/manifold/reference_channel.h),

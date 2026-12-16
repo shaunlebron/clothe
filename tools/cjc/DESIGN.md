@@ -73,8 +73,8 @@ Metal uses its native stages and binding attributes. We chose
 CJC's existing use of Clojure metadata for declaration attributes.
 The type describes the resource. The name carries the binding because
 another parameter of that type can occupy a different slot. Metal spells
-it `texture2d<float> image [[texture(0)]]`. The existing `:fn-prefix`
-option carries `vertex`, `fragment` or `kernel`. Metal's C++ syntax
+it `texture2d<float> image [[texture(0)]]`. Use `:vertex`, `:fragment` or
+`:kernel` before the function name. Metal's C++ syntax
 motivated `(using-namespace metal)` and reusing `filter/linear` for
 `filter::linear`. A top-level `do` groups statements in an inline Metal
 snippet, following Clojure's sequencing form. It emits no function wrapper.
@@ -149,9 +149,9 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
 | `#(_include "guide.glsl")` | Shaun’s convention for project build directives | CJC emits `#_include`. The host expands it using explicitly supplied shader files. Native `#include` stays intact. |
 | `#(include :<> "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
-| `(defn ^:export f ...)` | [ClojureScript’s export metadata](https://clojurescript.org/reference/advanced-compilation#access-from-javascript) | Put visibility beside the definition. CJC gives the function external linkage in a native header. |
+| `(defn :static :inline f ...)` | Native declaration specifiers | Preserve order and keep linkage beside the definition. |
 | `(defn ^:constructor f ...)` | CJC function metadata and the native `__attribute__((constructor))` extension | Run a parameterless `void` function when the library loads. Keep it out of headers so inclusion cannot register it twice. |
-| `:globals`, `:reads`, `:writes`, `:outputs`, `:fn-prefix` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
+| `:globals`, `:reads`, `:writes`, `:outputs` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
 
 The [language audit][audit] also records compiler influences. Fennel
 guided readable source emission, Hy informed evaluation order, and jank
@@ -201,10 +201,8 @@ CJC can translate them for each target.
 | Native source | CJC choice | What to review |
 | --- | --- | --- |
 | `#ifdef X` and `#if defined(X)` | `#(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
-| Plain and explicit `extern` function prototypes | `extern` always spells out the linkage | Applies to external function declarations. Omitting `extern` on a variable can define storage. |
 | Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `cjc.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
 | Initialized locals | `local` and `var` emit the same declaration | CJC checks reassignment. Only explicit `const` qualifies the native type. |
-| File-scope C++ storage | `thread_local` and `constexpr` also emit `static` | These forms choose internal linkage. |
 | Floating types | Shared `double` emits GLSL `float`. | Check precision before migrating. |
 
 Keep `#import` and `#include` distinct, along with angle and quoted
@@ -411,9 +409,9 @@ reads both WinQuake state and inputs defined in our [capture code](../../src/q1/
 the turn and spring state. [Camera](../../src/manifold/Camera.h.cjc)
 documents its writes to that flag and to the channel and slot in Grade.
 The Win64 assembly comparison caught a change in inlining when the
-last template fragment became a standalone header. Use `:inline? false`
-for headers that need plain `static` functions, including this camera
-and the C89 visibility header. Exported functions keep external linkage.
+last template fragment became a standalone header. Use `(defn :static ...)`
+for helpers in this camera and the C89 visibility header. Plain `defn`
+leaves linkage to the host language.
 When a template disappears, allow a standalone module to replace an
 old generated section only if its banner names that exact source.
 
@@ -478,12 +476,11 @@ for float tokens. This keeps signed zero and decimal precision intact
 without rewriting source text before parsing. Source spans use one-based
 rows and columns with an exclusive end.
 
-Read only the grammar the compiler needs. Keep evaluation, user-defined
-reader macros and target selection out of the reader. The compiler checks
-where `^:export` and directives are legal. Clang still chooses active branches.
-
-The [reader conditional proposal](../../goals/cjc-reader-conditionals.md)
-explores grouping several forms under one output keyword.
+The reader selects `#?` and `#?@` branches per output before analysis.
+A splice uses a vector so a keyword such as `:static` in the body stays
+distinct from the next output name. The host preprocessor still selects
+`#(if ...)` branches. Keep evaluation and user-defined reader macros out
+of the reader.
 
 ## Build targets
 
@@ -611,7 +608,7 @@ the lock. A reference keeps the same slot throughout the wait. The C++ spelling
 each invocation reads the shared capture array again. An Objective-C
 block installs the hook once. Both forms reuse CJC function signatures.
 Emit headers and functions in source order so Unity sees `backendReady`
-and the view map exists before `(static installed :- bool (start))` runs.
+and the view map exists before `(var :static installed :- bool (start))` runs.
 
 ## C++ qualified calls
 
@@ -802,9 +799,8 @@ argument words beside each guest call. A named view stack carries the
 Portal 2 material context through push and pop. The template-free
 [host](../../src/portal/flex/live.m.cjc) delegates the camera layout to
 [layout.h.cjc](../../src/portal/flex/layout.h.cjc). C11 `_Static_assert` and
-`offsetof` let Clang check the guest offsets. CJC extends its `^:export`
-convention to thread-local names so other translation units can reach the
-two Half-Life 2 words. The overscan constants use C’s file-local `static const`. [Controls](../../src/portal/flex/controls.h.cjc)
+`offsetof` let Clang check the guest offsets. The two Half-Life 2 words use
+`(var :_Thread_local ...)` so other translation units can reach them. The overscan constants use C’s file-local `static const`. [Controls](../../src/portal/flex/controls.h.cjc)
 keeps the SDL window reference weak in function-local static storage.
 A saved AppKit block reads that slot each time the monitor receives an event.
 
@@ -833,8 +829,8 @@ A strong local holds the layer only while the callback uses it.
 
 ## Per-thread encoder state
 
-[ABZÛ](../../src/abzu/Flex.mm.cjc) follows C++ `thread_local` with the same
-binding syntax as `static`. Each Wine worker can be partway through a
+[ABZÛ](../../src/abzu/Flex.mm.cjc) uses `(var :static :thread_local ...)`
+for private C++ thread-local state. Each Wine worker can be partway through a
 different command list. The ARC qualifiers follow Clang's native spelling
 and the CJC type constructors. `objc/weak` clears a deallocated command
 buffer. `objc/unsafe-unretained` preserves a borrowed pipeline or encoder
@@ -861,7 +857,7 @@ the cast from `IMP` on the same function pointer type.
 ## Native input callbacks
 
 [Walk](../../src/witness/walk.h.cjc) retains a pointer to the game's
-previous direction. In `(static last-direction :- (> float const *))`,
+previous direction. In `(var :static last-direction :- (> float const *))`,
 `const` qualifies the floats. Rebinding the pointer is legal. Writing
 through it is an error. Keep the calling convention on the function name with
 `^{:attributes [used noinline preserve_all]}`.
@@ -909,8 +905,8 @@ definitions until a native example needs them.
 `objc/deftype` emits both halves together. Keep `objc/interface` and
 `objc/implementation` separate when a helper needs the fields and the
 methods need that helper. This preserves C declaration order. For a
-static function called before its definition, Clojure's `declare` supplies
-the name for an explicit typed forward declaration.
+static function called before its definition, write `(declare :static ...)`
+with the same signature.
 
 Clojure metadata carries Clang's parameterless attributes on names.
 The attribute spellings and the optional `volatile` on basic assembly
@@ -935,7 +931,7 @@ so each write touches only the active flag.
 ## Declaration-only headers
 
 [Mario’s public interface](../../src/sm64/src/game/flexfov.h.cjc) uses
-`extern` for both objects and functions. Preserve each engine typedef.
+`declare :extern` for both objects and functions. Preserve each engine typedef.
 For example, `Vec4f*` points to the whole four-element array.
 Replacing that with a pointer to one float would change indexing.
 
@@ -950,8 +946,8 @@ Check sizes and field offsets against the independent protocol layout.
 
 [Mario input](../../src/sm64/src/game/controls.h.cjc) reads a clock in
 milliseconds. Keep the platform choice inside the function with `#(if ...)`
-so native builds never parse the browser call. Put EMSCRIPTEN_KEEPALIVE
-on each exported definition via `:fn-prefix`. For the two FOV functions
+so native builds never parse the browser call. Put `:EMSCRIPTEN_KEEPALIVE`
+before the name of each exported function. For the two FOV functions
 compiled on both platforms, [platform.h.cjc](../../src/sm64/src/game/platform.h.cjc)
 defines FLEX_WEB_EXPORT to expand to that attribute only on the web.
 A single `#(if (defined TARGET_WEB) ... ...)` selects the branch even
@@ -986,10 +982,9 @@ uses the same template with a pixel format key and a protocol-qualified
 value type named with `using` in CJC. Cache a null pipeline on failure to avoid
 compiling the same broken shader every frame.
 
-Unity looks up five entry points by name. Use `^:extern-c` to emit
-C++’s `extern "C"` on each definition. This follows CJC’s ClojureScript-inspired
-`^:export` metadata convention. Ordinary exports keep the language’s own
-linkage. Private helpers and the view map stay in C++.
+Unity looks up five entry points by name. Write `(defn :extern "C" ...)`
+to give them C linkage. The reader accepts a string among the keywords
+before the function name. Private helpers and the view map stay in C++.
 
 [Unreal](../../src/_common/unreal/Camera.h.cjc) uses the same type DSL for
 Clang ARC qualifiers and pointer layers. In `(> Texture objc/strong *)`,
@@ -1027,24 +1022,19 @@ so the width and height are multiplied at the native allocation width.
 A function-local `static` scalar has the same literal type rule as `var`
 and keeps its value across calls. Require a literal initializer so the same
 source has constant initialization in C and C++. This keeps timers such as
-`(static released -1000.0)` beside the transition they track.
+`(var :static released -1000.0)` beside the transition they track.
 
-Every camera function needs the same export macro. Declare it once with
-`:fn-prefix` in the namespace. The host compiler expands the identifier.
-Reserve the namespace option for modules whose functions all share
-that requirement. When only individual definitions need an attribute,
-place the same key in the function's attribute map. For example, only
-two [capture diagnostics](../../src/_common/capture_debug.h.cjc) functions
-need to survive dead code removal for JavaScript callers.
-The CJC compiler needs no Emscripten-specific logic.
+After `defn`, `var` and `declare`, take leading keywords and strings up
+to the first symbol. Emit keywords without their colon and quote strings.
+This covers storage, function specifiers, shader stages, language linkage
+and host macros without a list of recognized identifiers. The compiler
+still checks the binding rules for static initializers and constants.
 
-In a native header, `(defn ^:export FlexParticle ...)` gives the function
-external linkage. Helpers stay private by default. Marking the name keeps
-visibility clear when moving or renaming a definition. Include the header
-in one translation unit. The annotation leaves name mangling, calling
-conventions and linker retention to the host toolchain. A source module
-with `:fn-prefix static` can use the same annotation to expose its entry
-point while keeping its other functions private.
+Use `(defn :EMSCRIPTEN_KEEPALIVE ...)` on each WebGL camera function and
+the two [capture diagnostics](../../src/_common/capture_debug.h.cjc)
+that JavaScript calls. Use plain `(defn FlexParticle ...)` in the native
+header included by one translation unit. Write `:static` explicitly for
+private helpers and add `:inline` where needed.
 
 Native functions and extern declarations use the same pointer constructors
 for results as for parameters. For example, the [Manifold Garden HUD](../../src/manifold/Hud.h.cjc)

@@ -32,7 +32,7 @@
 
 ;; Capture positional arguments by role. Leave types and expressions intact
 ;; until the analyzer has the right lexical environment.
-(defn parse [{:keys [grammar options-before]} form]
+(defn parse [{:keys [grammar]} form]
   (let [fail #(throw (ex-info (str "Expected " (first form) " " grammar " in " (pr-str form))
                               {:form form}))]
     (loop [[slot & slots] grammar, args (next form), result {}]
@@ -41,8 +41,6 @@
           (nil? slot) (if args (fail) result)
           (nil? args) (fail)
           (= slot :body+) (assoc result :body args)
-          (and (= slot options-before) (map? arg) (not (:options result)))
-          (recur (cons slot slots) (next args) (assoc result :options arg))
           :else
           (do (when-not (case slot
                           :name (simple-symbol? arg)

@@ -729,11 +729,27 @@
                      arg)))
                values)})
 
+;; Keep declaration positions stable for signature and binding analysis.
+(defn- declaration-form [form]
+  (if (and (seq? form) (#{'defn 'var 'declare} (first form)))
+    (let [[specs args] (split-with #(or (keyword? %) (string? %)) (rest form))]
+      (check (simple-symbol? (first args)) "Expected a declaration name" form)
+      (with-meta (cons (first form) args) (assoc (meta form) :specifiers (vec specs))))
+    form))
+
+(defn- specified? [form k]
+  (some #{k} (:specifiers (meta form))))
+
+(defn- specifiers [form]
+  (apply str (for [x (:specifiers (meta form))]
+               (str (if (keyword? x) (name x) (pr-str x)) " "))))
+
 ;; Only the function's final form produces a result. Child blocks inherit
 ;; the environment, but their declarations never escape the block.
 (defn analyze-block [ctx env forms & [result-fn]]
   (loop [ctx ctx, env env, [form & more :as remaining] forms, nodes []]
-    (let [op (when (seq? form) (first form))
+    (let [form (declaration-form form)
+          op (when (seq? form) (first form))
           rule (dialects/lookup (:dialect ctx) :block form)
           spec (when (and rule (= :- (nth form 2 nil)))
                  (expand-type (nth form 3 nil)))
@@ -765,7 +781,7 @@
           (check-fresh env x)
           (recur ctx (assoc env x t) more
                  (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
-                              :static? (:static rule) :value (array-init ctx env t values form) :source form})))
+                              :value (array-init ctx env t values form) :source form})))
         (and (:storage rule) (= 4 (count form)) (= :- (nth form 2)))
         (let [[x spec] (storage-type (second form) spec)
               t (if (vector? spec) (array-type spec true) (binding-type spec))]
@@ -774,17 +790,16 @@
           (check-fresh env x)
           (recur (update ctx :mutable (fnil conj #{}) x)
                  (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
-                                                      :static? (:static rule) :source form})))
+                                                    :source form})))
         (= :binding (:analyze rule))
         (let [[x init] (single-binding (rest form) form)
-              static? (:static rule)
-              _ (when static?
+              _ (when (specified? form :static)
                   (check (and (:native? ctx) (literal-type init)
                               (#{'bool 'int 'unsigned 'float 'double :ull} (tag x)))
                          "Expected a native static scalar with a literal initializer" form))
               [scope decl] (bind-local ctx env x init)]
           (recur (cond-> ctx (:mutable rule) (update :mutable (fnil conj #{}) x))
-                 scope more (conj nodes (assoc decl :static? static?))))
+                 scope more (conj nodes (assoc decl :source form))))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
 ;; A callback signature has unnamed parameter types. The pointer stars
@@ -844,16 +859,12 @@
                           (merge env (zipmap params (map tag params)))
                           body (when-not (= 'void (tag f)) f))}))
 
-(defn analyze [{:keys [native? dialect] :as ctx} form]
+(defn analyze [{:keys [dialect] :as ctx} form]
   (let [rule (dialects/lookup dialect :module form)
         _ (check (= :function (:analyze rule)) "Expected defn" form)
-        {f :name result :type :keys [params body options]} (dialects/parse rule form)]
-    (when options
-      (check (and (or native? (= :metal (:target ctx))) (= [:fn-prefix] (keys options)) (simple-symbol? (:fn-prefix options)))
-             "Expected {:fn-prefix identifier} on a native or Metal function" form))
+        {f :name result :type :keys [params body]} (dialects/parse rule form)]
     (check (not (#{'call 'call-in} f)) "Reserved call form" f)
-    (assoc (analyze-callable ctx (:globals ctx) f result params body form)
-           :prefix (:fn-prefix options))))
+    (analyze-callable ctx (:globals ctx) f result params body form)))
 
 ;; Shared vector operations bind to the embedding C host. GLSL has built-ins.
 (def ^:dynamic *vector-names* {})
@@ -1030,11 +1041,11 @@
 (defn emit-block [target file indent nodes]
   (let [expr #(binding [*block-indent* indent] (emit-expr target %))]
     (apply str
-      (for [{:keys [op name type lhs value test body branches otherwise source bound gnu89? static? volatile?]} nodes]
+      (for [{:keys [op name type lhs value test body branches otherwise source bound gnu89? volatile?]} nodes]
         (str (line-directive file source) indent
              (case op
-               :storage (str (when static? "static ") (declaration target name) ";")
-               :declare (str (when static? "static ") (declaration target name) " = " (emit-initializer target value) ";")
+               :storage (str (specifiers source) (declaration target name) ";")
+               :declare (str (specifiers source) (declaration target name) " = " (emit-initializer target value) ";")
                :asm (str "__asm__" (when volatile? " volatile") "(" (expr value) ");")
                :call (str (expr value) ";")
                :assign (str (expr lhs) " = " (expr value) ";")
@@ -1090,10 +1101,10 @@
   (let [decl #(declaration target %)]
     (str (decl name) "(" (if (and (= target :c) (empty? params)) "void" (str/join ", " (map decl params))) ")")))
 
-(defn emit-function [target linkage file {:keys [name params source body prefix]}]
+(defn emit-function [target file {:keys [name params source body]}]
   (str (line-directive file source)
        (when (:constructor (meta name)) "__attribute__((constructor)) ")
-       linkage (when prefix (str (identifier prefix) " "))
+       (specifiers source)
        (prototype target name params) " {\n"
        (emit-block target file "    " body) "}\n"))
 
@@ -1135,12 +1146,27 @@
               (module-members (drop 2 form))
               [form])) forms))
 
+(defn- check-metadata [kind forms]
+  (doseq [raw (module-members (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms))
+          :let [form (declaration-form raw)]
+          x (tree-seq coll? seq form)
+          :when (or (:dllimport (meta x)) (:constructor (meta x)))]
+    (if (:dllimport (meta x))
+      (check (and (seq? form) (= 'declare (first form)) (identical? x (second form))
+                  (vector? (nth form 4 nil)) (not= :glsl kind))
+             "Use ^:dllimport on an external native function" x)
+      (check (and (seq? form) (= 'defn (first form)) (identical? x (second form))
+                  (#{:c :cpp :objc :objcpp} kind)
+                  (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
+             "Use ^:constructor on a native source function with signature :- void []" x))))
+
 (defn read-module [source]
-  (let [[decl & forms] (read-forms source)
+  (let [conditional? (str/includes? source "#?")
+        [decl & forms] (read-forms source (when conditional? ::reader/header))
         opts (when (seq? decl) (nth decl 2 nil))
         outputs (:outputs opts)]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
-                (#{3 4} (count decl)) (map? opts) (every? #{:outputs :fn-prefix} (keys opts)))
+                (#{3 4} (count decl)) (map? opts) (= #{:outputs} (set (keys opts))))
            "Expected (ns name {:outputs [...]} ...) with an optional :globals clause" decl)
     (check (and (vector? outputs) (seq outputs) (every? formats outputs)
                 (= (count outputs) (count (set outputs))))
@@ -1148,33 +1174,13 @@
     (when (some #{:metal} outputs)
       (check (= [:metal] outputs) "Metal requires a standalone shader" decl))
     (when (= 4 (count decl)) (check-globals (last decl)))
-    (doseq [form (cons decl (module-members (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms)))
-            :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
-            x (tree-seq coll? seq form)
-            :when (or (:dllimport (meta x)) (:export (meta x)) (:extern-c (meta x)) (:constructor (meta x)))]
-      (cond
-        (:dllimport (meta x))
-        (check (and (seq? form) (= 'extern (first form)) (identical? x (second form))
-                    (vector? (nth form 4 nil)) (not (some #{:glsl} outputs)))
-               "Use ^:dllimport on an external native function" x)
-        (:extern-c (meta x))
-        (check (and (identical? x name) (every? #{:c-header :cpp :objcpp} outputs))
-               "Use ^:extern-c on a function in a C++ translation unit" x)
-        (:constructor (meta x))
-        (check (and (identical? x name) (every? #{:c :cpp :objc :objcpp} outputs)
-                    (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
-               "Use ^:constructor on a native source function with signature :- void []" x)
-        (and (seq? form) (#{'thread_local '_Thread_local} (first form)))
-        (check (and (identical? x (second form)) (not (some #{:glsl} outputs)))
-               "Use ^:export on the thread-local variable name" x)
-        :else
-        (check (and (or (= [:c-header] outputs) (= 'static (:fn-prefix opts))) (identical? x name))
-               "Use ^:export on a function name with static linkage" x)))
-    (when (contains? opts :fn-prefix)
-      (check (and (every? #{:c :cpp :objc :objcpp} outputs) (simple-symbol? (:fn-prefix opts)))
-             "Expected one function prefix identifier on native source outputs" decl))
-    (check (seq forms) "Empty module" decl)
-    (assoc opts :namespace (second decl) :forms forms)))
+    (check-metadata nil [decl])
+    (let [body-for (fn [kind]
+                     (let [body (if conditional? (rest (read-forms source kind)) forms)]
+                       (check (seq body) "Empty module" decl)
+                       (check-metadata kind body)
+                       body))]
+      (assoc opts :namespace (second decl) :forms (zipmap outputs (map body-for outputs))))))
 
 (defn module-stem [{:keys [namespace outputs]} filename]
   (let [stem (fs/strip-ext (fs/file-name filename))
@@ -1202,7 +1208,7 @@
 
 ;; A const scalar has an ordinary value type when read, but no writable slot.
 (defn- static-constant-type [[op _ sep spec :as form]]
-  (and (= op 'static) (= sep :-) (= 5 (count form))
+  (and (= op 'var) (specified? form :static) (= sep :-) (= 5 (count form))
        (seq? spec) (= 'const (first spec)) (= 2 (count spec))
        (#{'int 'unsigned 'float 'double 'bool} (second spec))))
 
@@ -1243,20 +1249,17 @@
             (let [alias (first (typed-names form (rest form)))]
               [globals (conj lines (str "typedef " (declaration target alias) ";\n"))])
             [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (expand-type (second more))) ";\n"))]))
-        (extern declare)
+        declare
         (let [[sep type params] more]
-          (check (or (= op 'extern) (vector? params)) "Expected a function declaration" form)
-          (check (and (simple-symbol? arg) (= :- sep)
-                      (or (= 2 (count more)) (and (= 3 (count more)) (vector? params))))
-                 "Expected (extern name :- type) or (extern name :- result [parameters])" form)
-          (if params
-            (let [[f params] (callable-signature arg type params)]
-              (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
-              [globals (conj lines (str (cond (= op 'declare) "static "
-                                             (:dllimport (meta arg)) "__declspec(dllimport) "
-                                             :else "extern ")
-                                        (prototype target f params) ";\n"))])
-            [globals (conj lines (str "extern " (declaration target (first (typed-names form (rest form)))) ";\n"))]))
+          (check (and (= :- sep) (or (= 2 (count more)) (and (= 3 (count more)) (vector? params))))
+                 "Expected (declare name :- type) with an optional parameter vector" form)
+          (let [decl (if params
+                       (let [[f params] (callable-signature arg type params)]
+                         (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
+                         (prototype target f params))
+                       (declaration target (first (typed-names form (rest form) true))))]
+            [globals (conj lines (str (specifiers form) (when (:dllimport (meta arg)) "__declspec(dllimport) ")
+                                      decl ";\n"))]))
         (static_assert _Static_assert)
         (do
           (check (and (some? arg) (or (and (= op 'static_assert) (empty? more))
@@ -1265,7 +1268,7 @@
           [globals (conj lines (str op "(" (file-expression target globals arg)
                                     (when (seq more) (str ", " (file-expression target globals (first more))))
                                     ");\n"))])
-        (static var inline constexpr thread_local _Thread_local)
+        var
         (let [initialized? (not= 2 (count more))
               constant-type (static-constant-type form)
               [x value] (cond
@@ -1279,14 +1282,12 @@
           (check (and (= arg x) (not= t 'void) (or (:pointer t) (:record t) (not (:readonly t))))
                  "Expected a native storage declaration" form)
           (check-fresh globals arg)
-          (when (= op 'constexpr) (check initialized? "Expected a constexpr initializer" form))
-          (when (and initialized? (= target :c) (not= op 'constexpr) (not (and (= op 'static) (seq? value))))
+          (when (specified? form :constexpr) (check initialized? "Expected a constexpr initializer" form))
+          (when (and initialized? (= target :c) (not (specified? form :constexpr))
+                     (not (and (specified? form :static) (seq? value))))
             (check (or (and (:spelling t) (literal-type value)) (= t (literal-type value))) "Expected a matching literal initializer" form))
           [(assoc globals arg t)
-           (conj lines (str (case op static "static " inline "inline " constexpr "static constexpr "
-                                       (thread_local _Thread_local)
-                                       (str (when-not (:export (meta x)) "static ") op " ")
-                                       var "") (when constant-type "const ") (declaration target x)
+           (conj lines (str (specifiers form) (when constant-type "const ") (declaration target x)
                             (when initialized?
                               (str " = " (file-expression target globals value)))
                             ";\n"))])
@@ -1381,23 +1382,25 @@
          (when param (str ":(" (type-name :c (tag param)) ")" (identifier param)))
          " {\n" (emit-block :c nil "    " body) "}\n")))
 
-(defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
+(defn- emit-forms [target forms {:keys [externs only standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use Name* for a native pointer or (> Name struct *) for a struct tag" :native-types)
-  (let [declarations #{'using-namespace 'pp/undef 'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/_include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
-                       'enum 'defstruct 'declare 'extern 'var 'static 'inline 'thread_local '_Thread_local}
+  (let [forms (map declaration-form forms)
+        declarations #{'using-namespace 'pp/undef 'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/_include 'pp/import 'using 'typedef 'static_assert '_Static_assert
+                       'enum 'defstruct 'declare 'var}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)
         _ (when shared?
             (doseq [decl decls]
-              (check (not (#{'pp/version 'precision 'using 'typedef 'constexpr 'static_assert '_Static_assert 'pp/define} (first decl)))
+              (check (not (#{'pp/version 'precision 'using 'typedef 'static_assert '_Static_assert 'pp/define} (first decl)))
                      "Expected a native-only module" decl)))
-        storage (keep #(when (#{'var 'static 'inline 'thread_local '_Thread_local} (first %)) (second %)) decls)
+        storage (keep #(when (= 'var (first %)) (second %)) decls)
+        constants (filter #(or (static-constant-type %) (specified? % :constexpr)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a target-specific module" (first storage))
         native? (and (= target :c) (not shared?))]
     (check (or (and (= target :glsl) (seq storage))
                (some (complement declaration?) forms)
-               (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct 'declare 'inline
+               (and native? (some #(#{'using 'typedef 'enum 'defstruct 'declare 'var
                                        'pp/include 'pp/import 'pp/define} (first %)) decls)))
            "Expected a function, declaration or header" forms)
     (loop [forms forms
@@ -1408,7 +1411,7 @@
                              (or (:dialect options) target))
                   :shader? (:shader-module? options)
                   :scalar-only? scalar-only? :gnu89? gnu89?
-                  :native? native? :mutable (apply disj (set storage) (map second (filter static-constant-type decls)))
+                  :native? native? :mutable (apply disj (set storage) (map second constants))
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)
@@ -1459,11 +1462,7 @@
           (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
                  (cond-> output
                    (or (nil? only) (only name))
-                   (conj (emit-function target (cond
-                                                 (:extern-c (meta name)) "extern \"C\" "
-                                                 (and native? (:export (meta name))) nil
-                                                 :else linkage)
-                                        (when (= target :c) debug-file) fn-node)))))))))
+                   (conj (emit-function target (when (= target :c) debug-file) fn-node)))))))))
 
 (defn emit [target forms options]
   (binding [*vector-names* (or (:vector-names options) {})
@@ -1477,19 +1476,15 @@
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."
-  [{:keys [outputs forms fn-prefix] :as module} filename options]
+  [{:keys [outputs forms] :as module} filename options]
   (let [stem (if (:standalone options)
                (module-stem module filename)
                (fs/strip-ext (fs/file-name filename)))]
     (mapv (fn [kind]
-            (let [[target suffix dialect] (formats kind)
-                  linkage (cond
-                            fn-prefix (str (identifier fn-prefix) " ")
-                            (= kind :c-header)
-                            (if (and (:standalone options) (:inline? options true)) "static inline " "static "))]
+            (let [[target suffix dialect] (formats kind)]
               {:kind kind :filename (str stem suffix)
-               :code (try (emit target forms
-                                (assoc options :linkage linkage :dialect dialect
+               :code (try (emit target (forms kind)
+                                (assoc options :dialect dialect
                                        :shader-module? (contains? #{[:glsl] [:metal]} outputs)
                                        :shared? (and (> (count outputs) 1) (boolean (some #{:glsl} outputs)))))
                           (catch clojure.lang.ExceptionInfo e

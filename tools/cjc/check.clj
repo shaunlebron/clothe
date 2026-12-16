@@ -37,10 +37,10 @@
     (let [single (fs/file dir "camera.c.cjc")]
       (doseq [bad ["(ns flex.camera {:outputs [:c]})"
                    "(ns flex.camera.c {:outputs [:c] :fn-prefix \"bad\"})"
-                   "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (static x :- float)"
-                   "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (defn g :- int [x :- int] x)"
-                   "(ns flex.camera.c {:outputs [:c]}) (static a :- [int 2]) (defn g :- void [] (set! a a))"
-                   "(ns flex.camera.c {:outputs [:c]}) (static x :- int) (defn g :- void [] (set! x 2.0))"
+                   "(ns flex.camera.c {:outputs [:c]}) (var :static x :- int) (var :static x :- float)"
+                   "(ns flex.camera.c {:outputs [:c]}) (var :static x :- int) (defn g :- int [x :- int] x)"
+                   "(ns flex.camera.c {:outputs [:c]}) (var :static a :- [int 2]) (defn g :- void [] (set! a a))"
+                   "(ns flex.camera.c {:outputs [:c]}) (var :static x :- int) (defn g :- void [] (set! x 2.0))"
                    "(ns flex.camera.cpp {:outputs [:c]})"
                    "(ns flex.camera.cpp {:outputs [:cpp]})"
                    "(ns flex.camera {:outputs [:c :glsl]})"
@@ -244,8 +244,8 @@
           module (compiler/read-module
                    "(ns example.h {:outputs [:c-header]})
                     (cpp/namespace shared
-                      (inline scale 1.0)
-                      (defn store :- void [x :- double] (set! scale x)))")]
+                      (var :inline scale 1.0)
+                      (defn :static :inline store :- void [x :- double] (set! scale x)))")]
       (spit header (:code (first (compiler/compile-module module "example.h.cjc" {:standalone true}))))
       (spit writer "#include \"native.h\"\nvoid update() { shared::store(3.5); }")
       (spit client "#include \"native.h\"\nvoid update();
@@ -293,7 +293,7 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
     ;; wide literal while the preprocessor chooses the active header.
     (let [forms (compiler/read-forms
                   "#(include :<> \"stdint.h\")
-                   (extern ^:dllimport loadData :- int [name :- (* (const uint16_t))])
+                   (declare ^:dllimport loadData :- int [name :- (* (const uint16_t))])
                    #(if SKIP
                      #(include \"missing.h\")
                      #(when ACTIVE #(include \"path.h\")))
@@ -321,7 +321,7 @@ static int verify(uint64_t high, uint64_t mask) {
       (run {} exe))
     ;; Source stores the camera for the current render thread.
     (let [forms (compiler/read-forms
-                  "(_Thread_local current :- int)
+                  "(var :static :_Thread_local current :- int)
                    (defn advance :- int []
                      (set! current (+ current 1))
                      current)")
@@ -430,8 +430,8 @@ int main(void) {
                    (using Samples :- (std/vector (* (const Sample))))
                    (using Item :- Samples/value_type)
                    (using Adjust :- (* (fn int [int])))
-                   (static slots :- [(std/unique_ptr Sample) 2])
-                   (static pairs :- [(std/array (Box int) 2) 3])
+                   (var :static slots :- [(std/unique_ptr Sample) 2])
+                   (var :static pairs :- [(std/array (Box int) 2) 3])
                    (defn store :- int [i :- int]
                      (local slot :- (& (std/unique_ptr Sample)) (get slots i))
                      (slot.reset (cpp/new Sample))
@@ -490,8 +490,8 @@ struct Row {
       (assert (try (compiler/emit :c forms {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
     (let [forms (compiler/read-forms
-                  "(static total :- int)
-                   (defn ^:export probe :- int [offset :- int]
+                  "(var :static total :- int)
+                   (defn probe :- int [offset :- int]
                      (run-now
                        (objc/block :- void []
                          (when (< offset 0) (return))
@@ -516,7 +516,7 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
     (let [forms (compiler/read-forms
                   "(defn backendReady :- int [] 7)
                    #(include \"worker.h\")
-                   (static installed :- int (install))
+                   (var :static installed :- int (install))
                    (defn await-ready :- bool [required :- int]
                      (local guard :- Guard (Guard mutex))
                      (signalReady.wait_for guard (std.chrono/milliseconds 2)
@@ -548,7 +548,7 @@ int main() {
                   "(using ObjectSlot :- (* (objc/strong id)))
                    (defn store :- void [slot :- ObjectSlot, value :- id]
                      (set! *slot value))
-                   (defn ^:extern-c probe :- int [] (checkSlot))")
+                   (defn :extern \"C\" probe :- int [] (checkSlot))")
           code (compiler/emit :c forms {})
           caller (fs/file dir "caller.c")
           object (fs/file dir "caller.o")]
@@ -575,8 +575,8 @@ static int checkSlot() {
     ;; A worker borrows its encoder and sees only its own command state.
     (let [forms (compiler/read-forms
                   "(defstruct Pass [encoder :- (objc/unsafe-unretained id), serial :- unsigned])
-                   (thread_local state :- Pass)
-                   (thread_local writer :- (objc/unsafe-unretained id))
+                   (var :static :thread_local state :- Pass)
+                   (var :static :thread_local writer :- (objc/unsafe-unretained id))
                    (defn remember :- void [encoder :- id, count :- unsigned]
                      (var bytes :- [char CAPACITY])
                      (set! writer encoder)
@@ -615,14 +615,14 @@ int main() {
            "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     ;; Combined and split class declarations share the same instance methods.
-    (let [emit #(compiler/emit :c (compiler/read-forms %) {:linkage "static "})
+    (let [emit #(compiler/emit :c (compiler/read-forms %) {})
           methods "(setNumber :- void [n :- int] (set! self->number n))
                    (number :- int [] number)"
           proxy (emit (str "(objc/deftype Counter :- NSObject [number :- int] " methods ")"))
           split (emit (str "(objc/interface Counter :- NSObject [number :- int])
                             (objc/implementation Counter " methods ")"))
-          marker (emit "(declare marker :- void [])
-                        (defn ^{:attributes [used noinline]} marker :- void []
+          marker (emit "(declare :static marker :- void [])
+                        (defn :static ^{:attributes [used noinline]} marker :- void []
                           (asm :volatile \"\" \"\"))")]
       (assert (= (str/replace split "\n\n@implementation" "\n@implementation") proxy))
       (assert (str/includes? marker "__attribute__((used, noinline))"))
@@ -639,11 +639,11 @@ int main(void) {
       (run {} exe))
     ;; A saved block must not extend the lifetime of the window or layer.
     (let [forms (compiler/read-forms
-                  "(static observed :- (objc/weak id))
-                   (defn ^:export watch :- void [owner :- NSObject*]
+                  "(var :static observed :- (objc/weak id))
+                   (defn watch :- void [owner :- NSObject*]
                      (objc/synchronized (lockFor owner)
                        (set! observed (cast owner :- id)))
-                     (static window :- (objc/weak (* NSObject)))
+                     (var :static window :- (objc/weak (* NSObject)))
                      (set! window owner)
                      (local weak-owner :- (objc/weak (* NSObject)) window)
                      (save (objc/block :- id []
@@ -670,10 +670,10 @@ int main(void) {
              "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)))
     (let [forms (compiler/read-forms
-                  "(defn ^:export countMethod :- SEL [] #[:count])
-                   (defn ^:export setCountMethod :- SEL [] #[:count _])
-                   (defn ^:export bindMethod :- SEL [] #[:bind _ :atIndex _])
-                   (defn ^:export render :- int [encoder :- id]
+                  "(defn countMethod :- SEL [] #[:count])
+                   (defn setCountMethod :- SEL [] #[:count _])
+                   (defn bindMethod :- SEL [] #[:bind _ :atIndex _])
+                   (defn render :- int [encoder :- id]
                      #[encoder :bind #[encoder :source] :atIndex 2]
                      #[encoder :bind @\"name; #[]\" :atIndex 3]
                      #[encoder :count 1]
@@ -700,13 +700,13 @@ int main(void) {
       (assert (str/includes? (compiler/emit :c forms {}) "compare(\"plain\", @\"object\")"))
       (assert (try (compiler/emit :c forms {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
-    (let [source "(ns demo.m {:outputs [:objc] :fn-prefix static})
+    (let [source "(ns demo.m {:outputs [:objc]})
                   #(define SILENT)
-                  (defn show :- void [obj :- id]
+                  (defn :static show :- void [obj :- id]
                     (objc/autoreleasepool
                       (display (objc/bridge obj :- (* void)))
                       #[Logger :write @\"pair\" & 3 4]))
-                  (defn ^:export main :- int [argc :- int, argv :- (** char)]
+                  (defn main :- int [argc :- int, argv :- (** char)]
                     (show (lookup (get argv 0)))
                     0)"
           code (:code (first (compiler/compile-module (compiler/read-module source)
@@ -719,10 +719,10 @@ int main(void) {
                         "void display(void *); id lookup(const char *);\n" code))
       (doseq [lang ["objective-c" "objective-c++"]]
         (run {} "clang" "-x" lang "-fobjc-arc" "-fsyntax-only" "-Wall" "-Werror" (str client))))
-    (let [source "(ns startup.c {:outputs [:c] :fn-prefix static})
-                  (static ready :- int)
-                  (defn ^:constructor start :- void [] (set! ready 1))
-                  (defn ^:export main :- int [] (- 1 ready))"
+    (let [source "(ns startup.c {:outputs [:c]})
+                  (var :static ready :- int)
+                  (defn :static ^:constructor start :- void [] (set! ready 1))
+                  (defn main :- int [] (- 1 ready))"
           module (compiler/read-module source)]
       (spit client (:code (first (compiler/compile-module module "startup.c.cjc" {:standalone true}))))
       (doseq [lang ["c" "c++"]]
@@ -730,8 +730,8 @@ int main(void) {
         (run {} exe)))
     ;; A second translation unit must see the exported thread-local definition.
     (let [source "(ns sample.h {:outputs [:c-header]})
-                  (_Thread_local ^:export channel :- int)
-                  (static ratio :- (const float) 1.25f)
+                  (var :_Thread_local channel :- int)
+                  (var :static ratio :- (const float) 1.25f)
                   (defstruct (typedef Pair) [a :- int, b :- int])
                   (_Static_assert (= (offsetof Pair b) (sizeof int)) \"pair layout\")
                   (defn sample :- float [] ratio)"
@@ -746,8 +746,8 @@ int main(void) {
       (run {} "clang" "-std=c11" "-Wall" "-Werror" (str writer) (str client) "-o" exe)
       (run {} exe))
     (let [source "#(include \"cstring\")
-                  (constexpr label :- (* (const char)) \"VHF\")
-                  (constexpr bytes :- int (* 12 4))
+                  (var :static :constexpr label :- (* (const char)) \"VHF\")
+                  (var :static :constexpr bytes :- int (* 12 4))
                   (static_assert (= (sizeof float) 4))
                   (static_assert (= bytes 48))
                   (defn main :- int [] (strcmp label \"VHF\"))"
@@ -776,10 +776,10 @@ int main(void) {
   (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:c-header] " %1 "})\n" %2))
                   (compiler/compile-module "host.h.cjc" {:standalone true}) first :code)
         code (emit ""
-                   "(defn make-pair :- Pair [x :- int] (init :- Pair x 2))
+                   "(defn :static :inline make-pair :- Pair [x :- int] (init :- Pair x 2))
                     (defn read-x :- int [p :- (* (const Pair))] p->x)
                     (defn read-y :- int [p :- (> Pair struct *)] p->y)
-                    (defn ^:export store :- void [p :- Pair*]
+                    (defn store :- void [p :- Pair*]
                       (when (not p) (return))
                       (set! *p (make-pair 3))
                       (set! saved (deref p)))
@@ -795,7 +795,7 @@ int main(void) {
                       (+ (read-x (addr pair)) (read-y (addr saved))))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
-    (let [code (emit "" "(static enabled true) (defn disable :- void [] (set! enabled false))")]
+    (let [code (emit "" "(var :static enabled true) (defn disable :- void [] (set! enabled false))")]
       (assert (str/includes? code "static bool enabled = true;"))
       (assert (str/includes? code "enabled = false;")))
     (let [forms (compiler/read-forms "(defn enabled :- bool [x :- bool] x)")]
@@ -817,7 +817,7 @@ int main(void) {
       (let [host (fs/file dir "flag-host.c")
             decls (emit "" "(defstruct Packet [active :- bool, next :- char, bits :- [bool 2]])
                             (typedef Callback :- (* (fn bool [bool])))
-                            (extern flip :- bool [x :- bool])
+                            (declare :extern flip :- bool [x :- bool])
                             (defn update :- void [p :- bool*, cb :- Callback]
                               (set! *p (cb *p)))")]
         (spit host "#include <stdbool.h>\nbool flip(bool x) { return !x; }")
@@ -905,23 +905,23 @@ int main(void) {
       (assert (try (emit bad "(defn f :- int [] 1)") false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     (doseq [bad ["(ns f.c {:outputs [:c]}) (defn ^:dllimport f :- int [] 0)"
-                 "(ns f.h {:outputs [:c-header]}) (extern ^:dllimport x :- int)"
+                 "(ns f.h {:outputs [:c-header]}) (declare ^:dllimport x :- int)"
                  "(ns f.c {:outputs [:c]}) (defn ^:extern-c f :- int [] 0)"
                  "(ns f.h {:outputs [:c-header]}) (defn f :- int [^:extern-c x :- int] x)"
                  "(ns f.h {:outputs [:c-header]}) (defn ^:constructor f :- void [] (start))"
                  "(ns f.c {:outputs [:c]}) (defn ^:constructor f :- int [] 0)"
                  "(ns f.c {:outputs [:c]}) (defn ^:constructor f :- void [x :- int] (run x))"
-                 "(ns f.c {:outputs [:c]}) (static ^:constructor x :- int)"
+                 "(ns f.c {:outputs [:c]}) (var :static ^:constructor x :- int)"
                  "(ns f.h {:outputs [:c-header]}) (defn f :- int [^:export x :- int] x)"
                  "(ns f.h {:outputs [:c-header]}) (defn ^:private f :- int [] 1)"
-                 "(ns f.h {:outputs [:c-header]}) (extern ^:export f :- int [])"
+                 "(ns f.h {:outputs [:c-header]}) (declare :extern ^:export f :- int [])"
                  "(ns f.c {:outputs [:c]}) (defn ^:export f :- int [] 1)"
                  "(ns f {:outputs [:c-header :glsl]}) (defn ^:export f :- double [] 1.0)"]]
       (assert (try (compiler/read-module bad) false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     ;; A pointer to const data can be rebound without allowing stores through it.
-    (spit source (str (emit "" "(static saved :- (* (const float)))
-                                (static item :- (> Thing struct const *))
+    (spit source (str (emit "" "(var :static saved :- (* (const float)))
+                                (var :static item :- (> Thing struct const *))
                                 (defn remember :- void [p :- (> Thing struct const *)] (set! item p))
                                 (defn bind :- void [p :- (* (const float))] (set! saved p))")
                       "int main(void) { float a = 1, b = 2; remember(0); bind(&a); bind(&b); return item || *saved != 2; }"))
@@ -931,7 +931,7 @@ int main(void) {
     (let [forms "(var shared-count :- int) (defn count-up :- void [] (set! shared-count (+ shared-count 1)))"
           owner (fs/file dir "owner.c")]
       (spit owner (str (emit "" forms) "void step(void) { count_up(); }"))
-      (spit source (str (emit "" "(extern shared-count :- int) (extern step :- void [])")
+      (spit source (str (emit "" "(declare :extern shared-count :- int) (declare :extern step :- void [])")
                         "int main(void) { step(); return shared_count != 1; }"))
       (run {} "clang" "-std=c99" "-fno-common" (str owner) (str source) "-o" exe)
       (run {} exe)
@@ -959,8 +959,8 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo _ true))))
     ;; Alternatives can share an exported name. Both bodies must check.
     (let [choice "#(if (defined MODE)
-                     (defn ^:export select-mode :- int [] 1)
-                     (defn ^:export select-mode :- int [] 0))"]
+                     (defn select-mode :- int [] 1)
+                     (defn select-mode :- int [] 0))"]
       (spit source (str (emit "" choice) "\nint main(void) { return select_mode() != EXPECT; }"))
       (doseq [[expect defs] [[0 []] [1 ["-DMODE=0"]] [1 ["-DMODE=1"]]]]
         (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
@@ -969,7 +969,7 @@ int main(void) {
         (assert (try (compiler/emit target (compiler/read-forms choice) {:shared? true}) false
                      (catch clojure.lang.ExceptionInfo _ true)))))
     (let [pointer "(defn identity-ptr :- (* (const char)) [p :- (* (const char))] p)"]
-      (spit source (str (emit "" (str "(extern label :- (* (const char)) []) " pointer))
+      (spit source (str (emit "" (str "(declare :extern label :- (* (const char)) []) " pointer))
                         "const char *label(void) { return \"ok\"; }\n"
                         "int main(void) { return identity_ptr(label())[0] != 'o'; }"))
       (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
@@ -978,7 +978,7 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo _ true))))
     (let [table (fn [spec]
                   (emit "" (str "(defn cell :- int []
-                                   (static grid :- " spec " [[1 2] [3 4] [5 6]])
+                                   (var :static grid :- " spec " [[1 2] [3 4] [5 6]])
                                    (get-in grid [2 1]))")))
           flat (table "[(const int) 3 2]")]
       (assert (= flat (table "[[(const int) 2] 3]")))
@@ -1052,9 +1052,9 @@ int main(void) {
     (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
     (run {} exe)
     (doseq [bad ["#(if MODE (defn f :- int [] 0) (defn f :- int [] (return)))"
-                 "#(if (defined A B) (extern f :- int []) (extern g :- int []))"
-                 "#(if MODE (do) (extern f :- int []))"
-                 "#(if MODE (extern f :- int []))"
+                 "#(if (defined A B) (declare :extern f :- int []) (declare :extern g :- int []))"
+                 "#(if MODE (do) (declare :extern f :- int []))"
+                 "#(if MODE (declare :extern f :- int []))"
                  "(defn f :- void [] (cast 1 :- float))"
                  "(defn f :- void [] (cast void))"
                  "(defn f :- void [] (return 1))"
@@ -1075,7 +1075,7 @@ int main(void) {
                  "(defn f :- void [] (while true (run (objc/block :- void [] (break)))))"
                  "(defn f :- void [] (var x 0) (run (objc/block :- void [] (set! x 1))))"
                  "(defn f :- void [] (run (objc/block :- int [] 1.5)))"
-                 "(thread_local x :- (objc/unsafe-unretained int)) (defn f :- void [] (run))"
+                 "(var :static :thread_local x :- (objc/unsafe-unretained int)) (defn f :- void [] (run))"
                  "(defn f :- void [] (local x :- (objc/weak int) 1))"
                  "(defn f :- void [] (local x :- (objc/weak id id) obj))"
                  "(typedef Bad)"
@@ -1119,8 +1119,8 @@ int main(void) {
     (assert (= '(objc/send (objc/send a :device) :bind (get xs 0)) message))
     (assert (= {:row 2 :col 3} (select-keys (meta message) [:row :col])))
     (assert (= 5 (:col (meta (second message))))))
-  (let [[name arg data] (compiler/read-forms "^:export run, cam->view.x {:values [0x1f +1 -2 1e3 true false 012 -0x20]}")]
-    (assert (and (= name 'run) (:export (meta name)) (= 1 (:col (meta name)))))
+  (let [[name arg data] (compiler/read-forms "^:constructor run, cam->view.x {:values [0x1f +1 -2 1e3 true false 012 -0x20]}")]
+    (assert (and (= name 'run) (:constructor (meta name)) (= 1 (:col (meta name)))))
     (assert (= 'cam->view.x arg))
     (assert (= {:values [31 1 -2 1000.0 true false 10 -32]} data)))
   (assert (= ["a\n\";#(when X)\\\t" 'std/move '/]
@@ -1240,9 +1240,9 @@ int main(void) {
                "#(when TEST (defn f :- int [] 0))"
                "(using Wrong :- 123)"
                "(_Static_assert true)"
-               "(static scale :- (const float) 1f) (defn f :- void [] (set! scale 2f))"
+               "(var :static scale :- (const float) 1f) (defn f :- void [] (set! scale 2f))"
                "(using Old int)"
-               "(cpp/namespace 42 (inline scale 1.0))"
+               "(cpp/namespace 42 (var :inline scale 1.0))"
                "(cpp/namespace empty)"
                "(typedef Old int)"
                "(using Bad :- int extra)"
@@ -1269,7 +1269,7 @@ int main(void) {
                "(defn f :- void [p :- (* (const float))] (set! *p 1f))"
                "(defn f :- void [p :- (* (const float))] (set! (deref p) 1f))"
                "(defn f :- void [p :- (* (const float))] (set! p 0 1f))"
-               "(static p :- (* (const float))) (defn f :- void [] (set! p 0 1f))"
+               "(var :static p :- (* (const float))) (defn f :- void [] (set! p 0 1f))"
                "(defn f :- void [p :- (* (const camera))] (set! p->x 1f))"
                "(defn f :- int [p :- (* (const camera extra))] 1)"
                "(defn f :- void [p :- (* (const Pair))] (set! p->x 1))"
@@ -1296,8 +1296,8 @@ int main(void) {
                "(defn f :- int [a :- [int 3]] (get a 0.5))"
                "(defn f :- int [] (var a :- [(const int) 3]) (get a 0))"
                "(defn f :- int [] (local a :- [int 2] [1]) (get a 0))"
-               "(defn f :- int [] (static a :- [int 2 2] [[1] [2 3 4]]) 1)"
-               "(defn f :- int [] (static a :- [int 2 0] [[] []]) 1)"
+               "(defn f :- int [] (var :static a :- [int 2 2] [[1] [2 3 4]]) 1)"
+               "(defn f :- int [] (var :static a :- [int 2 0] [[] []]) 1)"
                "(defn f :- int [a :- (* [int])] 1)"
                "(defn f :- void [a :- (* [(const int) 2])] (set-in! a [0 1] 0))"
                "(defn f :- void [a :- [int 2 2]] (set! a 0 (get a 1)))"
@@ -1321,7 +1321,7 @@ int main(void) {
                "(defn f [x :- int, :-> int] x)"
                "(defn f :- int [x :- int, :-> int] x)"
                "(defn f :- int 0)"
-               "(extern f [:-> int]) (defn g :- int [] 0)"
+               "(declare :extern f [:-> int]) (defn g :- int [] 0)"
                "(defn f :- void [] (dispatch (objc/block [:-> void] (work))))"
                "(defn f :- int [] (test (cpp/lambda [:-> bool] true)))"
                "(defn f :- int [] (local x (external)) x)"
@@ -1353,22 +1353,22 @@ int main(void) {
                "(defstruct point []) (defn f :- int [] 0)"
                "(defstruct point [a-b :- float, a_b :- int]) (defn f :- int [] 0)"
                "(defstruct point [x :-]) (defn f :- int [] 0)"
-               "(defn f :- int [] (static x :- void) 0)"
+               "(defn f :- int [] (var :static x :- void) 0)"
                "(defn f :- int [] (cast int 1))"
                "(defn f :- int [] (cast 1 :as int))"
                "(defn f :- int [] (cast 1 :- int extra))"
-               "(extern f :- void [a :- int, a :- int]) (defn g :- int [] 0)"
-               "(extern f [x :- int]) (defn g :- int [] 0)"
-               "(extern a :- int 2)"
+               "(declare :extern f :- void [a :- int, a :- int]) (defn g :- int [] 0)"
+               "(declare :extern f [x :- int]) (defn g :- int [] 0)"
+               "(declare :extern a :- int 2)"
                "(defn f :- int {:fn-prefix \"bad\"} [] 1)"
                "(defn f :- int {:typo API} [] 1)"
                "(defn f :- int [] (var a :- [int (+ 2 3)]) 0)"
                "(defn f :- void [n :- size_t] (dotimes [i n] (break)))"
                "(defn f :- void [n :- int] (dotimes [i :- size_t, n] (break)))"
-               "(defn f :- int [n :- int] (static x :- int n) x)"
-               "(defn f :- int [] (static x :- int (next-value)) x)"
-               "(defn f :- int [] (static x 1) (set! x 1.5) x)"
-               "(constexpr x :- int) (defn f :- int [] x)"
+               "(defn f :- int [n :- int] (var :static x :- int n) x)"
+               "(defn f :- int [] (var :static x :- int (next-value)) x)"
+               "(defn f :- int [] (var :static x 1) (set! x 1.5) x)"
+               "(var :static :constexpr x :- int) (defn f :- int [] x)"
                "(static_assert) (defn f :- int [] 1)"
                "(static_assert true false) (defn f :- int [] 1)"
                "(enum A A) (defn f :- int [] A)"
@@ -1433,12 +1433,12 @@ int main(void) {
       (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {:shared? true})))))))
   (doseq [[target input options] [[:c "(defn f :- int [] (recur 1))" {}]
                                   [:c "(defn f :- int [] (run (cpp/lambda :- int [] 1)))" {:shared? true}]
-                                  [:c "(thread_local x :- int) (defn f :- int [] x)" {:shared? true}]
-                                  [:c "(constexpr x 1) (defn f :- int [] 1)" {:shared? true}]
+                                  [:c "(var :static :thread_local x :- int) (defn f :- int [] x)" {:shared? true}]
+                                  [:c "(var :static :constexpr x 1) (defn f :- int [] 1)" {:shared? true}]
                                   [:c "(defn f :- void [] (objc/synchronized lock (run)))" {:shared? true}]
                                   [:c "(static_assert true) (defn f :- int [] 1)" {:shared? true}]
                                   [:glsl "(defn f :- double [a :- (* [double 2])] 1.0)" {}]
-                                  [:c "(defn f :- int [] (static a :- [int 1 1] [[1]]) 1)" {:shared? true}]
+                                  [:c "(defn f :- int [] (var :static a :- [int 1 1] [[1]]) 1)" {:shared? true}]
                                   [:glsl "(defn f :- double [v :- vec2] (v.x))" {}]
                                   [:glsl "(defn f :- double [] (call-in handlers [0]))" {}]
                                   [:c "(defn f :- double [] (call handlers 0))" {:shared? true}]
@@ -1457,7 +1457,7 @@ int main(void) {
                                   [:glsl "(var x :- float*)" {}]
                                   [:glsl "(defn f :- \"float\" [] 1.0)" {:shared? true}]
                                   [:c "(defn f :- double [x :- \"double\"] x)" {:shared? true}]
-                                  [:c "(declare x :- int)" {}]
+                                  [:c "(declare :static x :- int nil)" {}]
                                   [:glsl "(defn f :- double [] (f))" {}]
                                   [:c "(defn f :- double [] (f))" {:shared? true}]
                                   [:glsl "(defn f :- double [] (var x 1.0) x)" {}]
@@ -1530,7 +1530,7 @@ int main(void) {
                           "#(include :<> \"metal_stdlib\")
                            #(_include \"adapter.metal\")
                            (defstruct V [^{:metal \"position\"} pos :- float4])
-                           (defn sampleColor :- float4 {:fn-prefix fragment}
+                           (defn :fragment sampleColor :- float4
                              [^{:metal \"stage_in\"} v :- V,
                               ^{:metal \"texture(0)\"} tex :- \"texture2d<float>\"]
                              (tex.read (uint2 v.pos.xy)))"))]
@@ -1586,7 +1586,41 @@ int main(void) {
         (assert (= expected (compile-one :c body)))
         (assert (= 'when (first (:form (ex-data (failure #(compile-one :cpp body)))))))))))
 
+(defn specifier-tests []
+  (let [source "(ns test.h {:outputs [:c-header]})
+                (declare :extern \"C\" :API read-count :- int [])
+                (declare :extern samples :- [float 4])
+                (var :DATA \"section\" :ALIGN slots :- [int 4])
+                (defn :extern \"C\" :API read-count :- int []
+                  (var :LOCAL :volatile n 1)
+                  n)
+                (defn plain :- int [] 0)"
+        module (compiler/read-module source)
+        emit #(:code (first (compiler/compile-module module "test.h.cjc" %)))
+        code (emit {:standalone true})]
+    (assert (= code (emit {})))
+    (doseq [line ["extern \"C\" API int read_count(void);"
+                  "extern float samples[4];"
+                  "DATA \"section\" ALIGN int slots[4];"
+                  "extern \"C\" API int read_count(void) {"
+                  "    LOCAL volatile int n = 1;"
+                  "int plain(void) {"]]
+      (assert (some #{line} (str/split-lines code)) code)))
+  (let [source "(ns shared {:outputs [:c-header :glsl]})
+                #?@(:c-header [#(include :<> \"math.h\") #(include :<> \"stdbool.h\")])
+                (defn #?@(:c-header [:static :inline]) half :- double [x :- double]
+                  (* x #?(:c-header 0.5 :glsl 0.25)))"
+        [header shader] (map :code (compiler/compile-module (compiler/read-module source) "shared.cjc" {}))]
+    (assert (str/includes? header "#include <math.h>\n\n#include <stdbool.h>") header)
+    (assert (str/includes? header "static inline double half(double x)") header)
+    (assert (str/includes? header "0.5"))
+    (assert (str/starts-with? shader "float half(float x)") shader)
+    (assert (str/includes? shader "0.25")))
+  (doseq [bad ["#?()" "#?(:c)" "#?(:c a :c b)" "#?@(c [a])" "#?@(:c :static)"]]
+    (assert (try (compiler/read-forms bad :c) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
+
 (defn check! [dir]
+  (specifier-tests)
   (dialect-tests)
   (shader-target-tests)
   (cond-tests)

@@ -21,7 +21,7 @@
 ;; Consume every character, including invalid input. The last alternative
 ;; catches an unterminated quote or a stray dispatch character at its origin.
 (def token-pattern
-  #"[\s,]+|;[^\r\n]*|[@L]?\"(?:[^\"\\]++|\\.)*+\"|#\(|#\[|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
+  #"[\s,]+|;[^\r\n]*|[@L]?\"(?:[^\"\\]++|\\.)*+\"|#\?@?\(|#\(|#\[|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
 
 (defn scanner [source]
   (let [tokens (re-matcher token-pattern source)
@@ -111,11 +111,12 @@
         (with-meta (symbol text) loc))
       :else (fail loc (str "Unexpected token " text)))))
 
-(def closing {"(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
+(def closing {"#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
 (def directives '{undef pp/undef extension pp/extension version pp/version define pp/define include pp/include _include pp/_include import pp/import when pp/when if pp/if})
 
 (defn collection-value [open items loc]
   (case open
+    ("#?(" "#?@(") items
     "(" (with-meta (apply list items) loc)
     "[" (with-meta items loc)
     "#[" (with-meta (cons (if (keyword? (first items)) 'objc/selector 'objc/send) items) loc)
@@ -131,7 +132,18 @@
 (defn span [start end]
   (assoc start :end-row (:end-row end) :end-col (:end-col end)))
 
-(defn read-forms [source]
+(defn- select-branch [output open items loc]
+  (let [pairs (partition 2 items)
+        keys (map first pairs)
+        splice? (= open "#?@(")]
+    (when-not (and (seq items) (even? (count items)) (every? keyword? keys)
+                   (apply distinct? keys) (or (not splice?) (every? (comp vector? second) pairs)))
+      (fail loc "Expected distinct output keywords paired with forms, or vectors for #?@"))
+    (if-let [[_ body] (first (filter #(= output (first %)) pairs))]
+      (if splice? body [body])
+      [])))
+
+(defn read-forms [source & [output]]
   (let [next-token (scanner source)]
     (letfn [(form [[text loc]]
               (cond
@@ -141,21 +153,23 @@
                       attrs (if (= "{" annotation)
                               (form token)
                               (do
-                                (when-not (#{":export" ":extern-c" ":dllimport" ":constructor"} annotation)
+                                (when-not (#{":dllimport" ":constructor"} annotation)
                                   (fail loc "Expected declaration metadata"))
                                 {(keyword (subs annotation 1)) true}))
                       [name end] (next-token)
                       x (when name (atom-value name end))]
                   (when (and (= "{" annotation) (not= #{:metal} (set (keys attrs))))
                     (let [names (:attributes attrs)]
-                      (when-not (and (or (= #{:attributes} (set (keys attrs)))
-                                          (and (= #{:export :attributes} (set (keys attrs)))
-                                               (true? (:export attrs)))) (vector? names) (seq names)
+                      (when-not (and (= #{:attributes} (set (keys attrs))) (vector? names) (seq names)
                                      (every? simple-symbol? names))
                         (fail loc "Expected ^{:attributes [name ...]}"))))
                   (when-not (simple-symbol? x) (fail loc "Expected a name after metadata"))
                   (with-meta x (merge (span loc end) attrs)))
                 :else (atom-value text loc)))
+            (append-form [items [text loc :as token]]
+              (if (#{"#?(" "#?@("} text)
+                (into items (select-branch output text (group text loc) loc))
+                (conj items (form token))))
             (group [open start]
               (let [close (closing open)]
                 (loop [items []]
@@ -167,8 +181,8 @@
                       (and (= open "#(") (= 2 (count items)) (= 'define (first items))
                            (re-matches #"(?:0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)[uU]?" text))
                       (recur (conj items (with-meta (->MacroInteger text) loc)))
-                      :else (recur (conj items (form token))))))))]
+                      :else (recur (append-form items token)))))))]
       (loop [forms []]
         (if-let [token (next-token)]
-          (recur (conj forms (form token)))
+          (if (= output ::header) [(form token)] (recur (append-form forms token)))
           forms)))))
