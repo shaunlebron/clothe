@@ -213,9 +213,7 @@
   (let [[_ access field] (re-matches #"(->|\.)([a-zA-Z_][a-zA-Z0-9_-]*)" (str selector))]
     (check (not (:element (:type owner))) "Index the array before selecting a field" selector)
     (check field "Expected .field or ->field" selector)
-    {:owner owner :access access :field (symbol field) :type :native
-     :readonly (or (:readonly owner)
-                   (and (or (= access "->") (:reference (:type owner))) (:readonly (:type owner))))}))
+    {:owner owner :access access :field (symbol field) :type :native}))
 
 (defn check-fresh [env x]
   (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
@@ -236,8 +234,7 @@
                 (or (and (= target :c) (not (#{'vec2 'vec3} (:type owner))))
                     (and (or shader? (:spelling (:type owner))) (str/starts-with? selector "."))) (member owner selector)
                 :else (check false "Invalid shader selector" form)))
-            {:type (or (:reference t) (:qualified t) t) :name x
-             :readonly (and (or (:reference t) (:qualified t)) (:readonly t))} path)))
+            {:type (or (:reference t) (:qualified t) t) :name x} path)))
 
 (defn native-signature [op types]
   (when (some #{:native} types)
@@ -274,7 +271,6 @@
             (check (or (:spelling (:type index)) (#{'int 'unsigned 'size_t :native} (:type index)))
                    "Expected an integer index" form)
             {:owner owner :index index
-             :readonly (or (:readonly owner) (:readonly t))
              :type (or (:element t) (when (map? (:pointer t)) (:pointer t)) :native)})))
       (expression ctx env receiver) path)))
 
@@ -385,8 +381,7 @@
       (doseq [node repeated]
         (check (or (:name node) (:value node))
                (str "Bind the repeated argument of " op " to a local first") form)))
-    (cond-> {:type result :op op :args nodes}
-      (= op 'deref) (assoc :readonly (:readonly (first types))))))
+    {:type result :op op :args nodes}))
 
 (defn objc-label? [label]
   (and (simple-keyword? label) (re-matches #"[A-Za-z_]\w*" (name label))))
@@ -406,9 +401,8 @@
       (let [[sep result params & body] args]
         (check (and (:native? ctx) (not statement?) (= :- sep) (vector? params) (seq body))
                (str "Expected (" op " :- result [parameters] body ...)") form)
-        ;; Captures are read-only. Loop exits and returns belong to this block.
-        (let [inner (-> ctx (dissoc :in-loop)
-                        (update :mutable #(set (filter (set (keys (:globals ctx))) %))))
+        ;; Loop exits and returns belong to this block.
+        (let [inner (dissoc ctx :in-loop)
               node (analyze-callable inner locals op result params body form)]
           {:op op :type :native :result (tag (:name node))
            :params (:params node) :body (:body node)}))
@@ -512,21 +506,25 @@
       [(vary-meta x assoc :arc qualifier) object])
     [x t]))
 
+(defn- split-specifiers [items]
+  (split-with #(or (keyword? %) (string? %)) items))
+
 (defn bindings [items form]
   (loop [xs (seq items) pairs []]
     (if-not xs
       pairs
-      (let [[x sep t] xs
+      (let [[specs args] (if (= 'let (first form)) (split-specifiers xs) [nil xs])
+            [x sep t] args
             typed? (= sep :-)
             [x t] (if typed? (storage-type x (expand-type t)) [x t])
             type (if typed?
-                   (or (binding-type t) (when (= 'local (first form)) (reference-type t)))
+                   (or (binding-type t) (when (#{'var 'let} (first form)) (reference-type t)))
                    (literal-type sep))
-            values (if typed? (drop 3 xs) (next xs))]
+            values (if typed? (drop 3 args) (next args))]
         (check (and (simple-symbol? x) (not (tag x))
                     type (seq values))
                "Expected name :- type value or name literal" (if (symbol? x) x form))
-        (recur (next values) (conj pairs [(vary-meta x assoc :tag type) (first values)]))))))
+        (recur (next values) (conj pairs [(vary-meta x assoc :tag type :specifiers (vec specs)) (first values)]))))))
 
 (defn single-binding [items form]
   (let [pairs (bindings items form)]
@@ -606,7 +604,7 @@
     (str "(" (str/join (if (= 'and (first form)) " && " " || ") (map flag-condition (rest form))) ")")
     :else (check false "Expected a build flag or an and/or/not expression" form)))
 
-(defn statement [{:keys [mutable in-loop] :as ctx} env form]
+(defn statement [{:keys [in-loop] :as ctx} env form]
   (check (or (= :c (:target ctx)) (:shader? ctx))
          "Native statements are unavailable in shaders" form)
   (check (seq? form) "Expected a statement" form)
@@ -660,13 +658,6 @@
         (check (or direct? (= 2 (count body))) "Expected assignment target and value" form)
         (let [lhs (if direct? (expression ctx env arg) (selection ctx env form))
               rhs (expression ctx env (last body))]
-          (check (not (:readonly lhs)) "Cannot write through a read-only input" form)
-          (check (not (:element (:type lhs))) "Cannot assign an entire array" form)
-          (check (or (:index lhs) (and (= :native (:type lhs)) (or (:name lhs) (:field lhs) (= 'deref (:op lhs))))
-                     (and direct? (contains? mutable arg) (not (:element (:type lhs)))))
-                 "Cannot assign to immutable binding" arg)
-          (check (or (= :native (:type lhs)) (compatible? (:type lhs) (:type rhs)))
-                 "Assignment type mismatch" form)
           {:op :assign :lhs lhs :value rhs}))
       doseq
       (let [[x sep spec items & more] (when (vector? arg) arg)
@@ -690,8 +681,8 @@
         (check (and (simple-symbol? i) (even? (count bindings))
                     (#{'int 'unsigned 'size_t} index-type)
                     (or (and (pos-int? bound) (<= bound 2147483647))
-                        (and (simple-symbol? bound) (= index-type (env bound)) (not (contains? mutable bound)))))
-               "Expected a positive literal or immutable bound matching the dotimes index" form)
+                        (and (simple-symbol? bound) (= index-type (env bound)))))
+               "Expected a positive literal or named bound matching the dotimes index" form)
         (check-fresh env i)
         {:op :dotimes :name i :type index-type :bound (if (symbol? bound) (identifier bound) bound) :gnu89? (:gnu89? ctx)
          :body (analyze-block (assoc ctx :in-loop true) (assoc env i index-type)
@@ -732,7 +723,7 @@
 ;; Keep declaration positions stable for signature and binding analysis.
 (defn- declaration-form [form]
   (if (and (seq? form) (#{'defn 'var 'declare} (first form)))
-    (let [[specs args] (split-with #(or (keyword? %) (string? %)) (rest form))]
+    (let [[specs args] (split-specifiers (rest form))]
       (check (simple-symbol? (first args)) "Expected a declaration name" form)
       (with-meta (cons (first form) args) (assoc (meta form) :specifiers (vec specs))))
     form))
@@ -747,11 +738,11 @@
 ;; Only the function's final form produces a result. Child blocks inherit
 ;; the environment, but their declarations never escape the block.
 (defn analyze-block [ctx env forms & [result-fn]]
-  (loop [ctx ctx, env env, [form & more :as remaining] forms, nodes []]
+  (loop [env env, [form & more :as remaining] forms, nodes []]
     (let [form (declaration-form form)
           op (when (seq? form) (first form))
-          rule (dialects/lookup (:dialect ctx) :block form)
-          spec (when (and rule (= :- (nth form 2 nil)))
+          binding? (= :binding (:analyze (dialects/lookup (:dialect ctx) :block form)))
+          spec (when (and binding? (= :- (nth form 2 nil)))
                  (expand-type (nth form 3 nil)))
           returning (when-not more result-fn)]
       (cond
@@ -766,41 +757,39 @@
                 block (into decls (analyze-block ctx inner body returning))]
             ;; A trailing let may still need its own declaration block in C89.
             (if (or more (and (:gnu89? ctx) (seq nodes) (seq decls)))
-              (recur ctx env more (conj nodes {:op :scope :body block :source form}))
+              (recur env more (conj nodes {:op :scope :body block :source form}))
               (into nodes block))))
         ;; A naked adapter supplies its own return instruction or tail jump.
         (and returning (not (and (= op 'asm) (some #{'naked} (:attributes (meta returning))))))
         (let [result (analyze-result ctx env returning form)]
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
-        (and (:array rule) (= 5 (count form)) (= :- (nth form 2))
+        (and binding? (= 5 (count form)) (= :- (nth form 2))
              (vector? spec))
         (let [[_ x _ _ values] form
               t (array-type spec)]
           (check (and (or (:native? ctx) (= :metal (:target ctx))) (simple-symbol? x) (not (tag x))) "Expected native array" form)
           (check-fresh env x)
-          (recur ctx (assoc env x t) more
+          (recur (assoc env x t) more
                  (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
                               :value (array-init ctx env t values form) :source form})))
-        (and (:storage rule) (= 4 (count form)) (= :- (nth form 2)))
+        (and binding? (= 4 (count form)) (= :- (nth form 2)))
         (let [[x spec] (storage-type (second form) spec)
               t (if (vector? spec) (array-type spec true) (binding-type spec))]
           (check (and (or (:native? ctx) (:shader? ctx)) (simple-symbol? x) t (not= 'void t)
                       (not (and (:element t) (:readonly t))) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
-          (recur (update ctx :mutable (fnil conj #{}) x)
-                 (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
+          (recur (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
                                                     :source form})))
-        (= :binding (:analyze rule))
+        binding?
         (let [[x init] (single-binding (rest form) form)
               _ (when (specified? form :static)
                   (check (and (:native? ctx) (literal-type init)
                               (#{'bool 'int 'unsigned 'float 'double :ull} (tag x)))
                          "Expected a native static scalar with a literal initializer" form))
               [scope decl] (bind-local ctx env x init)]
-          (recur (cond-> ctx (:mutable rule) (update :mutable (fnil conj #{}) x))
-                 scope more (conj nodes (assoc decl :source form))))
-        :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
+          (recur scope more (conj nodes (assoc decl :source form))))
+        :else (recur env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
 ;; A callback signature has unnamed parameter types. The pointer stars
 ;; surround the declared name, separate from any stars in the return type.
@@ -854,7 +843,6 @@
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
     {:name f :params params :source form
      :body (analyze-block (cond-> (assoc ctx :return-type (tag f))
-                            (:shader? ctx) (update :mutable into (filter #(:spelling (tag %)) params))
                             (and native? (= 'defn (first form))) (assoc-in [:functions f] (mapv tag (cons f params))))
                           (merge env (zipmap params (map tag params)))
                           body (when-not (= 'void (tag f)) f))}))
@@ -982,10 +970,12 @@
         atan2 (call (if c? "atan2" "atan"))
         (call (or (and c? (c-name op)) (identifier op)))))))
 
+(declare declaration)
+
 (defn emit-tail [indent {:keys [binding value body test yes no update return]}]
   (let [deeper (str indent "    ")]
     (cond
-      binding (str indent (type-name :c (tag binding)) " " (identifier binding) " = " (emit-expr :c value) ";\n"
+      binding (str indent (specifiers binding) (declaration :c binding) " = " (emit-expr :c value) ";\n"
                    (emit-tail indent body))
       test (str indent "if (" (emit-expr :c test) ") {\n" (emit-tail deeper yes)
                 indent "}\n" (emit-tail indent no))
@@ -1394,7 +1384,6 @@
               (check (not (#{'pp/version 'precision 'using 'typedef 'static_assert '_Static_assert 'pp/define} (first decl)))
                      "Expected a native-only module" decl)))
         storage (keep #(when (= 'var (first %)) (second %)) decls)
-        constants (filter #(or (static-constant-type %) (specified? % :constexpr)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a target-specific module" (first storage))
         native? (and (= target :c) (not shared?))]
@@ -1411,7 +1400,7 @@
                              (or (:dialect options) target))
                   :shader? (:shader-module? options)
                   :scalar-only? scalar-only? :gnu89? gnu89?
-                  :native? native? :mutable (apply disj (set storage) (map second constants))
+                  :native? native?
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)

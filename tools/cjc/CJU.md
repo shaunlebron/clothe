@@ -466,7 +466,7 @@ Babashka is already an excellent language for implementing the difficult parts.
 
 ---
 
-**My recommendation would be to prototype this inside CJC before renaming anything.** Extract the definitions for `when`, `dotimes`, `local`, `var` and `defn`, then introduce a minimal Swift dialect that can compile one of our real math functions. Require existing CJC output to remain byte-for-byte identical throughout.
+**My recommendation would be to prototype this inside CJC before renaming anything.** Extract the definitions for `when`, `dotimes`, `var` and `defn`, then introduce a minimal Swift dialect that can compile one of our real math functions. Require existing CJC output to remain byte-for-byte identical throughout.
 
 That would test the design against both our accumulated CJC decisions and the existing Sqwift ideas.
 

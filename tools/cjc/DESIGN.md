@@ -29,12 +29,12 @@ migration in the [survey](../../goals/survey-cjc-native-coverage.md).
 
 1. **Choose the form by what it does.** A loop that fills four output
    slots is `dotimes`. Calling it `for` would suggest a sequence of results.
-   A group of names with a lexical body is `let`. Use `local` when the
+   A group of names with a lexical body is `let`. Use `var` when the
    name should simply live to the end of the current block.
 2. **Make departures from Clojure easy to see.** `(var size 64)` introduces
    mutable storage in CJC. In Clojure, `var` refers to a Var. We accept
    that difference because the declaration and every subsequent `set!`
-   are easy to spot in a loop. A bare binding stays immutable.
+   are easy to spot in a loop. A `let` binding lasts for its lexical body.
 3. **Extend a pattern before inventing another one.** Keywords are grammar.
    `x :- float` reads the same in a parameter list and a binding.
    Write the result beside the function name, as in `(defn size :- int [] ...)`.
@@ -123,10 +123,10 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | CJC spelling | Where it came from | How we use it |
 | --- | --- | --- |
 | `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
-| `(defn sample :- float [x :- float] ...)` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Shaun proposed moving the result beside the function name to match `var` and `local`. Only parameters go in the vector. |
+| `(defn sample :- float [x :- float] ...)` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Shaun proposed moving the result beside the function name to match `var`. Only parameters go in the vector. |
 | `(cast table.contents :- (> char const *))` | Shaun’s extension of Sqwift’s annotation order to CJC casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
 | `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
-| `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
+| `(var x 1)` | Fennel’s [var][native-trial] | A standalone declaration lasts to the end of the block. Use `let` for a binding with a lexical body. |
 | `#(when ...)`, `#(if ...)` | CJC uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
@@ -202,7 +202,7 @@ CJC can translate them for each target.
 | --- | --- | --- |
 | `#ifdef X` and `#if defined(X)` | `#(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
 | Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `cjc.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
-| Initialized locals | `local` and `var` emit the same declaration | CJC checks reassignment. Only explicit `const` qualifies the native type. |
+| Initialized locals | Use `var` for a block declaration or `let` for a lexical body. | Both accept the same leading specifiers. The target compiler checks assignments. |
 | Floating types | Shared `double` emits GLSL `float`. | Check precision before migrating. |
 
 Keep `#import` and `#include` distinct, along with angle and quoted
@@ -269,8 +269,8 @@ existing meaning before choosing syntax.
 | What should CJC know? | Lexical scope, rebinding, source positions, declaration types and operations that change meaning by target. Retain enough type information to choose a correct translation. |
 | Who understands a host header? | Its native compiler. CJC accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
 | Where do declaration types come from? | A direct literal carries its own type. Write `:- type` for every other initializer, including a copy of another local. This rule applies before expansion. `dotimes` defaults to `int`. Use `[i :- size_t, n]` for allocation-sized loops. |
-| What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(local distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
-| Is an immutable binding C `const`? | It prevents rebinding in CJC. A pointer can still refer to writable storage. Native qualifiers belong to the C declaration. |
+| What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
+| Does `let` imply `const`? | No. Write `:const` explicitly when the native declaration needs it. |
 | Can every form target every language? | A module requesting both C and GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Use `#[...]` in Objective-C hosts. Keep C++ template definitions native. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
@@ -281,7 +281,7 @@ uses `(1-t)*a + t*b` while the scalar expansion uses `a + t*(b-a)`. This is wher
 type information buys something. Calling an existing C function named
 `fminf` needs no such decision. Check known signatures and pass other
 host calls through. Expression checks never supply a missing declaration. For example,
-`(var t 0f)` declares a float, while `(local next :- float (+ t 1f))`
+`(var t 0f)` declares a float, while `(var next :- float (+ t 1f))`
 requires a type even though both operands are floats.
 
 Keep native data layouts beside their operations. The CPU vector helpers
@@ -375,8 +375,8 @@ one symbol can express the whole chain. For indexing and computed receivers,
 follow Sqwift's single-step and path forms. Use `get`, `set!` or `call` for one
 index or field and `get-in`, `set-in!` or `call-in` for a literal path. For example,
 `(get-in r [axis .lo])` emits `r[axis].lo`. The author writes `->points`
-when the receiver is a pointer. CJC checks arrays it declares, including
-element types and read-only inputs. For a native table, include its header
+when the receiver is a pointer. CJC checks declared array types at function calls.
+The target compiler checks assignments to elements. For a native table, include its header
 once and use its name directly. Repeating a rank and an approximate element
 type in CJC let the two declarations drift. For example, the resolution
 table stores `unsigned short` values and CJC used to describe them as `int`.
@@ -448,8 +448,9 @@ protect a CJC guarantee, or repeat something the host already checks?
   shared vector signatures where they choose a C helper or GLSL operation.
 - **References and const values.** C++ permits both `int &` and
   `Count &` for an alias of `int`. Keep the constructor on the declaration
-  and check reads against the underlying type. Carry read-only access
-  through member and index selection. Parameters remain immutable.
+  and check reads against the underlying type. Emit assignments to
+  parameters, members and indexed elements directly. The host compiler
+  knows which targets are writable and which conversions apply.
 - **Local storage.** A C output parameter can initialize an ordinary
   scalar, pointer or aggregate through its address. Only vectors in type
   position need array bounds checks. A pointer to const data is writable
@@ -601,7 +602,7 @@ distinct from a reference binding. Likewise `float*` declares a pointer,
 `*p` dereferences one and `(* x y)` multiplies. None requires type inference.
 
 [Manifold Garden](../../src/manifold/Composite.h.cjc) uses
-`(local batch :- Captures& (get captures serial))`. A value copy would
+`(var batch :- Captures& (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The C++ spelling
 `[=]` inspired `(cpp/lambda :- bool [] …)`. It copies the serial while
@@ -728,7 +729,7 @@ the first draw. Both VHOLUME and ABZÛ pass the original selector to that
 saved implementation. Sending the same message to the command buffer
 would enter the capture callback again.
 
-[ABZÛ](../../src/abzu/Capture.h.cjc) uses a named `local` lock guard so
+[ABZÛ](../../src/abzu/Capture.h.cjc) uses a named `var` lock guard so
 the C++ destructor releases the lock at block exit. Metal fences still
 order the GPU work. To replace a texture, read the selected slot and write
 back only on allocation. This keeps ARC ownership on the original slots
@@ -1025,7 +1026,7 @@ source has constant initialization in C and C++. This keeps timers such as
 `(var :static released -1000.0)` beside the transition they track.
 
 After `defn`, `var` and `declare`, take leading keywords and strings up
-to the first symbol. Emit keywords without their colon and quote strings.
+to the first symbol. Apply the same rule at the start of each `let` binding. Emit keywords without their colon and quote strings.
 This covers storage, function specifiers, shader stages, language linkage
 and host macros without a list of recognized identifiers. The compiler
 still checks the binding rules for static initializers and constants.
@@ -1055,7 +1056,7 @@ length argument. Keep the caller's and callee's declared lengths consistent.
 Use the same array form for additional dimensions. A pointer to a row
 wraps the row type in `(* ...)`. Quake II can choose between four and six
 rows because each row has two floats. The caller keeps the count.
-Use a named immutable integer of the index type for a variable `dotimes` bound so the loop
+Use a named integer of the index type for a variable `dotimes` bound so the loop
 test stays simple and cannot repeat a call expression.
 
 Native recursion uses the declared function signature and the host call

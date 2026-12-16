@@ -24,8 +24,7 @@
          :grammar [:name :- :type :params :body+]}}
 
   :bindings
-  {local {:context :block :analyze :binding :array true}
-   var   {:context :block :analyze :binding :mutable true :storage true :array true}}
+  {var {:context :block :analyze :binding}}
 
   :control
   {when    {:context :statement :analyze :conditional :grammar [:expr :body+] :op :when}

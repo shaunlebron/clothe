@@ -222,7 +222,7 @@ Chains such as `camera->position.x` and computed receivers such as
 evaluated once per access. Use `set!` for writes. The native compiler
 checks member names, access operators and const restrictions.
 
-In `local`, `var`, `let` and `loop`, omit the type only when the initializer
+In `var`, `let` and `loop`, omit the type only when the initializer
 is a literal. Native examples include `64` (int), `0f` (float), `1e-5`
 (double) and `false` (bool). Shared C/GLSL math accepts unsuffixed
 floating-point literals. An explicit type is always allowed if it matches.
@@ -231,7 +231,7 @@ An annotation declares storage without inserting a cast. Use an explicit
 conversion such as `(float elapsed)` when the expression needs a cast.
 
 ```clojure
-(local progress :- float state->progress)
+(var progress :- float state->progress)
 (var count 0)
 (let [position :- (struct point), (get points i)
       distance :- float, position.x]
@@ -253,7 +253,7 @@ targets. Standalone GLSL and Metal calls use the shader compiler's own
 overloads.
 
 ```clojure
-(local distance :- float (sqrtf squared))
+(var distance :- float (sqrtf squared))
 (when (ready) (update-camera state distance))
 ```
 
@@ -262,9 +262,9 @@ result straight to another call or return it without a local.
 
 Native-only modules can read and write names supplied by the host directly.
 For example, `(set! sprite-width 1)` emits `sprite_width = 1;`. A CJC binding
-in scope takes precedence and keeps its usual type and assignment checks.
-Otherwise the native compiler resolves the name and diagnoses undeclared
-variables and writes to constants. Use `--debug` to locate those errors in
+in scope takes precedence. CJC checks the shape of `set!` and `set-in!` and
+analyzes their expressions. The target compiler checks assignability,
+conversions and writes through const pointers. Use `--debug` to locate those errors in
 the CJC source. Shared C/GLSL modules require bound variables on both
 targets. Standalone shaders can use names from the enclosing renderer.
 
@@ -484,7 +484,7 @@ a void function. The host compiler validates C expressions and conversions.
 Use the C suffix `ULL` for unsigned long long values, including IDs
 above the signed 64-bit limit. The reader checks the 64-bit range
 and preserves decimal, octal and hexadecimal spellings. For example,
-`(local high 0x992C8EAEA95811E5ULL)` declares an unsigned long long.
+`(var high 0x992C8EAEA95811E5ULL)` declares an unsigned long long.
 This suffix is native-only.
 
 Use `0.5f` for a native float and `0.5` for a double. Decimal exponents
@@ -626,7 +626,7 @@ and literals out of headers shared with plain C or C++ callers.
 
 Built-in types and aliases accept the same parameter constructors, as in
 `[x :- int&, limit :- (const int), count :- (> Count const &)]`.
-For C++ reference parameters and initialized `local` bindings, `state :- FRenderState&` emits
+For C++ reference parameters and initialized `var` and `let` bindings, `state :- FRenderState&` emits
 `FRenderState &state`. Use a dot to call methods on the reference.
 For an indexable reference, `(get rows i)` emits `rows[i]`. A const
 reference also protects the indexed elements against assignment.
@@ -640,7 +640,7 @@ supply the declaration. Shared shader code rejects qualified calls.
 
 Native calls accept printable ASCII strings plus escaped newlines, carriage
 returns and tabs. For example, guide reads
-`(local setting :- (> char const *) (getenv "FLEX_STOCK_FRAME"))`.
+`(var setting :- (> char const *) (getenv "FLEX_STOCK_FRAME"))`.
 
 Use `bb tools/cjc/generate.clj` to refresh the headers. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
@@ -698,10 +698,12 @@ generates `_cjc/bake_resolution.c` alongside it. Run the [baking instructions](.
 to refresh the density table after changing the math. The CJC suite
 compares the entire baker output with the checked-in table.
 
-- Function parameters and `let` bindings are immutable. Use `(local step 1)`
-  for an immutable binding in the current block. Declare a mutable
-  local with `(var size 64)` and assign with `(set! size (* size 2))`.
-  The last form returns the result.
+- Use `(let [step 1] ...)` for a name scoped to its body and `(var size 64)`
+  for a declaration lasting to the end of the current block. Both allow
+  `set!`. Each name in a `let` vector can take leading keywords and
+  strings just like `var`. For example, `(let [:static count 0 :const step 1]
+  (set! count (+ count step)) count)` increments a persistent counter.
+  The native compiler enforces `const`.
 - Native statements include `while` and `when` with native truth tests.
   Native `(case side LEFT (turn-left) RIGHT (turn-right) (straight))` evaluates
   the selector once. Each integer or enum label takes one statement and
@@ -894,9 +896,9 @@ compiled code. The template marker disappears before native compilation.
   x :- int, (row.items)] (visit x))` nests two range-based loops. Each
   item needs a type. Use `continue` or `break` for the innermost loop.
 - `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive
-  literal or an immutable `int` name as the bound. For `unsigned` or `size_t` counts,
+  literal or an `int` name as the bound. For `unsigned` or `size_t` counts,
   match the index type, as in `(dotimes [i :- unsigned, n] ...)`. To evaluate a call once,
-  bind it with `local` first. The loop compares against the name each time.
+  bind it with `var` or `let` first. The loop compares against the name each time.
   `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
 - A `:- void` function consists of statements. `sizes :- [int 4]`
@@ -907,7 +909,7 @@ compiled code. The template marker disappears before native compilation.
   `(get a i)` reads an element. Writable arrays can also be read and
   passed to read-only parameters. CJC checks element types and lengths
   between known functions. Native callers remain responsible for capacity.
-- `(local stock :- [(const float) 4] [(- sx) sx (- sy) sy])` emits a
+- `(var stock :- [(const float) 4] [(- sx) sx (- sy) sy])` emits a
   local array with a C brace initializer. Supply one expression per element.
   Use `const` on the element to prevent writes.
 - Use `(var x :- int)` then `(fill &x)` for a native output parameter.
@@ -935,7 +937,7 @@ compiler checks the target's requirements for static initializers.
 ```clojure
 (var :static square :- [(const float) 4 2]
   [[0f 0f] [1f 0f] [1f 1f] [0f 1f]])
-(local corners :- (* [(const float) 2]) square)
+(var corners :- (* [(const float) 2]) square)
 ```
 
 This emits `static const float square[4][2]` and

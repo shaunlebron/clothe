@@ -39,8 +39,6 @@
                    "(ns flex.camera.c {:outputs [:c] :fn-prefix \"bad\"})"
                    "(ns flex.camera.c {:outputs [:c]}) (var :static x :- int) (var :static x :- float)"
                    "(ns flex.camera.c {:outputs [:c]}) (var :static x :- int) (defn g :- int [x :- int] x)"
-                   "(ns flex.camera.c {:outputs [:c]}) (var :static a :- [int 2]) (defn g :- void [] (set! a a))"
-                   "(ns flex.camera.c {:outputs [:c]}) (var :static x :- int) (defn g :- void [] (set! x 2.0))"
                    "(ns flex.camera.cpp {:outputs [:c]})"
                    "(ns flex.camera.cpp {:outputs [:cpp]})"
                    "(ns flex.camera {:outputs [:c :glsl]})"
@@ -95,11 +93,11 @@
         invoke (fn [& flags]
                  (apply p/shell {:continue true :shutdown p/destroy :out :string :err :string}
                         "bb" (str (file "compile.clj")) (concat flags [(str src) (str out)])))]
-    (spit src (str module "(defn f :- int [size :- int]\n  (set! size 42)\n  size)"))
+    (spit src (str module "(defn f :- int [size :- int]\n  (set! size)\n  size)"))
     (let [{:keys [exit err]} (invoke)]
-      (assert (and (pos? exit) (str/includes? err "blocks.h.cjc:3:9:")
-                   (str/includes? err "immutable binding")
-                   (str/includes? err "(set! size 42)\n        ^")
+      (assert (and (pos? exit) (str/includes? err "blocks.h.cjc:3:3:")
+                   (str/includes? err "Expected assignment target and value")
+                   (str/includes? err "(set! size)\n  ^")
                    (not (fs/exists? header))) err))
     (spit src (str module
                    "(defn count-up :- int [limit :- int]
@@ -117,7 +115,7 @@
                       (var value 0)
                       (case n
                         0 (set! value 1)
-                        1 (do (local x 2) (set! value x))
+                        1 (do (var x 2) (set! value x))
                         (set! value 3))
                       value)
                     (defn grid :- int []
@@ -178,12 +176,12 @@
                               code "\nint main(void) { struct sample p = {{3}, 0, {{0},{0}}};"
                               " return update_sample(&p) != 4 || calls != 1 || indices != 1 || p.pos.last_ms != 4 || p.points[1].x != 4; }"))))]
     ;; The explicit selector forms must emit the same code as direct access.
-    (compile-body "(local old :- int (get p->pos .last-ms))
+    (compile-body "(var old :- int (get p->pos .last-ms))
                    (set! p->pos .last-ms (+ old 1))
                    (set-in! (fetch p) [->points (next-index) .x] p->pos.last-ms)
                    (get-in p [->points 1 .x])")
     (let [explicit (slurp client)]
-      (compile-body "(local old :- int p->pos.last-ms)
+      (compile-body "(var old :- int p->pos.last-ms)
                      (set! p->pos.last-ms (+ old 1))
                      (set-in! (fetch p) [->points (next-index) .x] p->pos.last-ms)
                      (get-in p->points [1 .x])")
@@ -198,7 +196,7 @@
                  "(dotimes [i 1 j 2] (break)) j"
                  "(dotimes [i 1] (var sampled :- int 0)) sampled"
                  "(dotimes [i 2] (continue)) i"
-                 "(if (< 1 2) (local i :- int 1) (local i :- int 2)) i"
+                 "(if (< 1 2) (var i :- int 1) (var i :- int 2)) i"
                  "(while (< 0 1) (var i :- int 0) (break)) i"
                  "p->missing" "p.pos.last-ms" "(misspelled p)" "(fetch p p)" "(set! p->fixed 1)\n0"
                  "(get missing-table 0)" "(get-in host-table [0 1 2])"
@@ -232,7 +230,7 @@
     (let [code (compiler/emit :c (compiler/read-forms
                                    "(var table :- [\"unsigned long\" 4])
                                     (defn read-value :- \"unsigned long\" [n :- \"unsigned int\"]
-                                      (local result :- \"unsigned long\" (get table n))
+                                      (var result :- \"unsigned long\" (get table n))
                                       result)") {})]
       (spit client code)
       (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
@@ -285,7 +283,7 @@ static_assert(std::is_same_v<decltype(Test::items), std::vector<int> *>);
 static_assert(std::is_same_v<decltype(Test::item), const Item *>);
 " (emit "(defn step :- int [p :- (> int const *)] (-> (get p 0) (+ 1)))
          (defn main :- int []
-           (local xs :- (> int const [2]) [1 2])
+           (var xs :- (> int const [2]) [1 2])
            (if (> (step (cast xs :- (> int const *))) 1) 0 1))")))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
@@ -308,7 +306,7 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
     ;; The Unity interface ID spans the full unsigned range.
     (let [forms (compiler/read-forms
                   "(defn main :- int []
-                     (local high 0x992C8EAEA95811E5ULL)
+                     (var high 0x992C8EAEA95811E5ULL)
                      (verify high 18446744073709551615ULL))")
           code (compiler/emit :c forms {})]
       (assert (str/includes? code "unsigned long long high = 0x992C8EAEA95811E5ULL;"))
@@ -396,8 +394,8 @@ static int argument(void) { ++arguments; return 16; }")
   (call handlers 0 count)
   (+ (shadow 3) count))
 (defn run-test :- int []
-  (local distance :- float (sqrtf 9f))
-  (local first :- int (next-value))
+  (var distance :- float (sqrtf 9f))
+  (var first :- int (next-value))
   (when (and (active) (= first 1)) (update-camera (+ first OFFSET)))
   (increment (int distance))
   (set! results 0 (get-in sample-table [0 1]))
@@ -409,7 +407,7 @@ static int argument(void) { ++arguments; return 16; }")
   (call-in items [0 .update] 8)
   (call-in (fetch) [(next-index) .update] (argument))
   (call (fetch) ->update 32)
-  (local before :- int (options.hooks->read-count))
+  (var before :- int (options.hooks->read-count))
   (+ before (call-in items [0 .read-count]) (call (fetch) ->read-count)))")
     (run {} "bb" (str (file "compile.clj")) (str source) dir)
     (assert (= 1 (count (re-seq #"#include <math\.h>" (slurp (fs/file dir "calls.h"))))))
@@ -433,7 +431,7 @@ int main(void) {
                    (var :static slots :- [(std/unique_ptr Sample) 2])
                    (var :static pairs :- [(std/array (Box int) 2) 3])
                    (defn store :- int [i :- int]
-                     (local slot :- (& (std/unique_ptr Sample)) (get slots i))
+                     (var slot :- (& (std/unique_ptr Sample)) (get slots i))
                      (slot.reset (cpp/new Sample))
                      (var items :- Samples)
                      (items.insert (items.end) (init :- (std/initializer_list Item) (slot.get)))
@@ -445,7 +443,7 @@ int main(void) {
                      (sample-api/set-value (limit value.count))
                      (set! state.result (sample-api/result)))
                    (defn write-first :- void [rows :- (& Rows)]
-                     (local row :- (& Row) (get rows 0))
+                     (var row :- (& Row) (get rows 0))
                      (set! row.count 7))
                    (defn read-first :- int [rows :- (& (const Rows))]
                      (get-in rows [0 .count]))
@@ -518,7 +516,7 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
                    #(include \"worker.h\")
                    (var :static installed :- int (install))
                    (defn await-ready :- bool [required :- int]
-                     (local guard :- Guard (Guard mutex))
+                     (var guard :- Guard (Guard mutex))
                      (signalReady.wait_for guard (std.chrono/milliseconds 2)
                        (cpp/lambda :- bool [] (= received required))))")
           code (compiler/emit :c forms {})]
@@ -645,7 +643,7 @@ int main(void) {
                        (set! observed (cast owner :- id)))
                      (var :static window :- (objc/weak (* NSObject)))
                      (set! window owner)
-                     (local weak-owner :- (objc/weak (* NSObject)) window)
+                     (var weak-owner :- (objc/weak (* NSObject)) window)
                      (save (objc/block :- id []
                              (when (not= window weak-owner) (return observed))
                              (cast weak-owner :- id))))")
@@ -1059,10 +1057,7 @@ int main(void) {
                  "(defn f :- void [] (cast void))"
                  "(defn f :- void [] (return 1))"
                  "(defn f :- void [] (set! (deref) 1))"
-                 "(defn f :- int [] (local saved 0) (set! saved 1) saved)"
-                 "(defn f :- int [] (local last-ms 0) (set! last_ms 1) last-ms)"
-                 "(defn f :- int [] (set! (fetch) 1) 0)"
-                 "(defn f :- void [x :- Pair] (set! x saved))"
+                 "(defn f :- int [] (var last-ms 0) (set! last_ms 1) last-ms)"
                  "(defn f :- int [] #(if MODE 1 2))"
                  "(defn f :- void [] #(when (fetch) (return)))"
                  "(defn f :- void [] #(when MODE))"
@@ -1071,13 +1066,11 @@ int main(void) {
                  "(defn f :- void [] (run (objc/block :- void [])))"
                  "(defn f :- void [] (run (objc/block :- int [x :- int, x :- int] x)))"
                  "(defn f :- void [] (while true (run (cpp/lambda :- void [] (break)))))"
-                 "(defn f :- void [] (var x 0) (run (cpp/lambda :- void [] (set! x 1))))"
                  "(defn f :- void [] (while true (run (objc/block :- void [] (break)))))"
-                 "(defn f :- void [] (var x 0) (run (objc/block :- void [] (set! x 1))))"
                  "(defn f :- void [] (run (objc/block :- int [] 1.5)))"
                  "(var :static :thread_local x :- (objc/unsafe-unretained int)) (defn f :- void [] (run))"
-                 "(defn f :- void [] (local x :- (objc/weak int) 1))"
-                 "(defn f :- void [] (local x :- (objc/weak id id) obj))"
+                 "(defn f :- void [] (var x :- (objc/weak int) 1))"
+                 "(defn f :- void [] (var x :- (objc/weak id id) obj))"
                  "(typedef Bad)"
                  "(typedef Bad :- (* (fn void [void])))"
                  "(typedef Bad :- int float)"
@@ -1085,10 +1078,7 @@ int main(void) {
                  "(defn f :- int [a :- [[int 0] 3]] 0)"
                  "(defn f :- void [x :- void&] (return))"
                  "(defn f :- void [x :- (const void)] (return))"
-                 "(defn f :- void [x :- int&] (set! x 1))"
-                 "(defn f :- void [x :- (const Count)] (set! x.n 1))"
-                 "(defn f :- void [a :- [[(const int) 2] 3]] (set-in! a [0 1] 1))"
-                 "(defn f :- void [] (local a :- [[int 2] 1] [[1]]))"
+                 "(defn f :- void [] (var a :- [[int 2] 1] [[1]]))"
                  "(defn f :- int [cb :- (* (fn int [void]))] 0)"
                  "(defn f :- int [cb :- (* (fn int int))] 0)"
                  "(defn f :- int [cb :- (* (fn int [] extra))] 0)"
@@ -1160,7 +1150,7 @@ int main(void) {
 
 (defn literal-binding-tests []
   (doseq [[target result short explicit]
-          [[:c "float" "(local x -0.0f) x" "(local x :- float -0.0f) x"]
+          [[:c "float" "(var x -0.0f) x" "(var x :- float -0.0f) x"]
            [:c "bool" "(var x false) x" "(var x :- bool false) x"]
            [:c "float" "(let [x 1f y :- float, x] y)" "(let [x :- float, 1f y :- float, x] y)"]
            [:c "int" "(loop [x 1] (let [y 2] (+ x y)))"
@@ -1207,7 +1197,7 @@ int main(void) {
                  (catch clojure.lang.ExceptionInfo _ true)) bad)))
 
 (defn negative-tests []
-  (doseq [[target body] [[:c "(local x (sin 1.0)) x"]
+  (doseq [[target body] [[:c "(var x (sin 1.0)) x"]
                          [:c "(var x (+ 1.0 2.0)) x"]
                          [:c "(let [x 1.0 y x] y)"]
                          [:c "(loop [x (sin 1.0)] x)"]
@@ -1233,14 +1223,11 @@ int main(void) {
                "(defn f :- int [x :- (const View&)] 0)"
                "(defstruct Test [x :- [float* 2]])"
                "(defn f :- int [x :- (> float View*)] 0)"
-               "(defn f :- void [x :- (> float const *)] (set! x 0 1f))"
-               "(defn f :- void [x :- (> float * const [2])] (set! x 0 NULL))"
                "(using BadSlot :- (* (objc/strong int)))"
                "(using BadSlot :- (* (objc/strong id id)))"
                "#(when TEST (defn f :- int [] 0))"
                "(using Wrong :- 123)"
                "(_Static_assert true)"
-               "(var :static scale :- (const float) 1f) (defn f :- void [] (set! scale 2f))"
                "(using Old int)"
                "(cpp/namespace 42 (var :inline scale 1.0))"
                "(cpp/namespace empty)"
@@ -1257,7 +1244,7 @@ int main(void) {
                "(defn f :- int [] ((get handlers 0) 1))"
                "(defn call-in :- int [] 0)"
                "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1))"
-               "(defn f :- int [] (local ^int x 1) x)"
+               "(defn f :- int [] (var ^int x 1) x)"
                "#(include \"extra.h\" [other 2]) (defn f :- int [] 0)"
                "#(include \"extra.h\" :only [x]) (defn f :- int [] 0)"
                "#(include \"extra.h\" :refer x) (defn f :- int [] 0)"
@@ -1266,13 +1253,7 @@ int main(void) {
                "#(include \"extra.h\" :refer [x] :refer [y]) (defn f :- int [] 0)"
                "(defn write :- void [p :- (* float)] (set! (deref p) 1f))
                 (defn f :- void [p :- (* (const float))] (write p))"
-               "(defn f :- void [p :- (* (const float))] (set! *p 1f))"
-               "(defn f :- void [p :- (* (const float))] (set! (deref p) 1f))"
-               "(defn f :- void [p :- (* (const float))] (set! p 0 1f))"
-               "(var :static p :- (* (const float))) (defn f :- void [] (set! p 0 1f))"
-               "(defn f :- void [p :- (* (const camera))] (set! p->x 1f))"
                "(defn f :- int [p :- (* (const camera extra))] 1)"
-               "(defn f :- void [p :- (* (const Pair))] (set! p->x 1))"
                "(defn f :- void [p :- (* (typedef Pair extra))] (return))"
                "(defn f :- void [p :- (* (typedef Pair))] (return))"
                "(defn f :- void [p :- (> Pair typedef *)] (return))"
@@ -1287,32 +1268,24 @@ int main(void) {
                "(defn f :- void [a :- [int 3]] (set-in! a [0]))"
                "(defn f :- void [a :- [int 3]] (set-in! a [] 1))"
                "(defn f :- void [a :- [int 3]] (set! a 0 1 2))"
-               "(defn f :- void [a :- [(const (struct point)) 3]] (set-in! a [0 .x] 1))"
-               "(defn f :- void [a :- [(const int) 3]] (set! (get a 0) 1))"
                "(defn f :- void [out :- [int 0]] (set! out 0 1))"
-               "(defn f :- void [out :- [float 4]] (set! out 0 1))"
-               "(defn f :- void [a :- [(const int) 3]] (set! a 0 1))"
                "(defn f :- int [a :- [int 3]] (get-in a [0 1]))"
                "(defn f :- int [a :- [int 3]] (get a 0.5))"
                "(defn f :- int [] (var a :- [(const int) 3]) (get a 0))"
-               "(defn f :- int [] (local a :- [int 2] [1]) (get a 0))"
+               "(defn f :- int [] (var a :- [int 2] [1]) (get a 0))"
                "(defn f :- int [] (var :static a :- [int 2 2] [[1] [2 3 4]]) 1)"
                "(defn f :- int [] (var :static a :- [int 2 0] [[] []]) 1)"
                "(defn f :- int [a :- (* [int])] 1)"
-               "(defn f :- void [a :- (* [(const int) 2])] (set-in! a [0 1] 0))"
-               "(defn f :- void [a :- [int 2 2]] (set! a 0 (get a 1)))"
-               "(defn f :- int [a :- [int 2 2]] (local p :- (* [int 3]) a) 0)"
-               "(defn f :- int [a :- [(const int) 2 2]] (local p :- (* [int 2]) a) 0)"
-               "(defn f :- void [] (var n 2) (dotimes [i n] (break)))"
+               "(defn f :- int [a :- [int 2 2]] (var p :- (* [int 3]) a) 0)"
+               "(defn f :- int [a :- [(const int) 2 2]] (var p :- (* [int 2]) a) 0)"
                "(defn f :- void [] (dotimes [i (count-rows)] (break)))"
-               "(defn f :- int [] (local a :- [int 2] [1 2.0]) (get a 0))"
-               "(defn f :- int [] (local a :- [(const int) 1] [1]) (set! a 0 2) (get a 0))"
+               "(defn f :- int [] (var a :- [int 2] [1 2.0]) (get a 0))"
                "(defn f :- void [a :- [float 3]] (set! a 0 1f))
                 (defn g :- void [x :- [(const float) 3]] (f x))"
                "(defn f :- int [a :- [int 3]] (get a 0))
                 (defn g :- int [x :- [int 2]] (f x))"
                "(defn f :- void [out :- [int n]] (set! out 0 1))"
-               "(defn f :- int [] (local p :- (struct a) (init :- (struct a b) 1)) p.x)"
+               "(defn f :- int [] (var p :- (struct a) (init :- (struct a b) 1)) p.x)"
                "(defn f :- int [x :- Flags] (bit-or x 1 2))"
                "(defn f :- int [] (bit-not (unsigned 1)))"
                "(defn f :- int [] (bit-shift-left 2))"
@@ -1324,7 +1297,7 @@ int main(void) {
                "(declare :extern f [:-> int]) (defn g :- int [] 0)"
                "(defn f :- void [] (dispatch (objc/block [:-> void] (work))))"
                "(defn f :- int [] (test (cpp/lambda [:-> bool] true)))"
-               "(defn f :- int [] (local x (external)) x)"
+               "(defn f :- int [] (var x (external)) x)"
                "(defn f :- int [] host/bad-argument)"
                "(defn f :- int [] (invalid..ns/name))"
                "(defn f :- int [] (later)) (defn later :- int [] 1)"
@@ -1332,15 +1305,13 @@ int main(void) {
                "(defn f :- void [] (log-value 1)) (defn g :- int [] (f))"
                "(defn f :- int [] (min (return) 1))"
                "(defn f :- float [x :- (typedef A B)] x.a)"
-               "(defn f :- int [x :- int] (local y :- int 1) (set! y x) y)"
-               "(defn f :- int [p :- (> sample struct *)] (local y p->field) y)"
+               "(defn f :- int [p :- (> sample struct *)] (var y p->field) y)"
                "(defn f :- int [p :- (> sample struct *)] p->)"
                "(defn f :- int [p :- (> sample struct *)] p..value)"
                "#(include \"table.h\" [table :- int, 2]) (defn f :- int [] 0)"
                "(defn f :- int [] (get-in table [0 1.0]))"
                "(defn f :- void [my-table :- [(const int) 2]] (set! my_table 0 1))"
                "(defn f :- void [out :- [int]] (set! out 0 1))"
-               "(defn f :- void [out :- [int 4]] (set! out 0 1.0))"
                "(defn f :- void [] (case 1))"
                "(defn f :- void [] (case 1 2 (return) 2 (return)))"
                "(defn f :- void [] (case 1 (+ 1 2) (return)))"
@@ -1349,7 +1320,6 @@ int main(void) {
                "(defn f :- void [] (dotimes [i 1 j 0] (break)))"
                "(defn f :- void [] (dotimes [a-b 1 a_b 2] (break)))"
                "(defn f :- void [j :- int] (dotimes [i 1 j 2] (break)))"
-               "(defn f :- int [] (dotimes [i 2] (set! i 1)) 1)"
                "(defstruct point []) (defn f :- int [] 0)"
                "(defstruct point [a-b :- float, a_b :- int]) (defn f :- int [] 0)"
                "(defstruct point [x :-]) (defn f :- int [] 0)"
@@ -1367,7 +1337,6 @@ int main(void) {
                "(defn f :- void [n :- int] (dotimes [i :- size_t, n] (break)))"
                "(defn f :- int [n :- int] (var :static x :- int n) x)"
                "(defn f :- int [] (var :static x :- int (next-value)) x)"
-               "(defn f :- int [] (var :static x 1) (set! x 1.5) x)"
                "(var :static :constexpr x :- int) (defn f :- int [] x)"
                "(static_assert) (defn f :- int [] 1)"
                "(static_assert true false) (defn f :- int [] 1)"
@@ -1397,12 +1366,8 @@ int main(void) {
                "(defn f :- void [] #[enc :bind 1 atIndex 2])"
                "(defn f :- void [] #[enc :not-valid 1])"
                "(defn f :- void [] #[enc :not-valid])"
-               "(defn f :- void [] (local row :- (& (const Row)) source) (set! row.count 1))"
                "(defn f :- int [state :- (& void)] 0)"
-               "(defn f :- void [state :- (& (const Status))] (set! state.value 2))"
-               "(defn f :- void [rows :- (& (const Rows))] (set-in! rows [0 .count] 7))"
                "(defn f :- void [] (doseq [x items] (visit x)))"
-               "(defn f :- void [] (doseq [x :- int, items] (set! x 1)))"
                "(defn f :- int [state :- (& Foo Bar)] 0)"
                "(enum [A 1 2])"
                "(defstruct (typedef int) [x :- int])"
@@ -1413,9 +1378,9 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(when (< 1 2) (return 1.0)) 0" "(if (< 1 2) (return 1)) 0"
                 "(var i :- void) 0" "(var i :- (const int)) 0"
-                "(var p :- (> int const *)) (set! *p 1) 0" "(let [a :- int, 1 b :- float] a)" "(local i :- float 1) i"
-                "(local ^int i :- int 1) i" "(break) 0" "(continue) 0" "(var i :- int 0) (set! i 1.0) i"
-                "(let [i :- int, 0] (set! i 1) i)" "(var i :- int 0) (var i :- int 2) i"
+                "(let [a :- int, 1 b :- float] a)" "(var i :- float 1) i"
+                "(var ^int i :- int 1) i" "(break) 0" "(continue) 0"
+                "(var i :- int 0) (var i :- int 2) i"
                 "(while 1) 0" "(if 1 2) 0"
                 "(var i :- int 0) (when (< i 1) (break)) i" "(mix (+ 1.0 2.0) 3.0 0.5)"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str "(defn f :- int [] " body ")")) {})
@@ -1472,7 +1437,7 @@ int main(void) {
                                   [:c "(defn f :- double [x :- double] y)" {:shared? true}]
                                   [:glsl "(defn f :- double [x :- double] y)" {}]
                                   [:c "(defn f :- double [x :- double] (let [a-b :- double, x a_b :- double, x] x))" {}]
-                                  [:c "(defn f :- double [x :- double] (set! x 0.0) x)" {}]]]
+                                  [:c "(defn f :- double [x :- double] (set! x) x)" {}]]]
     (assert (try (compiler/emit target (compiler/read-forms input) options)
                  false
                  (catch clojure.lang.ExceptionInfo _ true))
@@ -1560,6 +1525,7 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo _ true))))))
 
 (defn dialect-tests []
+  (assert (not (contains? dialects/heads 'local)))
   (let [groups (:groups dialects/spec)
         failure (fn [f] (try (f) nil (catch clojure.lang.ExceptionInfo e e)))
         compile-one (fn [kind body]
@@ -1575,17 +1541,77 @@ int main(void) {
       (let [error (failure #(compile-one kind "(discard)"))]
         (assert (= '(discard) (:form (ex-data error))))
         (assert (= (last (compiler/formats kind)) (:dialect (ex-data error))))))
-    (doseq [[kind body] [[:glsl "(discard 1)"] [:metal "(local x :- int (discard))"]
+    (doseq [[kind body] [[:glsl "(discard 1)"] [:metal "(var x :- int (discard))"]
                          [:c "(dotimes i (return))"] [:c "(when true)"]
                          [:c "(when true (break))"] [:c "(:simple)"]]]
       (assert (failure #(compile-one kind body))))
     ;; A test-only dialect change must affect C++ without changing the C backend.
-    (let [body "(local n 2) (var x 0) (dotimes [i n] (when (= i 1) (set! x i)))"
+    (let [body "(let [n 2] (var x 0) (dotimes [i n] (when (= i 1) (set! x i))))"
           expected (compile-one :c body)]
       (assert (= expected (compile-one :cpp body)))
       (with-redefs [dialects/dialects (update dialects/dialects :cpp dissoc 'when)]
         (assert (= expected (compile-one :c body)))
         (assert (= 'when (first (:form (ex-data (failure #(compile-one :cpp body)))))))))))
+
+(defn assignment-tests [dir]
+  ;; Host compilers decide which assignments are legal. CJC must emit them all.
+  (doseq [body ["(defn f :- int [] (let [saved 0] (set! saved 1) saved))"
+                "(defn f :- int [] (set! (fetch) 1) 0)"
+                "(defn f :- void [x :- Pair] (set! x saved))"
+                "(defn f :- void [] (var x 0) (run (cpp/lambda :- void [] (set! x 1))))"
+                "(defn f :- void [] (var x 0) (run (objc/block :- void [] (set! x 1))))"
+                "(defn f :- void [x :- int&] (set! x 1))"
+                "(defn f :- void [x :- (const Count)] (set! x.n 1))"
+                "(defn f :- void [a :- [[(const int) 2] 3]] (set-in! a [0 1] 1))"
+                "(defn f :- void [x :- (> float const *)] (set! x 0 1f))"
+                "(defn f :- void [x :- (> float * const [2])] (set! x 0 NULL))"
+                "(var :static scale :- (const float) 1f) (defn f :- void [] (set! scale 2f))"
+                "(defn f :- void [p :- (* (const float))] (set! *p 1f))"
+                "(defn f :- void [p :- (* (const float))] (set! (deref p) 1f))"
+                "(defn f :- void [p :- (* (const float))] (set! p 0 1f))"
+                "(var :static p :- (* (const float))) (defn f :- void [] (set! p 0 1f))"
+                "(defn f :- void [p :- (* (const camera))] (set! p->x 1f))"
+                "(defn f :- void [p :- (* (const Pair))] (set! p->x 1))"
+                "(defn f :- void [a :- [(const (struct point)) 3]] (set-in! a [0 .x] 1))"
+                "(defn f :- void [a :- [(const int) 3]] (set! (get a 0) 1))"
+                "(defn f :- void [out :- [float 4]] (set! out 0 1))"
+                "(defn f :- void [a :- [(const int) 3]] (set! a 0 1))"
+                "(defn f :- void [a :- (* [(const int) 2])] (set-in! a [0 1] 0))"
+                "(defn f :- void [a :- [int 2 2]] (set! a 0 (get a 1)))"
+                "(defn f :- void [] (var n 2) (dotimes [i n] (break)))"
+                "(defn f :- int [] (var a :- [(const int) 1] [1]) (set! a 0 2) (get a 0))"
+                "(defn f :- int [x :- int] (let [y :- int 1] (set! y x) y))"
+                "(defn f :- void [out :- [int 4]] (set! out 0 1.0))"
+                "(defn f :- int [] (dotimes [i 2] (set! i 1)) 1)"
+                "(defn f :- int [] (var :static x 1) (set! x 1.5) x)"
+                "(defn f :- void [] (var row :- (& (const Row)) source) (set! row.count 1))"
+                "(defn f :- void [state :- (& (const Status))] (set! state.value 2))"
+                "(defn f :- void [rows :- (& (const Rows))] (set-in! rows [0 .count] 7))"
+                "(defn f :- void [] (doseq [x :- int, items] (set! x 1)))"]]
+    (assert (str/includes? (compiler/emit :c (compiler/read-forms body) {}) " = ") body))
+  (let [emit #(compiler/emit :c (compiler/read-forms %) {})
+        source (fs/file dir "assign.c")
+        exe (fs/file dir "assign")
+        code (emit "(defn advance :- int [n :- int]
+                      (let [:static count 0 :const step 1 x :- int n]
+                        (set! n (+ n step))
+                        (set! x (+ n count))
+                        (set! count (+ count 1))
+                        x))")]
+    (assert (str/includes? (emit "(defn f :- int [] (let [:API \"section\" :MORE x 1] x))")
+                           "API \"section\" MORE int x = 1;"))
+    (assert (str/includes? (emit "(defn f :- int [] (loop [i 0] (let [:const j 1] j)))")
+                           "const int j = 1;"))
+    (spit source (str code "int main(void) { return advance(1) != 2 || advance(1) != 3; }"))
+    (run {} "cc" "-std=c99" source "-o" exe)
+    (run {} exe)
+    (doseq [input ["(defn f :- void [] (let [:const n 1] (set! n 2)))"
+                   "(defn f :- void [p :- (> int const *)] (set! *p 2))"
+                   "(defn f :- void [] (var a :- [int 2]) (set! a a))"]]
+      (spit source (emit input))
+      (let [{:keys [exit err]} (p/shell {:continue true :shutdown p/destroy :err :string}
+                                        "clang" "-std=c99" "-fsyntax-only" (str source))]
+        (assert (and (pos? exit) (re-find #"const|assignable" err)) err)))))
 
 (defn specifier-tests []
   (let [source "(ns test.h {:outputs [:h]})
@@ -1593,7 +1619,9 @@ int main(void) {
                 (declare :extern samples :- [float 4])
                 (var :DATA \"section\" :ALIGN slots :- [int 4])
                 (defn :extern \"C\" :API read-count :- int []
+                  (var :const step 1)
                   (var :LOCAL :volatile n 1)
+                  (set! n (+ n step))
                   n)
                 (defn plain :- int [] 0)"
         module (compiler/read-module source)
@@ -1604,6 +1632,7 @@ int main(void) {
                   "extern float samples[4];"
                   "DATA \"section\" ALIGN int slots[4];"
                   "extern \"C\" API int read_count(void) {"
+                  "    const int step = 1;"
                   "    LOCAL volatile int n = 1;"
                   "int plain(void) {"]]
       (assert (some #{line} (str/split-lines code)) code)))
@@ -1621,6 +1650,7 @@ int main(void) {
     (assert (try (compiler/read-forms bad :c) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
 
 (defn check! [dir]
+  (assignment-tests dir)
   (specifier-tests)
   (dialect-tests)
   (shader-target-tests)

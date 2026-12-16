@@ -25,10 +25,10 @@ for (i = 0; i <= 8; ++i) for (j = 0; j <= 4; ++j) {
 
 ```clojure
 (dotimes [i 9 j 5]
-  (local cx :- double (* limit-x (- (/ i 4.0) 1.0)))
-  (local cy :- double (* limit-y (- (/ j 2.0) 1.0)))
+  (var cx :- double (* limit-x (- (/ i 4.0) 1.0)))
+  (var cy :- double (* limit-y (- (/ j 2.0) 1.0)))
   (flex-projection-ray cx cy &projection r)
-  (local error :- double (flex-ray-error r target))
+  (var error :- double (flex-ray-error r target))
   (when (< error best)
     (set! best error)
     (set! x cx)
