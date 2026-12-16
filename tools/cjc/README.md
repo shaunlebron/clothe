@@ -12,7 +12,7 @@ shared helpers and game modules, and `check.clj` for the
 language suite. Run these commands from the repository root.
 
 The [reader](reader.clj) runs in Babashka. In CJC, `#(...)` marks a
-preprocessor directive. It accepts `include`, `if` and `when` and supports
+preprocessor directive. It accepts `define`, `include`, `import`, `if` and `when` and supports
 nesting. A Clojure editor may interpret the same spelling as an anonymous
 function. `#[...]` sends an Objective-C message. Use the CJC compiler to check the source.
 
@@ -597,7 +597,7 @@ initializer. Use an explicit type except for direct numeric and Boolean
 literals. Clang checks whether the value is constant and evaluates
 `static_assert` using the target's actual type layout.
 
-### Native includes
+### Native includes and imports
 
 ```clojure
 #(include :<> "stddef.h")
@@ -617,7 +617,10 @@ Use the optional `:refer` vector to show which names a module uses from a
 project header. Write unqualified CJC symbols, including struct tags, functions
 and tables. Usually leave standard library includes bare.
 
-Both forms emit an ordinary C `#include`. Include paths may have
+Use `#(import :<> "Metal/Metal.h")` for Objective-C’s
+`#import <Metal/Metal.h>`. The preprocessor reads the header at most once
+per translation unit. Quoted paths, `:<>` and `:refer` work the same way
+for both directives. Header paths may have
 subdirectories, as in `#(include "_cjc/projection.h" :refer [flex-latitude])`.
 The host compiler searches its include paths. CJC checks the shape of the list
 only. Listed names create no bindings, and unlisted names remain available.

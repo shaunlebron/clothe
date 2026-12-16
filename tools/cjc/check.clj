@@ -219,6 +219,21 @@
       (spit client code)
       (run {} "clang" "-I" (str headers) (str client) "-o" exe)
       (run {} exe))
+    ;; Repeated imports must work even for headers without guards.
+    (let [forms (compiler/read-forms
+                  "#(import \"choice.h\")
+                   #(import \"choice.h\")
+                   #(import :<> \"once.h\" :refer [Once])
+                   #(import :<> \"once.h\")
+                   (defn size [:-> int] 1)")
+          code (compiler/emit :c forms {:include-paths {"choice.h" "local.h" "once.h" "wrong.h"}})]
+      (assert (str/includes? code "#import \"local.h\""))
+      (assert (str/includes? code "#import <once.h>"))
+      (spit (fs/file dir "local.h") "struct Local { int x; };\n")
+      (spit (fs/file dir "headers" "once.h") "struct Once { int x; };\n")
+      (spit client code)
+      (doseq [lang ["objective-c" "objective-c++"]]
+        (run {} "clang" "-x" lang "-I" (str (fs/path dir "headers")) "-fsyntax-only" (str client))))
     (spit header "#define OFFSET 2
 static int count;
 static const unsigned short sample_table[1][2] = {{0, 2}};
@@ -873,7 +888,11 @@ int main(void) {
       (assert (try (compiler/emit target forms {}) false
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
-  (doseq [bad ["(using Wrong 123)"
+  (doseq [bad ["#(import :<>)"
+               "#(import \"a.h\" :refer [1])"
+               "(pp/import \"a.h\")"
+               "(defn f [:-> int] (import 1))"
+               "(using Wrong 123)"
                "(using Bad int extra)"
                "(defn f [:-> void] (cpp/new))"
                "(defn f [x :- (std/array float :size), :-> void] (return))"

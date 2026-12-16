@@ -339,7 +339,9 @@ The [CJC reader](reader.clj) reserves `#(...)` for preprocessor directives.
 Clojure uses this spelling for anonymous functions, and Edamame rejects
 nested anonymous functions. CJC needs nested directives for build modes.
 The earlier `#pp (...)` tag added four columns at each level. Use the
-compact spelling for `include`, `when` and `if` only. The template marker
+compact spelling for `define`, `include`, `import`, `when` and `if`.
+Keep Objective-C’s `#import` distinct from `#include`. Even an unguarded
+header is read once with `#import`. Search order is an independent choice. The template marker
 `#include_cjc` belongs to the generator and disappears during assembly.
 
 When native declarations have to appear between groups of functions, use

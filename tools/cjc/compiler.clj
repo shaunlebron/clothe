@@ -28,7 +28,7 @@
 (defn external-call? [{:keys [native? declared]} op]
   (and native? (simple-symbol? op)
        (not (or (builtins op)
-                (#{'ns 'include 'enum 'defstruct 'defn 'extern 'cast 'do 'let 'local 'var 'static 'loop 'recur 'return
+                (#{'ns 'include 'import 'enum 'defstruct 'defn 'extern 'cast 'do 'let 'local 'var 'static 'loop 'recur 'return
                    'when 'while 'dotimes 'doseq 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
 
@@ -282,7 +282,7 @@
 (defn analyze-call [ctx locals [op & args :as form] statement?]
   (check (symbol? op) "Expected a function name, member, call or call-in" form)
   (check (not= op 'case) "case is a statement" form)
-  (check (not (#{'pp/when 'pp/if 'pp/define 'pp/include} op)) "Invalid preprocessor directive in expression" form)
+  (check (not (#{'pp/when 'pp/if 'pp/define 'pp/include 'pp/import} op)) "Invalid preprocessor directive in expression" form)
   (let [explicit? (#{'call 'call-in} op)]
     (cond
       (#{'objc/bridge 'objc/autoreleasepool 'objc/synchronized} op)
@@ -1081,19 +1081,19 @@
         pp/define
         (do (check (and (simple-symbol? arg) (empty? more)) "Expected #(define FLAG)" form)
             [globals (conj lines (str "#define " (identifier arg) "\n"))])
-        pp/include
+        (pp/include pp/import)
         (let [angled? (= arg :<>)
               [path & options] (if angled? more (rest form))
               [option names] options]
           (check (and (string? path) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.h)?" path))
-                 "Expected a header name after include or include :<>" form)
+                 (str "Expected a header name after " (name op) " or " (name op) " :<>") form)
           ;; :refer documents dependencies without introducing bindings.
           (check (or (empty? options)
                      (and (= 2 (count options)) (= :refer option) (name-vector? names)))
                  "Expected :refer followed by a vector of unqualified names" form)
           [globals (conj lines (if angled?
-                                 (str "#include <" path ">\n")
-                                 (str "#include \"" (get include-paths path path) "\"\n")))])
+                                 (str "#" (name op) " <" path ">\n")
+                                 (str "#" (name op) " \"" (get include-paths path path) "\"\n")))])
         defstruct
         (let [[fields] more
               alias (typedef-name arg)
@@ -1115,7 +1115,7 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [declarations #{'pp/define 'pp/include 'using 'typedef 'constexpr 'static_assert
+  (let [declarations #{'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert
                        'enum 'defstruct 'extern 'var 'static 'thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)
