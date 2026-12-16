@@ -220,28 +220,30 @@ source explicitly shares math or a documented existing rule requires it.
 [Shared projection](../../src/_common/projection_shared.cjc) uses `#define` and
 `#undef` around its formulas. The preprocessor resolves type names and
 function names. A reader conditional selects `scale2` or `*` at the call
-site because multiplication uses infix syntax in GLSL.
+site because both shader languages support vector multiplication.
 
-| Operation | C header | GLSL |
-| --- | --- | --- |
-| `real` | `double` | `float` |
-| Vector type | `flex_vec2`, `flex_vec3` | `vec2`, `vec3` |
-| Construction | `flex_make2`, `flex_make3` | `vec2`, `vec3` |
-| Vector interpolation | `flex_mix2`, `flex_mix3` | `mix` |
-| Scale | `flex_scale2` | `*` |
-| Normalize | `flex_normalize` | `normalize` |
+| Operation | C header | GLSL | Metal |
+| --- | --- | --- | --- |
+| `real` | `double` | `float` | `float` |
+| Vector type | `flex_vec2`, `flex_vec3` | `vec2`, `vec3` | `float2`, `float3` |
+| Construction | `flex_make2`, `flex_make3` | `vec2`, `vec3` | `float2`, `float3` |
+| Scalar interpolation | `flex_mix` | `mix` | `mix` |
+| Vector interpolation | `flex_mix2`, `flex_mix3` | `mix` | `mix` |
+| Scale | `flex_scale2` | `*` | `*` |
+| Normalize | `flex_normalize` | `normalize` | `normalize` |
+| Two-argument arctangent | `atan2` | `atan` | `atan2` |
 
-The compiler still translates shared scalar math. Shared `min` and `max`
-call C `fmin` and `fmax`, and GLSL
-uses two-argument `atan` for `atan2` and a difference of exponentials for
-`sinh`. Native modules use the host's math names directly.
+Keep long expressions out of reader conditionals. The C branch aliases `mix` to
+`flex_mix`. This preserves the original rounding order while all three
+targets use the same latitude formula. The [GLSL template](../../src/_common/projection.glsl.in)
+includes [`sinh`](../../src/_common/sinh.glsl.cjc) for WebGL 1 and desktop
+GLSL before 1.30. Metal and newer GLSL use their built-in `sinh`.
 
-Five Metal programs include the [same adapter](../../src/_common/adapter.metal.cjc)
-before using the shared GLSL. It supplies vector aliases, radians and
-two overloads of `shared_atan`. The host expands those includes in order,
-replaces global `const` with `constant` and wraps the guide's vector equality
-in `all`. Keep those exceptions visible in the host and adapter. CJC
-passes standalone Metal calls through, including `mix` and `atan2`.
+Five Metal programs include the [adapter](../../src/_common/adapter.metal.cjc).
+It supplies vector aliases and `radians`, then includes the
+[Metal projection](../../src/_common/projection.metal.in) and Metal guide.
+The shader sources select `:constant` and vector comparisons with `all`
+in their Metal branches. Hosts expand includes without rewriting shader code.
 
 ## Reserved forms and native names
 
@@ -424,8 +426,7 @@ protect a CJC guarantee, or repeat something the host already checks?
 - **Native math calls.** Pass float functions and native `atan2` through
   together. The billboard nests `cosf` and `sinf` inside `atan2`. Checking just
   the outer call would require CJC to know the signatures of the inner
-  calls. Clang checks arity against `math.h`. Shared projection keeps the
-  signature because GLSL needs the two-argument `atan`.
+  calls. Clang checks arity against `math.h`.
 - **One syntax for each declaration.** Use `:-` for result and parameter types,
   `[int n]` for typed arrays and `v.x` or `v.y` for vector components.
   The reader keeps source locations for diagnostics. Type annotations in

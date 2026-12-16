@@ -18,9 +18,6 @@
 
 (defn tag [x] (:tag (meta x)))
 
-(def shared-math
-  '{sin 1 cos 1 tan 1 atan 1 sinh 1 atan2 2 min 2 max 2})
-
 ;; Keep reserved forms and forward references out of the host-call fallback.
 (defn external-call? [{:keys [declared]} op]
   (and (simple-symbol? op)
@@ -174,8 +171,8 @@
           {:owner owner :index (expression ctx env step)}))
       (expression ctx env receiver) path)))
 
-;; A standalone shader uses its own builtins and overloaded operators.
-;; Shared modules use the ordinary expression parser for portable scalar math.
+;; Shader-only modules use each target's builtins and overloaded operators.
+;; Modules shared with native code use the ordinary expression parser.
 (defn shader-expression [ctx env form]
   (let [expr #(expression ctx env %)]
     (cond
@@ -264,12 +261,7 @@
   (when statement?
     (check (or (get (:functions ctx) op) (external-call? ctx op))
            "Expected a function call" form))
-  (let [nodes (mapv #(expression ctx locals %) args)]
-    ;; GLSL expands sinh into two exponentials.
-    (when (and (= :glsl (:target ctx)) (= op 'sinh))
-      (check (or (:name (first nodes)) (:value (first nodes)))
-             "Bind the repeated argument of sinh to a local first" form))
-    {:op op :args nodes}))
+  {:op op :args (mapv #(expression ctx locals %) args)})
 
 (defn objc-label? [label]
   (and (simple-keyword? label) (re-matches #"[A-Za-z_]\w*" (name label))))
@@ -783,8 +775,7 @@
     value (str value)
     :else
     (let [[a b t :as xs] (mapv #(emit-expr target %) args)
-          call (fn [f] (str f "(" (str/join ", " xs) ")"))
-          c? (= target :c)]
+          call (fn [f] (str f "(" (str/join ", " xs) ")"))]
       (case op
         (objc/block cpp/lambda)
         (let [cpp? (= op 'cpp/lambda)]
@@ -820,12 +811,9 @@
         double (str "(double)" a)
         int (str "(int)" a)
         float (str "(float)" a)
-        (min max) (call (if (and c? *shared-types*) (str "f" op) (str op)))
         (+ * - / > < <= >=) (if (nil? b)
                               (str "(-" a ")")
                               (str "(" (str/join (str " " op " ") xs) ")"))
-        sinh (if c? (call "sinh") (str "((exp(" a ") - exp(-(" a "))) * 0.5)"))
-        atan2 (call (if c? "atan2" "atan"))
         (call (identifier op))))))
 
 (defn emit-tail [indent {:keys [binding value body test yes no update return]}]
@@ -1017,8 +1005,6 @@
     (check (and (vector? outputs) (seq outputs) (every? formats outputs)
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
-    (when (some #{:metal} outputs)
-      (check (= [:metal] outputs) "Metal requires a standalone shader" decl))
     (when (= 4 (count decl)) (check-globals (last decl)))
     (check-metadata nil [decl])
     (let [body-for (fn [kind]
@@ -1164,8 +1150,9 @@
                                     "#endif\n"))])
         pp/_include
         (do (check (and (#{:glsl :metal} target) (empty? more) (string? arg)
-                        (re-matches #"[a-zA-Z0-9_-]+\.(?:glsl|metal)" arg))
-                   "Expected #(_include \"shader.glsl\") or #(_include \"shader.metal\")" form)
+                        (re-matches #"[a-zA-Z0-9_-]+\.[a-z]+" arg)
+                        (= (fs/extension arg) (name target)))
+                   "Expected a shader include for the current output" form)
             [globals (conj lines (str "#_include \"" arg "\"\n"))])
         (pp/include pp/import)
         (let [angled? (= arg :<>)
@@ -1173,7 +1160,7 @@
               [option names] options]
           (check (and (string? path)
                       (re-matches (case target
-                                    :metal #"(?:metal_stdlib|[a-zA-Z0-9_-]+\.(?:metal|glsl))"
+                                    :metal #"(?:metal_stdlib|[a-zA-Z0-9_-]+\.metal)"
                                     :glsl
                                     #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.glsl"
                                     #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.(?:h|inc))?") path))
@@ -1254,7 +1241,7 @@
                 :gnu89? gnu89? :native? native?
                 :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                               (identifier (second %)))) forms)
-                :functions (if native? {} shared-math)}
+                :functions {}}
            output []]
       (cond
         (empty? forms) (str/join "\n" output)
@@ -1316,14 +1303,16 @@
   [{:keys [outputs forms] :as module} filename options]
   (let [stem (if (:standalone options)
                (module-stem module filename)
-               (fs/strip-ext (fs/file-name filename)))]
+               (fs/strip-ext (fs/file-name filename)))
+        shader? #{:glsl :metal}
+        shaders-only? (every? shader? outputs)]
     (mapv (fn [kind]
             (let [[target suffix dialect] (formats kind)]
               {:kind kind :filename (str stem suffix)
                :code (try (emit target (forms kind)
                                 (assoc options :dialect dialect
-                                       :shader-module? (contains? #{[:glsl] [:metal]} outputs)
-                                       :shared? (and (> (count outputs) 1) (boolean (some #{:glsl} outputs)))))
+                                       :shader-module? shaders-only?
+                                       :shared? (and (not shaders-only?) (boolean (some shader? outputs)))))
                           (catch clojure.lang.ExceptionInfo e
                             (throw (ex-info (str kind " " (ex-message e))
                                             (assoc (ex-data e) :output kind) e))))}))

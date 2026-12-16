@@ -28,7 +28,8 @@ other forms still use the existing compiler rules.
 
 - Each format selects a backend, extension and dialect. For example, C++
   uses the C backend with its own form groups. Headers use the C dialect.
-  GLSL in a multi-output module uses the smaller `:shared-glsl` set.
+  GLSL shared with native code uses the smaller `:shared-glsl` set.
+  Shader-only modules use the full dialect of each selected output.
 - A dialect includes groups by name. Unknown groups and duplicate heads
   fail when loading the registry. To try removing a feature, remove
   `:control` from `:cpp` and compare the C and C++ columns.
@@ -86,8 +87,8 @@ which generated files it includes or compiles.
 Commit the CJC sources. For mixed files, commit a handwritten `.in` template
 with one `#include_cjc "src/_common/projection_shared.cjc"` or similar line per input.
 The generator reads those paths relative to the repository. A template consumes only the matching output kind in its target. For example,
-`projection_shared.cjc` contributes GLSL to `projection.glsl.in` and emits
-`projection_shared.h` separately for the CPU.
+`projection_shared.cjc` contributes GLSL to `projection.glsl.in` and Metal
+to `projection.metal.in`. It emits `projection_shared.h` for the CPU.
 Ordinary C includes stay intact. It writes the results into an ignored
 `_cjc/` directory beside each module or template. For example,
 `src/_common/zoom.h.cjc` produces `src/_common/_cjc/zoom.h`. The film shader
@@ -141,7 +142,7 @@ multiline branches.
 | `:cpp` | `.cpp` | The same native subset compiled as C++ |
 | `:m` | `.m` | The same native subset compiled as Objective-C |
 | `:mm` | `.mm` | The same native subset compiled as Objective-C++ |
-| `:metal` | `.metal` | Standalone Metal library or snippet |
+| `:metal` | `.metal` | Metal source or shared functions |
 | `:glsl` | `.glsl` | GLSL source or shared functions |
 
 Use one native implementation per binary. Each output contains the function
@@ -151,7 +152,7 @@ build directory for modules with the same filename. Removing a format from
 `:outputs` leaves any old file in the build directory.
 
 Standalone native modules support scalar math, native tables and fixed arrays. The language includes typed
-`defn`, scoped `let`, `if`, `->`, arithmetic and math intrinsics.
+`defn`, scoped `let`, `if`, `->`, arithmetic and ordinary function calls.
 Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. A native-only function can also call itself
 with its declared signature. This emits an ordinary recursive call.
@@ -344,7 +345,8 @@ for a private function. The attribute adds no CJC runtime.
 
 ### Metal shaders
 
-Use a `.metal.cjc` file and a single `:metal` output. Declare stages with
+Use `.metal.cjc` for Metal alone. For shared shader sources, use `.cjc`
+with `:outputs [:glsl :metal]` and select target spellings with `#?`. Declare stages with
 `:vertex`, `:fragment` or `:kernel` and attach the native attribute to a field or parameter.
 
 ```clojure
@@ -366,9 +368,9 @@ The field emits `float4 pos [[position]];`. Call an indexed texture's
 method with `(call-in faces [i .sample] sampler uv)`. Keep address spaces
 and access qualifiers in the native type, such as `"constant Options &"`.
 Use `(do ...)` at file scope for a [statement snippet](../../src/witness/shore-foam.metal.cjc).
-The [adapter](../../src/_common/adapter.metal.cjc) scopes its `atan` macro
-with `#(define atan shared_atan)` and `#(undef atan)` around the shared
-math. Leave ordinary Metal names unchanged.
+The [adapter](../../src/_common/adapter.metal.cjc) supplies vector aliases
+and `radians`. It includes `projection.metal` and `guide.metal`. A shader
+include must match its output language.
 
 ### Quoted native types
 
@@ -534,8 +536,9 @@ Native `fminf`, `fabsf` and `atan2` are ordinary calls. The native compiler
 checks the arguments and resolves overloads. Native `abs`, `sin`, `min` and
 `max` also keep their names. In C, use `abs` for integers and `fabsf` for
 floats. Use `(if (< size cap) size cap)` for a C integer minimum.
-Shared C/GLSL code uses unsuffixed decimals
-and shared operations such as `min` and `max`.
+In shared C/GLSL code, use unsuffixed decimals. The projection module uses
+`#(define atan2 atan)` in GLSL so both targets can call `(atan2 y x)`.
+Each target compiler checks its own math calls.
 
 ## Stateful camera helpers
 
@@ -747,9 +750,7 @@ compares the entire baker output with the checked-in table.
   branch for an early exit. See the [zoom module](../../src/_common/zoom.h.cjc) for a bounded
   search using both forms. Its host supplies the struct definition.
   Use `(break)` and `(continue)` inside a `while`. Comparisons between native
-  numeric types use C conversions. Shared GLSL expands `sinh` into two
-  exponentials, so its argument must be a variable or a literal.
-  Bind more complex expressions in a `let` first.
+  numeric types use C conversions.
 - A native function can end in a `loop` with one typed accumulator,
   as in `(loop [i 1] (if (< i n) (recur (* i 2)) i))`. A tail
   `recur` assigns the value to the accumulator and continues the C loop.
@@ -996,14 +997,17 @@ files. Use the same debug setting as the build being checked.
 
 [The projection module](../../src/_common/projection_shared.cjc) uses `#define` and `#undef`
 for scalar and vector types and operations. For example, `(mix3 a b t)` calls
-`flex_mix3(a, b, t)` in C and `mix(a, b, t)` in GLSL.
+`flex_mix3(a, b, t)` in C and `mix(a, b, t)` in both shader languages.
+Move longer target-specific expressions into named helpers. C aliases `mix`
+to `flex_mix` so all targets use `(mix lat y (max blend 0.0))`.
 The [CPU vector helpers](../../src/_common/projection_math.h.cjc)
 implement vector construction, interpolation, normalization and both
-stereographic maps. GLSL retains its own rear-hemisphere handling.
+stereographic maps. Both shaders use the [GPU stereographic maps](../../src/_common/stereo.cjc)
+for rear-hemisphere handling.
 Use `bb tools/cjc/generate.clj` to regenerate the
-projection header and shader, plus the sphere function in the film vertex
-shader. Shared `vec2` components use `plane.x` and `plane.y` in both
-backends. The games read those generated files directly.
+projection header and shaders, plus the sphere function in the film vertex
+shader. Shared `vec2` components use `plane.x` and `plane.y` on all
+targets. The games read those generated files directly.
 
 [projection.h.cjc](../../src/_common/projection.h.cjc) provides the public header.
 It includes `projection_math.h` first, then `projection_shared.h`, and uses

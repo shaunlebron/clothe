@@ -23,7 +23,7 @@
                                "bb" (str (file "compile.clj")) (str %) (str out))
         invoke #(compile-file source)
         function "(defn half-angle :- float [x :- float] (* x 0.5))"
-        module (str "(ns flex.camera {:outputs [:h :c :cpp :m :mm :glsl]})\n" function)]
+        module (str "(ns flex.camera {:outputs [:h :c :cpp :m :mm :glsl :metal]})\n" function)]
     (doseq [bad [""
                  "(ns flex.camera {:outputs []})"
                  "(ns flex.camera {:outputs [:c :c]})"
@@ -63,11 +63,6 @@
       (let [single (fs/file dir (str "camera" suffix ".cjc"))]
         (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
                           function))
-        (when (= kind :metal)
-          (assert (zero? (:exit (compile-file single))))
-          (let [source (slurp (fs/file out "camera.metal"))]
-            (assert (str/includes? source "float half_angle(float x)"))
-            (assert (not (str/includes? source "math.h")))))
         (let [result (compile-file single)]
           (assert (and (zero? (:exit result)) (empty? (:out result))) (select-keys result [:out :err])))))
     (doseq [ext ["c" "cpp" "m" "mm"]]
@@ -762,6 +757,15 @@ int main(void) {
         (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
                                          "clang" "-fsyntax-only" (str client))]
           (assert (and (pos? exit) (str/includes? err "arguments")) err))))
+    ;; The host also resolves math names and overloads in shared modules.
+    (doseq [target [:c :glsl]
+            [expr output] [["(sinh (sin x))" "sinh(sin(x))"]
+                           ["(atan2 x)" "atan2(x)"]
+                           ["(atan x x)" "atan(x, x)"]
+                           ["(min x (max x x))" "min(x, max(x, x))"]]]
+      (let [forms (compiler/read-forms (str "(defn f :- float [x :- float] " expr ")"))
+            code (compiler/emit target forms {:shared? true})]
+        (assert (str/includes? code (str "return " output ";")) code)))
     (let [module (compiler/read-module
                    "(ns calls {:outputs [:h :glsl]}) (defn f :- double [] (unknown))")]
       (doseq [{:keys [code]} (compiler/compile-module module "calls.cjc" {:standalone true})]
@@ -1134,12 +1138,9 @@ int main(void) {
       (assert (= [" 0.25f " 'gain-1f "-0.0f" "1.0f" "1.25e-3F"]
                  [s name (:text x) (:text y) (:text z)]))
       (assert (= 37 (:col (meta after))) (meta after)))
-    (doseq [[target source] [[:glsl "(defn f :- double [] (min 1.0))"]
-                             [:glsl "(defn f :- double [] (atan2 1.0))"]
-                             [:c "(defn f :- float [] 0.5M)"]
+    (doseq [[target source] [[:c "(defn f :- float [] 0.5M)"]
                              [:glsl "(defn f :- double [] (float 1f))"]
-                             [:glsl "(defn f :- double [] 0xFFULL)"]
-                             [:glsl "(defn f :- double [] (atan2 1.0))"]]]
+                             [:glsl "(defn f :- double [] 0xFFULL)"]]]
       (assert (try (compiler/emit target (compiler/read-forms source) {}) false
                    (catch clojure.lang.ExceptionInfo _ true)) source))))
 
@@ -1378,13 +1379,6 @@ int main(void) {
     (assert (try (compiler/emit :c (compiler/read-forms (str "(defn f :- int [] " body ")")) {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
-  ;; Only GLSL expands sinh and repeats its argument.
-  (let [forms (compiler/read-forms "(defn f :- double [x :- double] (sinh (sin x)))")]
-    (assert (try (compiler/emit :glsl forms {:shared? true})
-                 false
-                 (catch clojure.lang.ExceptionInfo e
-                   (str/includes? (ex-message e) "repeated argument"))))
-    (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit :c forms {:shared? true}))))))
   (doseq [[target input options] [[:c "(defn f :- int [] (recur 1))" {}]
                                   [:c "(defn f :- int [] (run (cpp/lambda :- int [] 1)))" {:shared? true}]
                                   [:c "(var :static :thread_local x :- int) (defn f :- int [] x)" {:shared? true}]
@@ -1472,6 +1466,16 @@ int main(void) {
     (assert (str/includes? (:err (invoke root)) "project-relative"))))
 
 (defn shader-target-tests []
+  (let [source "(ns shader {:outputs [:glsl :metal]})
+                (var #?(:glsl :const :metal :constant) k :- float 1.0)
+                (defn f :- float [x :- float] (#?(:glsl atan :metal atan2) x k))"
+        [glsl metal] (compiler/compile-module (compiler/read-module source) "shader.cjc" {:standalone true})]
+    (assert (= "shader.glsl" (:filename glsl)))
+    (assert (= "shader.metal" (:filename metal)))
+    (assert (str/includes? (:code glsl) "const float k = 1.0;"))
+    (assert (str/includes? (:code metal) "constant float k = 1.0;"))
+    (assert (str/includes? (:code glsl) "return atan(x, k);"))
+    (assert (str/includes? (:code metal) "return atan2(x, k);")))
   (let [compile-one (fn [source]
                       (first (compiler/compile-module (compiler/read-module source) "shader.cjc" {})))
         metal "(ns shader {:outputs [:metal]}) "
@@ -1493,10 +1497,13 @@ int main(void) {
                                                 (defn f :- double [x :- double] (abs x))"))
                            "double f(double x)"))
     (doseq [source [(str metal "#(_include :<> \"adapter.metal\") (defn f :- void [] (return))")
+                    (str metal "#(_include \"guide.glsl\") (defn f :- float [] 0.0)")
+                    (str metal "#(include \"guide.glsl\") (defn f :- float [] 0.0)")
+                    "(ns shader {:outputs [:glsl]}) #(_include \"guide.metal\") (defn f :- float [] 0.0)"
                     "(ns host {:outputs [:c]}) #(_include \"shader.glsl\") (defn f :- int [] 0)"
                     (str metal "(defstruct V [^{:metal \"texture(0)]]\"} pos :- float4])")
                     "(ns shader {:outputs [:glsl]}) (defn f :- float [^{:metal \"position\"} x :- float] x)"
-                    "(ns shader {:outputs [:metal :glsl]}) (defn f :- float [] 0.0)"]]
+                    "(ns shader {:outputs [:metal :glsl]}) (defn f :- float [] (discard))"]]
       (assert (try (compile-one source) false (catch clojure.lang.ExceptionInfo _ true))))))
 
 (defn cond-tests []
