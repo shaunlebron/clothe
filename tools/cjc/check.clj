@@ -1398,7 +1398,18 @@ int main(void) {
     (spit config "{:demo {:roots [\"../outside\"]}}")
     (assert (str/includes? (:err (invoke root)) "project-relative"))))
 
+(defn cond-tests []
+  (let [emit #(compiler/emit :c (compiler/read-forms %) {})]
+    (assert (= (emit "(defn f :- int [x :- int] (cond (< x 0) -1 (> x 0) 1 :else 0))")
+               (emit "(defn f :- int [x :- int] (if (< x 0) -1 (if (> x 0) 1 0)))")))
+    (assert (= (emit "(defn f :- void [x :- int] (cond (< x 0) (a) (> x 0) (b)))")
+               (emit "(defn f :- void [x :- int] (if (< x 0) (a) (when (> x 0) (b))))")))
+    (doseq [body ["(cond)" "(cond true 1)" "(cond :else 1 true 2)" "(cond true 1 :else)"]]
+      (assert (try (emit (str "(defn f :- int [] " body ")")) false
+                   (catch clojure.lang.ExceptionInfo _ true))))))
+
 (defn check! [dir]
+  (cond-tests)
   (project-tests dir)
   (host-tests (str dir))
   (reader-tests)

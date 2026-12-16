@@ -68,6 +68,11 @@ arrived at a choice locally, say so. A resemblance alone is weak evidence
 of borrowing. Keep usage details in the [language guide](README.md) and
 layout conventions in [Formatting](../../FORMATTING.md).
 
+Clojure’s `cond` gives each alternative a test and a result. Quake III and
+Mario use it to pick a cube face. CJC expands `(cond front a :else b)`
+to `(if front a b)`. A value requires a final `:else` because CJC has no
+implicit nil result. A statement can fall through.
+
 Take `(defn read-value :- float [p :- (> float const *)] *p)`. Sqwift supplies
 the parameter syntax. Shaun proposed a shorter spelling, `>`, inspired by Clojure’s `->`,
 to read jank-style type constructors from the inside out. In type

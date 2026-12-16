@@ -293,9 +293,24 @@
           {:op :invoke :callee {:name op} :args (mapv expr args)}))
       :else (check false "Expected a shader expression" form))))
 
+;; Expand to ordinary CJC branches so each test runs at most once.
+(defn expand-cond [[_ & clauses :as form] value?]
+  (check (and (seq clauses) (even? (count clauses))) "Expected cond test/branch pairs" form)
+  (let [pairs (partition 2 clauses)
+        fallback? (= :else (first (last pairs)))]
+    (check (not-any? #(= :else (first %)) (butlast pairs)) "Expected :else last in cond" form)
+    (check (or fallback? (not value?)) "Expected a final :else value in cond" form)
+    (reduce (fn [tail [test branch]]
+              (cond
+                (= test :else) branch
+                (= tail ::no-branch) (with-meta (list 'when test branch) (meta form))
+                :else (with-meta (list 'if test branch tail) (meta form))))
+            ::no-branch (reverse pairs))))
+
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
+    (and (seq? form) (= 'cond (first form))) (expression ctx locals (expand-cond form true))
     (:shader? ctx) (assoc (shader-expression ctx locals form) :type :native)
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
     (reader/native-string? form)
@@ -523,6 +538,7 @@
 (defn loop-tail [ctx env x result form]
   (let [op (when (seq? form) (first form))]
     (case op
+      cond (loop-tail ctx env x result (expand-cond form true))
       let (let [[scope {:keys [name value]}] (loop-binding ctx env form)]
             {:binding name :value value
              :body (loop-tail ctx scope x result (last form))})
@@ -576,6 +592,7 @@
   (check (seq? form) "Expected a statement" form)
   (let [[op arg & body] form]
     (case op
+      cond (statement ctx env (expand-cond form false))
       asm
       (let [volatile? (= :volatile arg)
             lines (if volatile? body (rest form))]

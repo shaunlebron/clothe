@@ -628,6 +628,9 @@ compares the entire baker output with the checked-in table.
   the selector once. Each integer or enum label takes one statement and
   ends the branch automatically. The final default statement is optional.
   An unmatched selector with no default does nothing.
+  `(cond (< x 0) -1 (> x 0) 1 :else 0)` selects the first matching branch.
+  In value position, finish with `:else` and a result. In statement position
+  the fallback is optional. Each test runs at most once, in source order.
   A statement `if` takes one statement per branch.
   Use `(do ...)` to group several statements in a branch. In value position
   `if` still emits a conditional expression. Use `(return value)` in a
