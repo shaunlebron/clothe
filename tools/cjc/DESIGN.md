@@ -72,9 +72,16 @@ for the same type. We tried keyword constructors and preferred the lighter
 symbol spelling in signatures with several nested types.
 CJC implements a subset of [jank’s DSL][jank-types]. For function pointers,
 `(* (fn int [int]))` follows jank’s pointer around a function type.
-Unity’s [Metal interface](../../src/_common/unity/metal/render.h.cjc) keeps
+Unity’s [Metal interface](../../src/_common/unity/metal/FlexNative.mm.cjc) keeps
 the slots in ABI order, including callbacks we never call. The return type
 and unnamed parameter types describe each slot without a separate typedef.
+Unity passes the Metal interface ID as two unsigned 64-bit words.
+CJC preserves C’s `ULL` suffix and original digits. Both halves exceed
+the largest signed 64-bit integer the reader previously accepted.
+The Unity patcher already embeds the shader. It now supplies the complete
+`world.h` declaration so each plug-in uses an ordinary include. There is
+no special syntax for a directive in the middle of an initializer.
+
 Rvalue references and member pointers still need native declarations.
 The CJC emitter leaves name lookup and overload resolution to the host compiler.
 
@@ -499,7 +506,7 @@ the workers finish.
 
 ## Objective-C messages
 
-In [Unity’s Metal draw](../../src/_common/unity/metal/render.h.cjc),
+In [Unity’s Metal draw](../../src/_common/unity/metal/FlexNative.mm.cjc),
 `#[enc :endEncoding]` emits `[enc endEncoding]`. A message with
 arguments alternates selector keywords and values. Preserve the spelling
 of each keyword because it names part of a native method. The receiver can
@@ -587,7 +594,7 @@ Portal 2 material context through push and pop. The template-free
 [host](../../src/portal/flex/live.m) checks the camera layout with
 `offsetof` and owns thread-local storage and AppKit block lifetimes.
 
-The [Unity OpenGL callback](../../src/_common/unity/opengl/render.h.cjc)
+The [Unity OpenGL callback](../../src/_common/unity/opengl/FlexNative.mm.cjc)
 passes a four-element color mask to `glGetBooleanv`. CJC’s scalar `bool`
 emits C `int`. An array of those would have the wrong stride. Preserve
 the named element type. Shader logs use `char` arrays and Clojure string
@@ -720,7 +727,7 @@ live view. `FlexOpen` installs one AppKit event monitor for the first view.
 `FlexClose` removes it when the map becomes empty. The block returns the
 original event unless the active player handles it. Clang manages its lifetime.
 
-The [Metal cache](../../src/_common/unity/metal/render.h.cjc)
+The [Metal cache](../../src/_common/unity/metal/FlexNative.mm.cjc)
 uses the same template with a pixel format key and a protocol-qualified
 value type named with `using` in CJC. Cache a null pipeline on failure to avoid
 compiling the same broken shader every frame.

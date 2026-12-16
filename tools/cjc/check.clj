@@ -205,6 +205,20 @@
         client (fs/file dir "calls.c")
         header (fs/file dir "native.h")
         exe (str (fs/path dir "calls"))]
+    ;; The Unity interface ID spans the full unsigned range.
+    (let [forms (compiler/read-forms
+                  "(defn main [:-> int]
+                     (local high 0x992C8EAEA95811E5ULL)
+                     (verify high 18446744073709551615ULL))")
+          code (compiler/emit :c forms {})]
+      (assert (str/includes? code "unsigned long long high = 0x992C8EAEA95811E5ULL;"))
+      (spit client (str "#include <stdint.h>
+static int verify(uint64_t high, uint64_t mask) {
+    return high != UINT64_C(0x992C8EAEA95811E5) || mask != UINT64_MAX;
+}
+" code))
+      (run {} "clang" "-std=c99" "-Werror" (str client) "-o" exe)
+      (run {} exe))
     ;; Local and search-path headers can have the same basename.
     (let [headers (fs/create-dirs (fs/path dir "headers"))
           forms (compiler/read-forms
@@ -841,7 +855,8 @@ int main(void) {
                         ["(objc/selector count)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
                         ["\"open" 1] ["\"\\z\"" 1] ["#()" 1] ["#(foo 2)" 1]
                         ["#pp (when A (draw))" 1] ["#=(eval 1)" 1] ["^:export" 1]
-                        ["0x" 1] ["09" 1] ["-1e" 1] ["1.0ff" 1] ["1e999" 1] ["1/2" 1]]]
+                        ["0x10000000000000000ULL" 1] ["18446744073709551616ULL" 1]
+                        ["09ULL" 1] ["1.0ULL" 1] ["0x" 1] ["09" 1] ["-1e" 1] ["1.0ff" 1] ["1e999" 1] ["1/2" 1]]]
     (assert (try (compiler/read-forms (str "; comment\r\n" source)) false
                  (catch clojure.lang.ExceptionInfo e
                    (= {:row 2 :col col} (select-keys (ex-data e) [:row :col])))) source)))
@@ -861,6 +876,7 @@ int main(void) {
                              [:glsl "(defn f [:-> double] (atan2 1.0))"]
                              [:c "(defn f [:-> float] 0.5M)"]
                              [:glsl "(defn f [:-> double] (float 1f))"]
+                             [:glsl "(defn f [:-> double] 0xFFULL)"]
                              [:glsl "(defn f [:-> double] (fminf 1.0 2.0))"]]]
       (assert (try (compiler/emit target (compiler/read-forms source) {}) false
                    (catch clojure.lang.ExceptionInfo _ true)) source))))

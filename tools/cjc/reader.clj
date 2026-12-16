@@ -5,6 +5,9 @@
 (defrecord ObjCString [text])
 (defn objc-string? [x] (instance? ObjCString x))
 
+(defrecord UnsignedLongLong [text])
+(defn unsigned-long-long? [x] (instance? UnsignedLongLong x))
+
 (defrecord FloatLiteral [text])
 (defn float-literal? [x] (instance? FloatLiteral x))
 
@@ -47,6 +50,15 @@
 
 (defn number-value [text loc]
   (cond
+    ;; Keep native unsigned IDs intact above Long/MAX_VALUE.
+    (re-matches #"(?:0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)ULL" text)
+    (let [digits (subs text 0 (- (count text) 3))
+          hex? (re-find #"^0[xX]" digits)]
+      (try (Long/parseUnsignedLong (if hex? (subs digits 2) digits)
+                                   (cond hex? 16 (str/starts-with? digits "0") 8 :else 10))
+           (catch NumberFormatException _ (fail loc "Unsigned integer out of range")))
+      (with-meta (->UnsignedLongLong text) loc))
+
     (re-matches #"[+-]?(?:0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)" text)
     (try (Long/decode text)
          (catch NumberFormatException _ (fail loc "Integer out of range")))

@@ -332,7 +332,13 @@ uses a brace initializer so the same code also compiles as standard C++. For a n
 write `(init (struct flex-range) lo hi)`. Use `(return)` for an early exit in
 a void function. The host compiler validates C expressions and conversions.
 
-## Float literals and native math
+## Native literals and math
+
+Use the C suffix `ULL` for unsigned long long values, including IDs
+above the signed 64-bit limit. The reader checks the 64-bit range
+and preserves decimal, octal and hexadecimal spellings. For example,
+`(local high 0x992C8EAEA95811E5ULL)` declares an unsigned long long.
+This suffix is native-only.
 
 Use `0.5f` for a native float and `0.5` for a double. Decimal exponents
 and uppercase `F` work too. The reader accepts `1f` and emits `1.0f`.

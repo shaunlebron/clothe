@@ -233,6 +233,9 @@
         {:type :native :value (str/replace (pr-str form) "?" "\\?")})
     (and (:native? ctx) (boolean? form)) {:type 'bool :value (if form 1 0)}
     (and (int? form) (= target :c)) {:type 'int :value form}
+    (reader/unsigned-long-long? form)
+    (do (check (:native? ctx) "ULL suffixes require a native module" form)
+        {:type :native :value (:text form)})
     (reader/float-literal? form)
     (do (check (= target :c) "Float suffixes require a native target" form)
         {:type 'float :value (:text form)})
@@ -352,6 +355,7 @@
 ;; declared type, even when its result is known to the expression checker.
 (defn literal-type [form]
   (cond
+    (reader/unsigned-long-long? form) :ull
     (reader/float-literal? form) 'float
     (int? form) 'int
     (double? form) 'double
@@ -427,7 +431,7 @@
            "Expected a native-only module" x)
     (check (and (compatible? t (:type value))
                 (or (not= :native (:type value))
-                    (#{'int 'float 'double 'bool 'unsigned} t)
+                    (#{'int 'float 'double 'bool 'unsigned :ull} t)
                     (:struct t) (:template t) (:pointer t) (:record t) (:reference t) (and (:native? ctx) (host-name? t))))
            "Initializer does not match declared type" x)
     [(assoc env x t) {:op :declare :name x :value value :source x}]))
@@ -645,7 +649,7 @@
               static? (= 'static op)
               _ (when static?
                   (check (and (:native? ctx) (literal-type init)
-                              (#{'bool 'int 'unsigned 'float 'double} (tag x)))
+                              (#{'bool 'int 'unsigned 'float 'double :ull} (tag x)))
                          "Expected a native static scalar with a literal initializer" form))
               [scope decl] (bind-local ctx env x init)]
           (recur (cond-> ctx (not= 'local op) (update :mutable (fnil conj #{}) x))
@@ -752,6 +756,7 @@
   (case [target t]
     [:glsl double] "float"
     [:c bool] "int"
+    [:c :ull] "unsigned long long"
     [:c vec2] (vector-name :vec2)
     [:c vec3] (vector-name :vec3)
     (cond
