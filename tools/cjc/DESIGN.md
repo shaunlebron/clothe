@@ -194,6 +194,18 @@ Keep `#import` and `#include` distinct, along with angle and quoted
 lookup. Check the original directives even when guards make the resulting
 machine code identical.
 
+## Reserved forms and native names
+
+Keep the set of reserved forms small. Each unqualified special form can
+hide a native call with the same name. Prefer qualified names for
+language-specific extensions such as `objc/bridge` and `cpp/namespace`.
+
+Keep `(asm ...)` for basic assembly and emit `__asm__` for strict C modes.
+If a real native call collides with a special form, design one general
+way to request an ordinary call. A spelling such as `(c/asm ...)` is only
+an idea. Today qualified calls target C++ scopes, so account for that
+existing meaning before choosing syntax.
+
 ## Where translation stops
 
 | Question | Decision |
