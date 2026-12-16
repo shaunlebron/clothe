@@ -268,6 +268,18 @@ loader, `(defn ^:extern-c FlexOpen [:-> int] ...)` emits
 `extern "C" int FlexOpen(void)`. A header using this form requires a
 C++ or Objective-C++ translation unit.
 
+Use `cpp/namespace` to group C++ declarations under a native name. Keep
+standard includes outside it. CJC's `ns` still names the source module.
+For data shared by translation units, C++17 `inline` gives the whole
+program one variable, while `static` gives each translation unit its own.
+
+```clojure
+(cpp/namespace marathon
+  (inline scale 1.0)
+  (inline endpoint 0.0)
+  #(include "mesh.h"))
+```
+
 Use `^:constructor` on a native source function with signature `[:-> void]`
 to run it at load time on Clang or GCC. For example,
 [Hidden.mm.cjc](../../src/_common/Hidden.mm.cjc) installs window handling

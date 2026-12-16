@@ -205,6 +205,19 @@
         client (fs/file dir "calls.c")
         header (fs/file dir "native.h")
         exe (str (fs/path dir "calls"))]
+    ;; Header-defined inline variables share one address across translation units.
+    (let [writer (fs/file dir "writer.cpp")
+          module (compiler/read-module
+                   "(ns example.h {:outputs [:c-header]})
+                    (cpp/namespace shared
+                      (inline scale 1.0)
+                      (defn store [x :- double, :-> void] (set! scale x)))")]
+      (spit header (:code (first (compiler/compile-module module "example.h.cjc" {:standalone true}))))
+      (spit writer "#include \"native.h\"\nvoid update() { shared::store(3.5); }")
+      (spit client "#include \"native.h\"\nvoid update();
+int main() { update(); return shared::scale != 3.5; }")
+      (run {} "clang++" "-std=c++17" "-x" "c++" (str writer) (str client) "-o" exe)
+      (run {} exe))
     ;; Compare both type spellings and ask C++ to verify the resulting
     ;; declarators independently. Expression threading still adds one.
     (let [emit #(compiler/emit :c (compiler/read-forms %) {})
@@ -1039,6 +1052,8 @@ int main(void) {
                "#(when TEST (defn f [:-> int] 0))"
                "(using Wrong :- 123)"
                "(using Old int)"
+               "(cpp/namespace 42 (inline scale 1.0))"
+               "(cpp/namespace empty)"
                "(typedef Old int)"
                "(using Bad :- int extra)"
                "(defn f [:-> void] (cpp/new))"

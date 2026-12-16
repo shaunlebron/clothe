@@ -516,10 +516,19 @@ Names inside a C++ alias or template argument retain their C++ meaning,
 including `bool`. A qualified name such as `OutlineMap/iterator` can refer
 to a nested type.
 
+## C++ namespace and shared state
+
+`cpp/namespace` follows the C++ namespace block, including its placement
+relative to headers. CJC’s `ns` controls output naming separately. Marathon
+opens the same native namespace in two translation units. Its C++17
+`inline` variables keep the renderer’s scale and endpoint visible to the
+mesh in the other unit. The compiler test writes in one file and checks
+the result in another. Header-local `static` storage would fail that test.
+
 ## C++ vector ownership
 
 [Marathon’s mesh](../../src/marathon/flex/mesh.h.cjc) calls
-`(arc->points.push_back x)` directly. The C++ [owner](../../src/marathon/flex/arcboard.h)
+`(arc->points.push_back x)` directly. The generated [header](../../src/marathon/flex/arcboard.h.cjc)
 keeps both vectors alive through the draw. The vertex helper takes a pointer
 to the surface parameters that the original lambda captured. No allocation
 or copying of the vectors crosses that call.

@@ -1031,6 +1031,12 @@
             branch (fn [x] (if (and (seq? x) (= 'do (first x))) (rest x) [x]))]
         [(flag-condition condition) (branch yes) (branch no)]))))
 
+(defn- module-members [forms]
+  (mapcat (fn [form]
+            (if (and (seq? form) (= 'cpp/namespace (first form)))
+              (module-members (drop 2 form))
+              [form])) forms))
+
 (defn read-module [source]
   (let [[decl & forms] (read-forms source)
         opts (when (seq? decl) (nth decl 2 nil))
@@ -1042,7 +1048,7 @@
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
     (when (= 4 (count decl)) (check-globals (last decl)))
-    (doseq [form (cons decl (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms))
+    (doseq [form (cons decl (module-members (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms)))
             :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
             x (tree-seq coll? seq form)
             :when (or (:dllimport (meta x)) (:export (meta x)) (:extern-c (meta x)) (:constructor (meta x)))]
@@ -1121,7 +1127,7 @@
         (do
           (check (and (some? arg) (empty? more)) "Expected (static_assert condition)" form)
           [globals (conj lines (str "static_assert(" (file-expression target globals arg) ");\n"))])
-        (static var constexpr thread_local _Thread_local)
+        (static var inline constexpr thread_local _Thread_local)
         (let [initialized? (not= 2 (count more))
               [x value] (if initialized?
                           (single-binding (rest form) form)
@@ -1134,7 +1140,7 @@
           (when (and initialized? (not= op 'constexpr) (not (and (= op 'static) (seq? value))))
             (check (= t (literal-type value)) "Expected a matching literal initializer" form))
           [(assoc globals arg t)
-           (conj lines (str (case op static "static " constexpr "static constexpr "
+           (conj lines (str (case op static "static " inline "inline " constexpr "static constexpr "
                                        thread_local "static thread_local "
                                        _Thread_local "static _Thread_local " var "") (declaration target x)
                             (when initialized?
@@ -1188,19 +1194,20 @@
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [declarations #{'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert
-                       'enum 'defstruct 'extern 'var 'static 'thread_local '_Thread_local}
+                       'enum 'defstruct 'extern 'var 'static 'inline 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)
         _ (when shared?
             (doseq [decl decls]
               (check (not (#{'using 'typedef 'constexpr 'static_assert 'pp/define} (first decl)))
                      "Expected a native-only module" decl)))
-        storage (keep #(when (#{'var 'static 'thread_local '_Thread_local} (first %)) (second %)) decls)
+        storage (keep #(when (#{'var 'static 'inline 'thread_local '_Thread_local} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))
         native? (and (= target :c) (not shared?))]
-    (check (or (some (complement declaration?) forms) (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct} (first %)) decls)))
-           "Expected a function, type, enum or extern" forms)
+    (check (or (some (complement declaration?) forms)
+               (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct 'inline} (first %)) decls)))
+           "Expected a function, type, enum, inline variable or extern" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals {}
@@ -1214,6 +1221,14 @@
            output []]
       (cond
         (empty? forms) (str/join "\n" output)
+
+        (and (seq? (first forms)) (= 'cpp/namespace (ffirst forms)))
+        (let [[_ scope & members :as form] (first forms)]
+          (check (and native? (simple-symbol? scope) (seq members))
+                 "Expected (cpp/namespace name declarations...)" form)
+          (recur (next forms) ctx
+                 (conj output (str "namespace " (identifier scope) " {\n"
+                                   (emit-forms target members options) "}\n"))))
 
         (declaration? (first forms))
         (let [[group more] (split-with declaration? forms)
