@@ -60,7 +60,7 @@
     (str/replace template directive (comp inputs source-of))))
 
 (defn section-kind [output]
-  (if (str/ends-with? output ".glsl") :glsl :c-header))
+  (if (str/ends-with? output ".glsl") :glsl :h))
 
 (defn discover [{:keys [root builds]} target]
   (let [files (sort (for [dir (:roots (builds target))

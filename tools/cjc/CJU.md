@@ -422,13 +422,13 @@ Looking at [compiler.clj](compiler.clj), we already have the beginnings of this 
 For instance, these are our current output definitions:
 
 ```clojure
-{:c-header [:c ".h"]
- :c        [:c ".c"]
- :cpp      [:c ".cpp"]
- :objc     [:c ".m"]
- :objcpp   [:c ".mm"]
- :metal    [:metal ".metal"]
- :glsl     [:glsl ".glsl"]}
+{:h     [:c ".h" :c]
+ :c     [:c ".c" :c]
+ :cpp   [:c ".cpp" :cpp]
+ :m     [:c ".m" :objc]
+ :mm    [:c ".mm" :objcpp]
+ :metal [:metal ".metal" :metal]
+ :glsl  [:glsl ".glsl" :glsl]}
 ```
 
 C, C++, Objective-C and Objective-C++ all collapse into the same `:c` target. Then the compiler relies on combinations of `native?`, `shader?`, `shared?`, `scalar-only?` and other conditions.
@@ -445,7 +445,7 @@ This would also make our existing shared projection math a natural consequence o
 
 ```clojure
 (ns flex.projection
-  {:outputs [:c-header :glsl :swift :csharp]})
+  {:outputs [:h :glsl :swift :csharp]})
 ```
 
 A shared module would have to satisfy every selected dialect's rules. Each dialect could then emit its own native implementation. Where semantics differ, we'd require an explicit compatible translation or reject the construct.

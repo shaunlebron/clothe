@@ -53,7 +53,7 @@ file are relative to its directory. A minimal project can use this map.
 {:app {:roots ["src"]}}
 ```
 
-Add `src/count.h.cjc` with `(ns count.h {:outputs [:c-header]})` and
+Add `src/count.h.cjc` with `(ns count.h {:outputs [:h]})` and
 `(defn count-items :- int [] 3)` to generate `src/_cjc/count.h`.
 For a single standalone module, `compile.clj` works without configuration.
 
@@ -100,8 +100,8 @@ The separately baked `resolution_table.h` stays in Git in `src/_common/`.
 For one output, include its file extension in both the source filename and
 the namespace. For example, `camera.cpp.cjc` starts with
 `(ns flex.camera.cpp {:outputs [:cpp]})` and produces `camera.cpp`.
-Use the literal extension even when the keyword differs, as in
-`camera.h.cjc` with `(ns flex.camera.h {:outputs [:c-header]})`.
+Always supply an explicit `:outputs` vector. Each keyword is the file
+extension without its dot, as in `(ns flex.camera.h {:outputs [:h]})`.
 
 For multiple outputs, omit the target extension from both names. The
 compiler checks both conventions against `:outputs`. Save this example as
@@ -109,9 +109,9 @@ compiler checks both conventions against `:outputs`. Save this example as
 
 ```clojure
 (ns flex.camera
-  {:outputs [:c-header :glsl]})
+  {:outputs [:h :glsl]})
 
-(defn #?@(:c-header [:static :inline]) half-angle :- double [angle :- double]
+(defn #?@(:h [:static :inline]) half-angle :- double [angle :- double]
   (* angle 0.5))
 ```
 
@@ -123,10 +123,10 @@ supplies the stem. The namespace does not prefix function names.
 Use `#?` to select one form by output keyword and `#?@` to splice a
 vector of forms into the surrounding sequence, including at file scope.
 An unmatched conditional contributes no forms. Use the exact output name,
-such as `:c-header` for a header. Leave a blank line between multiline pairs.
+such as `:h` for a header. Leave a blank line between multiline pairs.
 
 ```clojure
-#?@(:c-header
+#?@(:h
     [#(include :<> "math.h")
      #(include :<> "stdbool.h")]
 
@@ -136,11 +136,11 @@ such as `:c-header` for a header. Leave a blank line between multiline pairs.
 
 | Output | Extension | Contents |
 | --- | --- | --- |
-| `:c-header` | `.h` | Header with `#pragma once` by default |
+| `:h` | `.h` | Header with `#pragma once` by default |
 | `:c` | `.c` | C source |
 | `:cpp` | `.cpp` | The same native subset compiled as C++ |
-| `:objc` | `.m` | The same native subset compiled as Objective-C |
-| `:objcpp` | `.mm` | The same native subset compiled as Objective-C++ |
+| `:m` | `.m` | The same native subset compiled as Objective-C |
+| `:mm` | `.mm` | The same native subset compiled as Objective-C++ |
 | `:metal` | `.metal` | Standalone Metal library or snippet |
 | `:glsl` | `.glsl` | GLSL source or shared functions, with shared `double` mapped to `float` |
 
@@ -276,7 +276,7 @@ the Flex inputs with `extern` and `capture.h` defines them.
 
 ```clojure
 (ns flex.particle.h
-  {:outputs [:c-header]}
+  {:outputs [:h]}
   (:globals
     ["capture.h" :reads [flex-player-forward flex-board-weight flex-stock-scale]]
     ["r_main.c" :reads [r-origin]]

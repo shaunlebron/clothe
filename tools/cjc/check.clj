@@ -23,7 +23,7 @@
                                "bb" (str (file "compile.clj")) (str %) (str out))
         invoke #(compile-file source)
         function "(defn half-angle :- double [x :- double] (* x 0.5))"
-        module (str "(ns flex.camera {:outputs [:c-header :c :cpp :objc :objcpp :glsl]})\n" function)]
+        module (str "(ns flex.camera {:outputs [:h :c :cpp :m :mm :glsl]})\n" function)]
     (doseq [bad [""
                  "(ns flex.camera {:outputs []})"
                  "(ns flex.camera {:outputs [:c :c]})"
@@ -91,7 +91,7 @@
   (let [src (fs/file dir "blocks.h.cjc")
         out (fs/path dir "blocks")
         header (fs/file out "blocks.h")
-        module "(ns flex.blocks.h {:outputs [:c-header]})\n"
+        module "(ns flex.blocks.h {:outputs [:h]})\n"
         invoke (fn [& flags]
                  (apply p/shell {:continue true :shutdown p/destroy :out :string :err :string}
                         "bb" (str (file "compile.clj")) (concat flags [(str src) (str out)])))]
@@ -164,7 +164,7 @@
         client (fs/file dir "fields.c")
         compile-body
         (fn [body]
-          (spit source (str "(ns fields.h {:outputs [:c-header]})\n"
+          (spit source (str "(ns fields.h {:outputs [:h]})\n"
                             "(defn update-sample :- int [p :- (> sample struct *)]\n" body ")"))
           (let [module (compiler/read-module (slurp source))
                 options {:standalone true :debug-file source}
@@ -242,7 +242,7 @@
                (compiler/emit :c (compiler/read-forms "(cpp/namespace parts #(include \"mesh.h\"))") {})))
     (let [writer (fs/file dir "writer.cpp")
           module (compiler/read-module
-                   "(ns example.h {:outputs [:c-header]})
+                   "(ns example.h {:outputs [:h]})
                     (cpp/namespace shared
                       (var :inline scale 1.0)
                       (defn :static :inline store :- void [x :- double] (set! scale x)))")]
@@ -385,7 +385,7 @@ static int receivers, indices, arguments;
 static struct callbacks *fetch(void) { ++receivers; return items; }
 static int next_index(void) { ++indices; return 0; }
 static int argument(void) { ++arguments; return 16; }")
-    (spit source "(ns calls.h {:outputs [:c-header]})
+    (spit source "(ns calls.h {:outputs [:h]})
 #(include :<> \"math.h\")
 #(include \"native.h\")
 (defn update-camera :- void [i :- int] (increment i))
@@ -700,7 +700,7 @@ int main(void) {
       (assert (str/includes? (compiler/emit :c forms {}) "compare(\"plain\", @\"object\")"))
       (assert (try (compiler/emit :c forms {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
-    (let [source "(ns demo.m {:outputs [:objc]})
+    (let [source "(ns demo.m {:outputs [:m]})
                   #(define SILENT)
                   (defn :static show :- void [obj :- id]
                     (objc/autoreleasepool
@@ -729,7 +729,7 @@ int main(void) {
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)))
     ;; A second translation unit must see the exported thread-local definition.
-    (let [source "(ns sample.h {:outputs [:c-header]})
+    (let [source "(ns sample.h {:outputs [:h]})
                   (var :_Thread_local channel :- int)
                   (var :static ratio :- (const float) 1.25f)
                   (defstruct (typedef Pair) [a :- int, b :- int])
@@ -768,12 +768,12 @@ int main(void) {
                                          "clang" "-fsyntax-only" (str client))]
           (assert (and (pos? exit) (str/includes? err "arguments")) err))))
     (let [module (compiler/read-module
-                   "(ns calls {:outputs [:c-header :glsl]}) (defn f :- double [] (unknown))")]
+                   "(ns calls {:outputs [:h :glsl]}) (defn f :- double [] (unknown))")]
       (assert (try (compiler/compile-module module "calls.cjc" {:standalone true}) false
-                   (catch clojure.lang.ExceptionInfo e (= :c-header (:output (ex-data e)))))))))
+                   (catch clojure.lang.ExceptionInfo e (= :h (:output (ex-data e)))))))))
 
 (defn host-tests [dir]
-  (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:c-header] " %1 "})\n" %2))
+  (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:h] " %1 "})\n" %2))
                   (compiler/compile-module "host.h.cjc" {:standalone true}) first :code)
         code (emit ""
                    "(defn :static :inline make-pair :- Pair [x :- int] (init :- Pair x 2))
@@ -905,18 +905,18 @@ int main(void) {
       (assert (try (emit bad "(defn f :- int [] 1)") false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     (doseq [bad ["(ns f.c {:outputs [:c]}) (defn ^:dllimport f :- int [] 0)"
-                 "(ns f.h {:outputs [:c-header]}) (declare ^:dllimport x :- int)"
+                 "(ns f.h {:outputs [:h]}) (declare ^:dllimport x :- int)"
                  "(ns f.c {:outputs [:c]}) (defn ^:extern-c f :- int [] 0)"
-                 "(ns f.h {:outputs [:c-header]}) (defn f :- int [^:extern-c x :- int] x)"
-                 "(ns f.h {:outputs [:c-header]}) (defn ^:constructor f :- void [] (start))"
+                 "(ns f.h {:outputs [:h]}) (defn f :- int [^:extern-c x :- int] x)"
+                 "(ns f.h {:outputs [:h]}) (defn ^:constructor f :- void [] (start))"
                  "(ns f.c {:outputs [:c]}) (defn ^:constructor f :- int [] 0)"
                  "(ns f.c {:outputs [:c]}) (defn ^:constructor f :- void [x :- int] (run x))"
                  "(ns f.c {:outputs [:c]}) (var :static ^:constructor x :- int)"
-                 "(ns f.h {:outputs [:c-header]}) (defn f :- int [^:export x :- int] x)"
-                 "(ns f.h {:outputs [:c-header]}) (defn ^:private f :- int [] 1)"
-                 "(ns f.h {:outputs [:c-header]}) (declare :extern ^:export f :- int [])"
+                 "(ns f.h {:outputs [:h]}) (defn f :- int [^:export x :- int] x)"
+                 "(ns f.h {:outputs [:h]}) (defn ^:private f :- int [] 1)"
+                 "(ns f.h {:outputs [:h]}) (declare :extern ^:export f :- int [])"
                  "(ns f.c {:outputs [:c]}) (defn ^:export f :- int [] 1)"
-                 "(ns f {:outputs [:c-header :glsl]}) (defn ^:export f :- double [] 1.0)"]]
+                 "(ns f {:outputs [:h :glsl]}) (defn ^:export f :- double [] 1.0)"]]
       (assert (try (compiler/read-module bad) false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     ;; A pointer to const data can be rebound without allowing stores through it.
@@ -1176,7 +1176,7 @@ int main(void) {
                                   #(define ENABLED 1) #(define OPTION \"NAME\")") {})))
   (let [emit #(compiler/compile-module
                 (compiler/read-module
-                  (str "(ns test.h {:outputs [:c-header]} " % ")\n"
+                  (str "(ns test.h {:outputs [:h]} " % ")\n"
                        "(defn f :- void [] (set! out (+ counter unlisted)))"))
                 "test.h.cjc" {:standalone true})]
     (assert (= (emit "") (emit "(:globals [\"a.h\" :reads [counter]])")
@@ -1407,7 +1407,7 @@ int main(void) {
                "(enum [A 1 2])"
                "(defstruct (typedef int) [x :- int])"
                "#(include \"../other.h\") (defn f :- int [] 1)"]]
-    (let [input (str "(ns test.h {:outputs [:c-header]}) #(include \"table.h\") " bad)]
+    (let [input (str "(ns test.h {:outputs [:h]}) #(include \"table.h\") " bad)]
       (assert (try (compiler/compile-module (compiler/read-module input) "test.h.cjc" {:standalone true})
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
@@ -1492,9 +1492,9 @@ int main(void) {
                                    \"lib/count.h.cjc\" {:guard \"DEMO_COUNT\" :previous-section \"lib/old.h.cjc\"}}}}")
     (fs/create-dirs (fs/path src "_cjc"))
     (spit (fs/file src "_cjc/count.h") "// Generated by tools/cjc/generate.clj from lib/old.h.cjc\n")
-    (spit (fs/file src "count.h.cjc") "(ns count.h {:outputs [:c-header]}) (defn count-items :- int [] 3)")
+    (spit (fs/file src "count.h.cjc") "(ns count.h {:outputs [:h]}) (defn count-items :- int [] 3)")
     (spit (fs/file src "example.cjc")
-          "(ns example {:outputs [:c-header :glsl]})
+          "(ns example {:outputs [:h :glsl]})
            (defn between :- vec2 [x :- double] (mix (vec2 x x) (vec2 x x) x))")
     (doseq [ext ["h" "glsl"]]
       (spit (fs/file src (str "example." ext ".in")) "#include_cjc \"lib/example.cjc\"\n"))
@@ -1509,7 +1509,7 @@ int main(void) {
     ;; Only an exact former header section can give way to a standalone source.
     (let [output (fs/file src "_cjc/render.m")
           module (fs/file src "render.m.cjc")]
-      (spit module "(ns render.m {:outputs [:objc]}) (defn main :- int [] 0)")
+      (spit module "(ns render.m {:outputs [:m]}) (defn main :- int [] 0)")
       (doseq [origin ["other/render.h.cjc" "lib/render.h.cjc.bak"]]
         (let [text (str "// Generated by tools/cjc/generate.clj from " origin "\n")]
           (spit output text)
@@ -1565,15 +1565,16 @@ int main(void) {
         compile-one (fn [kind body]
                       (let [source (str "(ns example {:outputs [" kind "]}) (defn f :- void [] " body ")")]
                         (:code (first (compiler/compile-module (compiler/read-module source) "example.cjc" {})))))]
-    (doseq [[_ [_ _ dialect]] compiler/formats]
+    (doseq [[kind [_ suffix dialect]] compiler/formats]
+      (assert (= suffix (str "." (name kind))))
       (assert (contains? dialects/dialects dialect)))
     (doseq [includes [[:missing] [:control :control]]]
       (assert (failure #(dialects/compose groups includes))))
     (assert (str/includes? (compile-one :glsl "(discard)") "discard;"))
-    (doseq [kind [:c :c-header :objc :objcpp :cpp :metal]]
+    (doseq [kind [:c :h :m :mm :cpp :metal]]
       (let [error (failure #(compile-one kind "(discard)"))]
         (assert (= '(discard) (:form (ex-data error))))
-        (assert (= (if (= kind :c-header) :c kind) (:dialect (ex-data error))))))
+        (assert (= (last (compiler/formats kind)) (:dialect (ex-data error))))))
     (doseq [[kind body] [[:glsl "(discard 1)"] [:metal "(local x :- int (discard))"]
                          [:c "(dotimes i (return))"] [:c "(when true)"]
                          [:c "(when true (break))"] [:c "(:simple)"]]]
@@ -1587,7 +1588,7 @@ int main(void) {
         (assert (= 'when (first (:form (ex-data (failure #(compile-one :cpp body)))))))))))
 
 (defn specifier-tests []
-  (let [source "(ns test.h {:outputs [:c-header]})
+  (let [source "(ns test.h {:outputs [:h]})
                 (declare :extern \"C\" :API read-count :- int [])
                 (declare :extern samples :- [float 4])
                 (var :DATA \"section\" :ALIGN slots :- [int 4])
@@ -1606,10 +1607,10 @@ int main(void) {
                   "    LOCAL volatile int n = 1;"
                   "int plain(void) {"]]
       (assert (some #{line} (str/split-lines code)) code)))
-  (let [source "(ns shared {:outputs [:c-header :glsl]})
-                #?@(:c-header [#(include :<> \"math.h\") #(include :<> \"stdbool.h\")])
-                (defn #?@(:c-header [:static :inline]) half :- double [x :- double]
-                  (* x #?(:c-header 0.5 :glsl 0.25)))"
+  (let [source "(ns shared {:outputs [:h :glsl]})
+                #?@(:h [#(include :<> \"math.h\") #(include :<> \"stdbool.h\")])
+                (defn #?@(:h [:static :inline]) half :- double [x :- double]
+                  (* x #?(:h 0.5 :glsl 0.25)))"
         [header shader] (map :code (compiler/compile-module (compiler/read-module source) "shared.cjc" {}))]
     (assert (str/includes? header "#include <math.h>\n\n#include <stdbool.h>") header)
     (assert (str/includes? header "static inline double half(double x)") header)

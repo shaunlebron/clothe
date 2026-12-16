@@ -46,7 +46,7 @@
                     (let [embedded (or (:embedded opts) #{})]
                       (when-not (every? embedded (:outputs module))
                         (remove #(embedded (:kind %)) (compiler/compile-module module source options))))))
-        _ (when (and guard (not= [:c-header] (mapv :kind outputs)))
+        _ (when (and guard (not= [:h] (mapv :kind outputs)))
             (throw (ex-info "Expected one guarded header" {:source source})))
         _ (when (and guard (not (and (string? guard) (re-matches #"[A-Za-z_]\w*" guard))))
             (throw (ex-info "Invalid C header guard" {:source source})))
@@ -56,7 +56,7 @@
                             version (when (= kind :glsl) (re-find #"^#version [^\n]*\n" code))
                             text (str version (if guard
                                         (str header-banner "#ifndef " guard "\n#define " guard "\n")
-                                        (str banner (when (= kind :c-header) "#pragma once\n")))
+                                        (str banner (when (= kind :h) "#pragma once\n")))
                                       (if version (after-version code) code)
                                       (when guard "\n#endif\n"))]]
                 [file old text])]

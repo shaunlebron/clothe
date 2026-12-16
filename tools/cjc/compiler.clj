@@ -1156,7 +1156,7 @@
                   (vector? (nth form 4 nil)) (not= :glsl kind))
              "Use ^:dllimport on an external native function" x)
       (check (and (seq? form) (= 'defn (first form)) (identical? x (second form))
-                  (#{:c :cpp :objc :objcpp} kind)
+                  (#{:c :cpp :m :mm} kind)
                   (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
              "Use ^:constructor on a native source function with signature :- void []" x))))
 
