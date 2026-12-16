@@ -231,7 +231,12 @@ Keep graphics state changes in order. [Halo](../../src/halo/port/linux/src/flexf
 calls GL directly and restores the engine's vertex array before invalidating
 its cache. A small helper groups the four repeated sampling parameters.
 The generator maps local include names to paths in the engine overlay.
-Shader text stays in the shader source header.
+Keep shader text separate from native declarations. Halo’s fog snippet
+expands inside a call, and its fragment initializer joins literal strings
+around shared includes. Both need literal contents in place. When a build
+owns a whole named shader, as in Mario, `embed-header` can provide its C
+declaration. Keep `embed` for consumers that surround the literals with
+their own declarations or calls.
 
 Use the target compiler's `__STDC_HOSTED__` flag to omit the automatic
 `math.h` include on freestanding targets. Manifold Garden builds its
@@ -379,6 +384,9 @@ patcher so existing checkouts can pick up new modules. The port still
 owns native compilation, linking and launch. Keep those steps out of CJC.
 
 ## Native build conditions
+
+Keep presence tests composable. Use `(defined X)` and `(not (defined X))`
+inside either conditional. The number of branches determines the outer form.
 
 Use `#(when ...)` or `#(if ...)` when a statement depends on symbols that only exist
 in particular builds. The [Manifold camera](../../src/manifold/Camera.h.cjc)
