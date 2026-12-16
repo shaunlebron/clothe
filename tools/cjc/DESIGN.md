@@ -367,6 +367,16 @@ The [Doom sprite mesh](../../src/doom/flex/sprite_mesh.h.cjc) uses
 `buffer.first[index].Set(x, y, z, u, v)`. The same binding holds the
 allocation’s pointer and starting vertex index.
 
+## C++ constants and layout checks
+
+[VHOLUME](../../src/vholume/Flex.mm.cjc) needs its port label before the
+shared headers and checks the packet size immediately after including
+Options.h. Keep the C++ spellings `constexpr` and `static_assert` and the
+same declaration order. The former uses CJC binding syntax with internal
+linkage. The latter uses an ordinary expression. Clang evaluates both,
+so CJC needs no model of alignment or constant evaluation. Extensionless
+headers such as `mutex` use the usual include form.
+
 ## C++ range loops
 
 [Doom sprite masks](../../src/doom/flex/sprite_mask.h.cjc) visit the

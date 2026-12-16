@@ -560,6 +560,23 @@ are complete native modules, each with its own declarations. Use
 [Freeze](../../src/_common/freeze.h.cjc) groups several definitions with
 `do` and uses `(cast void delta)` to mark an unused parameter.
 
+### C++ compile-time checks
+
+Keep file-scope declarations in dependency order, as in
+[VHOLUME](../../src/vholume/Flex.mm.cjc).
+
+```clojure
+#(include "mutex")
+(constexpr portName :- (* (const char)) "VHF")
+#(include "Options.h" :refer [Options])
+(static_assert (= (sizeof Options) 48))
+```
+
+`constexpr` emits a private `static constexpr` definition with a required
+initializer. Use an explicit type except for direct numeric and Boolean
+literals. Clang checks whether the value is constant and evaluates
+`static_assert` using the target's actual type layout.
+
 ### Native includes
 
 ```clojure

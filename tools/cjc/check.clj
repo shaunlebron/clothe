@@ -430,6 +430,20 @@ int main(void) {
       (doseq [lang ["c" "c++"]]
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)))
+    (let [source "#(include \"cstring\")
+                  (constexpr label :- (* (const char)) \"VHF\")
+                  (constexpr bytes :- int (* 12 4))
+                  (static_assert (= (sizeof float) 4))
+                  (static_assert (= bytes 48))
+                  (defn main [:-> int] (strcmp label \"VHF\"))"
+          code (compiler/emit :c (compiler/read-forms source) {})]
+      (spit client code)
+      (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe)
+      (spit client (str/replace code "== 48" "== 49"))
+      (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
+                                         "clang++" "-x" "c++" "-std=c++17" "-fsyntax-only" (str client))]
+        (assert (and (pos? exit) (str/includes? err "static assertion failed")) err)))
     ;; math.h owns the signatures of direct native calls.
     (doseq [bad ["(fabsf 1f 2f)" "(fminf 1f)" "(atan2 1f)" "(call handlers 0 1 2)"]]
       (let [forms (compiler/read-forms (str "(defn f [:-> float] " bad ")"))
@@ -877,6 +891,9 @@ int main(void) {
                "(defn f [n :- int, :-> int] (static x :- int n) x)"
                "(defn f [:-> int] (static x :- int (next-value)) x)"
                "(defn f [:-> int] (static x 1) (set! x 1.5) x)"
+               "(constexpr x :- int) (defn f [:-> int] x)"
+               "(static_assert) (defn f [:-> int] 1)"
+               "(static_assert true false) (defn f [:-> int] 1)"
                "(enum A A) (defn f [:-> int] A)"
                "(enum [A 1] A)"
                "(enum [A])"
@@ -933,6 +950,8 @@ int main(void) {
                      (str/includes? (ex-message e) "repeated argument"))))
       (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {})))))))
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
+                                  [:c "(constexpr x 1) (defn f [:-> int] 1)" {:shared? true}]
+                                  [:c "(static_assert true) (defn f [:-> int] 1)" {:shared? true}]
                                   [:glsl "(defn f [a :- (* [double 2]), :-> double] 1.0)" {}]
                                   [:c "(defn f [:-> int] (static a :- [int 1 1] [[1]]) 1)" {:shared? true}]
                                   [:glsl "(defn f [v :- vec2, :-> double] (v.x))" {}]

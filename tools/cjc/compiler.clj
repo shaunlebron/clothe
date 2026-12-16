@@ -1008,13 +1008,15 @@
              s))
     (if suffix (fs/strip-ext stem) stem)))
 
+(defn file-expression [target globals value]
+  (let [ctx {:target target :native? true :functions builtins :declared #{}}]
+    (emit-expr target (expression ctx globals value))))
+
 (defn enum-entry [target globals entry]
   (if (vector? entry)
     (let [[x value] entry]
       (check (= 2 (count entry)) "Expected [name value]" entry)
-      (let [ctx {:target target :native? true :functions builtins :declared #{}}
-            node (expression ctx globals value)]
-        [x (str (identifier x) " = " (emit-expr target node))]))
+      [x (str (identifier x) " = " (file-expression target globals value))])
     [entry (identifier entry)]))
 
 ;; The native compiler resolves includes and checks their declarations.
@@ -1043,7 +1045,11 @@
             (let [[f params] (signature-vector arg (first more))]
               (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
               [globals (conj lines (str "extern " (prototype target f params) ";\n"))])))
-        (static var)
+        static_assert
+        (do
+          (check (and (some? arg) (empty? more)) "Expected (static_assert condition)" form)
+          [globals (conj lines (str "static_assert(" (file-expression target globals arg) ");\n"))])
+        (static var constexpr)
         (let [initialized? (not= 2 (count more))
               [x value] (if initialized?
                           (single-binding (rest form) form)
@@ -1052,19 +1058,20 @@
           (check (and (= arg x) (not= t 'void) (or (:pointer t) (:record t) (not (:readonly t))))
                  "Expected a native storage declaration" form)
           (check-fresh globals arg)
-          (when initialized?
+          (when (= op 'constexpr) (check initialized? "Expected a constexpr initializer" form))
+          (when (and initialized? (not= op 'constexpr))
             (check (= t (literal-type value)) "Expected a matching literal initializer" form))
           [(assoc globals arg t)
-           (conj lines (str (when (= op 'static) "static ") (declaration target x)
+           (conj lines (str (case op static "static " constexpr "static constexpr " var "") (declaration target x)
                             (when initialized?
-                              (str " = " (emit-expr target (expression {:target target :native? true} {} value))))
+                              (str " = " (file-expression target globals value)))
                             ";\n"))])
         pp/define
         (do (check (and (simple-symbol? arg) (empty? more)) "Expected #(define FLAG)" form)
             [globals (conj lines (str "#define " (identifier arg) "\n"))])
         pp/include
         (let [[option names] more]
-          (check (and (string? arg) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.h" arg))
+          (check (and (string? arg) (re-matches #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.h)?" arg))
                  "Expected a local header name" form)
           ;; :refer documents dependencies without introducing bindings.
           (check (or (empty? more)
@@ -1092,10 +1099,13 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [[decls forms] (split-with #(and (seq? %) (#{'pp/define 'pp/include 'using 'typedef 'enum 'defstruct 'extern 'var 'static} (first %))) forms)
+  (let [declarations #{'pp/define 'pp/include 'using 'typedef 'constexpr 'static_assert
+                       'enum 'defstruct 'extern 'var 'static}
+        [decls forms] (split-with #(and (seq? %) (declarations (first %))) forms)
         _ (when shared?
             (doseq [decl decls]
-              (check (not (#{'using 'typedef 'pp/define} (first decl))) "Expected a native-only module" decl)))
+              (check (not (#{'using 'typedef 'constexpr 'static_assert 'pp/define} (first decl)))
+                     "Expected a native-only module" decl)))
         storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))
