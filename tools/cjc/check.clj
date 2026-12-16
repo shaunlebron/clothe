@@ -6,7 +6,8 @@
 (def here (fs/parent (fs/canonicalize *file*)))
 (defn file [name] (fs/file here name))
 (load-file (str (file "generate.clj")))
-(require '[cjc.compiler :as compiler])
+(require '[cjc.compiler :as compiler]
+         '[cjc.dialects :as dialects])
 
 (defn run [env & args]
   (apply p/shell {:shutdown p/destroy :extra-env env :out :string} (map str args)))
@@ -1443,7 +1444,35 @@ int main(void) {
       (assert (try (emit (str "(defn f :- int [] " body ")")) false
                    (catch clojure.lang.ExceptionInfo _ true))))))
 
+(defn dialect-tests []
+  (let [groups (:groups dialects/spec)
+        failure (fn [f] (try (f) nil (catch clojure.lang.ExceptionInfo e e)))
+        compile-one (fn [kind body]
+                      (let [source (str "(ns example {:outputs [" kind "]}) (defn f :- void [] " body ")")]
+                        (:code (first (compiler/compile-module (compiler/read-module source) "example.cjc" {})))))]
+    (doseq [[_ [_ _ dialect]] compiler/formats]
+      (assert (contains? dialects/dialects dialect)))
+    (doseq [includes [[:missing] [:control :control]]]
+      (assert (failure #(dialects/compose groups includes))))
+    (assert (str/includes? (compile-one :glsl "(discard)") "discard;"))
+    (doseq [kind [:c :c-header :objc :objcpp :cpp :metal]]
+      (let [error (failure #(compile-one kind "(discard)"))]
+        (assert (= '(discard) (:form (ex-data error))))
+        (assert (= (if (= kind :c-header) :c kind) (:dialect (ex-data error))))))
+    (doseq [[kind body] [[:glsl "(discard 1)"] [:metal "(local x :- int (discard))"]
+                         [:c "(dotimes i (return))"] [:c "(when true)"]
+                         [:c "(when true (break))"] [:c "(:simple)"]]]
+      (assert (failure #(compile-one kind body))))
+    ;; A test-only dialect change must affect C++ without changing the C backend.
+    (let [body "(local n 2) (var x 0) (dotimes [i n] (when (= i 1) (set! x i)))"
+          expected (compile-one :c body)]
+      (assert (= expected (compile-one :cpp body)))
+      (with-redefs [dialects/dialects (update dialects/dialects :cpp dissoc 'when)]
+        (assert (= expected (compile-one :c body)))
+        (assert (= 'when (first (:form (ex-data (failure #(compile-one :cpp body)))))))))))
+
 (defn check! [dir]
+  (dialect-tests)
   (shader-target-tests)
   (cond-tests)
   (project-tests dir)

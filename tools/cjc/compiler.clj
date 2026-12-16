@@ -4,7 +4,9 @@
             [clojure.string :as str]))
 
 (load-file (str (fs/path (fs/parent (fs/canonicalize *file*)) "reader.clj")))
-(require '[cjc.reader :as reader])
+(load-file (str (fs/path (fs/parent (fs/canonicalize *file*)) "dialects.clj")))
+(require '[cjc.dialects :as dialects]
+         '[cjc.reader :as reader])
 
 (defn check [ok message form]
   (when-not ok (throw (ex-info (str message " in " (pr-str form)) {:form form}))))
@@ -27,9 +29,9 @@
 ;; intrinsic or a forward reference must never become an external call.
 (defn external-call? [{:keys [native? declared]} op]
   (and native? (simple-symbol? op)
-       (not (or (builtins op)
-                (#{'ns 'include 'import 'enum 'defstruct 'defn 'extern 'cast 'do 'let 'local 'var 'static 'loop 'recur 'return
-                   'when 'while 'dotimes 'doseq 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op)))
+       (not (or (builtins op) (dialects/heads op)
+                (#{'ns 'include 'import 'enum 'defstruct 'extern 'cast 'do 'let 'loop 'recur 'return
+                   'doseq 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
 
 (defn struct-type [t]
@@ -282,7 +284,7 @@
       (or (int? form) (double? form)) {:value form}
       (seq? form)
       (let [[op & args] form]
-        (check (simple-symbol? op) "Expected a shader operation" form)
+        (check (and (simple-symbol? op) (not (dialects/heads op))) "Expected a shader operation" form)
         (case op
           (get get-in) (selection ctx env form)
           (asm addr deref cast) (check false "Unsupported shader operation" form)
@@ -601,8 +603,11 @@
   (check (or (= :c (:target ctx)) (:shader? ctx))
          "Native statements are unavailable in shaders" form)
   (check (seq? form) "Expected a statement" form)
-  (let [[op arg & body] form]
-    (case op
+  (let [[op arg & body] form
+        rule (dialects/lookup (:dialect ctx) :statement form)
+        parsed (when rule (dialects/parse rule form))]
+    (check (and (symbol? op) (or rule (not (dialects/heads op)))) "Expected a statement" form)
+    (case (or (:analyze rule) op)
       cond (statement ctx env (expand-cond form false))
       asm
       (let [volatile? (= :volatile arg)
@@ -669,12 +674,13 @@
                               (if (seq more)
                                 [(with-meta (list* 'doseq (vec more) body) (meta form))]
                                 body))})
-      dotimes
-      (let [[i & items] (when (vector? arg) arg)
+      :counted-loop
+      (let [{:keys [bindings body]} parsed
+            [i & items] bindings
             typed? (= :- (first items))
             index-type (if typed? (second items) 'int)
             [bound & pairs] (if typed? (drop 2 items) items)]
-        (check (and (vector? arg) (simple-symbol? i) (even? (count arg)) (seq body)
+        (check (and (simple-symbol? i) (even? (count bindings))
                     (#{'int 'unsigned 'size_t} index-type)
                     (or (and (pos-int? bound) (<= bound 2147483647))
                         (and (simple-symbol? bound) (= index-type (env bound)) (not (contains? mutable bound)))))
@@ -683,7 +689,7 @@
         {:op :dotimes :name i :type index-type :bound (if (symbol? bound) (identifier bound) bound) :gnu89? (:gnu89? ctx)
          :body (analyze-block (assoc ctx :in-loop true) (assoc env i index-type)
                               (if (seq pairs)
-                                [(with-meta (list* 'dotimes (vec pairs) body) (meta form))]
+                                [(with-meta (list* op (vec pairs) body) (meta form))]
                                 body))})
       ;; Both branches are checked here. The native preprocessor selects one at build time.
       (pp/when pp/if)
@@ -693,14 +699,12 @@
         {:op :flag :test (flag-condition arg)
          :body (analyze-block ctx env (if two? [(first body)] body))
          :otherwise (when two? (analyze-block ctx env [(second body)]))})
-      (when while)
-      (let [test (expression ctx env arg)]
-        (check (and (compatible? 'bool (:type test)) (seq body)) "Expected condition and body" form)
-        {:op (if (= op 'while) :while :when) :test test
-         :body (analyze-block (assoc ctx :in-loop (or in-loop (= op 'while))) env body)})
-      discard
-      (do (check (and (= :glsl (:target ctx)) (= 1 (count form))) "Expected (discard) in GLSL" form)
-          {:op :discard})
+      :conditional
+      (let [test (expression ctx env (:expr parsed))]
+        (check (compatible? 'bool (:type test)) "Expected condition and body" form)
+        {:op (:op rule) :test test
+         :body (analyze-block (assoc ctx :in-loop (or in-loop (:loop rule))) env (:body parsed))})
+      :simple {:op (:op rule)}
       (break continue)
       (do (check (and in-loop (= 1 (count form))) "Expected loop control inside a loop" form)
           {:op (keyword op)})
@@ -723,7 +727,8 @@
 (defn analyze-block [ctx env forms & [result-fn]]
   (loop [ctx ctx, env env, [form & more :as remaining] forms, nodes []]
     (let [op (when (seq? form) (first form))
-          spec (when (and (#{'static 'local 'var} op) (= :- (nth form 2 nil)))
+          rule (dialects/lookup (:dialect ctx) :block form)
+          spec (when (and rule (= :- (nth form 2 nil)))
                  (expand-type (nth form 3 nil)))
           returning (when-not more result-fn)]
       (cond
@@ -745,7 +750,7 @@
         (let [result (analyze-result ctx env returning form)]
           (check (compatible? (tag returning) (:type result)) "Wrong return type" form)
           (conj nodes {:op :return :value result :source form}))
-        (and (#{'local 'static} op) (= 5 (count form)) (= :- (nth form 2))
+        (and (:array rule) (= 5 (count form)) (= :- (nth form 2))
              (vector? spec))
         (let [[_ x _ _ values] form
               t (array-type spec)]
@@ -753,27 +758,26 @@
           (check-fresh env x)
           (recur ctx (assoc env x t) more
                  (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
-                              :static? (= op 'static) :value (array-init ctx env t values form) :source form})))
-        (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
+                              :static? (:static rule) :value (array-init ctx env t values form) :source form})))
+        (and (:storage rule) (= 4 (count form)) (= :- (nth form 2)))
         (let [[x spec] (storage-type (second form) spec)
-              t (or (when (or (:shader? ctx) (= op 'static) (string? spec) (:arc (meta x))) (binding-type spec))
+              t (or (when (or (:shader? ctx) (:static rule) (string? spec) (:arc (meta x))) (binding-type spec))
                     (typedef-name spec) (struct-type spec) (array-type spec true))]
-          (check (and (or (:native? ctx) (and (:shader? ctx) (= op 'var))) (simple-symbol? x) (not= 'void t)
+          (check (and (or (:native? ctx) (:shader? ctx)) (simple-symbol? x) (not= 'void t)
                       (not (:readonly t)) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
           (recur (update ctx :mutable (fnil conj #{}) x)
                  (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
-                                                      :static? (= op 'static) :source form})))
-        (#{'var 'local 'static} op)
+                                                      :static? (:static rule) :source form})))
+        (= :binding (:analyze rule))
         (let [[x init] (single-binding (rest form) form)
-              _ (check (or (= :c (:target ctx)) (:shader? ctx)) "Expected native local declaration" form)
-              static? (= 'static op)
+              static? (:static rule)
               _ (when static?
                   (check (and (:native? ctx) (literal-type init)
                               (#{'bool 'int 'unsigned 'float 'double :ull} (tag x)))
                          "Expected a native static scalar with a literal initializer" form))
               [scope decl] (bind-local ctx env x init)]
-          (recur (cond-> ctx (not= 'local op) (update :mutable (fnil conj #{}) x))
+          (recur (cond-> ctx (:mutable rule) (update :mutable (fnil conj #{}) x))
                  scope more (conj nodes (assoc decl :static? static?))))
         :else (recur ctx env more (conj nodes (assoc (statement ctx env form) :source form)))))))
 
@@ -834,14 +838,13 @@
                           (merge env (zipmap params (map tag params)))
                           body (when-not (= 'void (tag f)) f))}))
 
-(defn analyze [{:keys [native?] :as ctx} [op f sep result & tail :as form]]
-  (let [options (when (map? (first tail)) (first tail))
-        [params & body] (if options (next tail) tail)]
+(defn analyze [{:keys [native? dialect] :as ctx} form]
+  (let [rule (dialects/lookup dialect :module form)
+        _ (check (= :function (:analyze rule)) "Expected defn" form)
+        {f :name result :type :keys [params body options]} (dialects/parse rule form)]
     (when options
       (check (and (or native? (= :metal (:target ctx))) (= [:fn-prefix] (keys options)) (simple-symbol? (:fn-prefix options)))
              "Expected {:fn-prefix identifier} on a native or Metal function" form))
-    (check (and (= op 'defn) (simple-symbol? f) (= :- sep) (vector? params) (seq body))
-           "Expected (defn name :- result [parameters] body ...)" form)
     (check (not (#{'call 'call-in} f)) "Reserved call form" f)
     (assoc (analyze-callable ctx (:globals ctx) f result params body form)
            :prefix (:fn-prefix options))))
@@ -1092,15 +1095,7 @@
        (prototype target name params) " {\n"
        (emit-block target file "    " body) "}\n"))
 
-;; C++, Objective-C and Objective-C++ accept the same native subset.
-(def formats
-  {:c-header [:c ".h"]
-   :c        [:c ".c"]
-   :cpp      [:c ".cpp"]
-   :objc     [:c ".m"]
-   :objcpp   [:c ".mm"]
-   :metal    [:metal ".metal"]
-   :glsl     [:glsl ".glsl"]})
+(def formats (:formats dialects/spec))
 
 (def read-forms reader/read-forms)
 
@@ -1406,6 +1401,9 @@
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target) (empty? *vector-names*))]
                  {:target target :globals {}
+                  :dialect (if (and (= target :glsl) (not (:shader-module? options)))
+                             :shared-glsl
+                             (or (:dialect options) target))
                   :shader? (:shader-module? options)
                   :scalar-only? scalar-only? :gnu89? gnu89?
                   :native? native? :mutable (apply disj (set storage) (map second (filter static-constant-type decls)))
@@ -1482,14 +1480,14 @@
                (module-stem module filename)
                (fs/strip-ext (fs/file-name filename)))]
     (mapv (fn [kind]
-            (let [[target suffix] (formats kind)
+            (let [[target suffix dialect] (formats kind)
                   linkage (cond
                             fn-prefix (str (identifier fn-prefix) " ")
                             (= kind :c-header)
                             (if (and (:standalone options) (:inline? options true)) "static inline " "static "))]
               {:kind kind :filename (str stem suffix)
                :code (try (emit target forms
-                                (assoc options :linkage linkage
+                                (assoc options :linkage linkage :dialect dialect
                                        :shader-module? (contains? #{[:glsl] [:metal]} outputs)
                                        :shared? (and (> (count outputs) 1) (boolean (some #{:glsl} outputs)))))
                           (catch clojure.lang.ExceptionInfo e

@@ -1,0 +1,40 @@
+;; Formats choose a backend and a dialect. Shared GLSL has a smaller vocabulary
+;; than a standalone shader. Only the forms below have migrated so far.
+{:formats
+ {:c-header [:c ".h" :c]
+  :c        [:c ".c" :c]
+  :cpp      [:c ".cpp" :cpp]
+  :objc     [:c ".m" :objc]
+  :objcpp   [:c ".mm" :objcpp]
+  :metal    [:metal ".metal" :metal]
+  :glsl     [:glsl ".glsl" :glsl]}
+
+ :dialects
+ {:c      [:functions :bindings :control :storage]
+  :cpp    [:functions :bindings :control :storage]
+  :objc   [:functions :bindings :control :storage]
+  :objcpp [:functions :bindings :control :storage]
+  :metal  [:functions :bindings :control]
+  :glsl   [:functions :bindings :control :fragment]
+  :shared-glsl [:functions]}
+
+ :groups
+ {:functions
+  {defn {:context :module :analyze :function
+         :grammar [:name :- :type :params :body+]
+         :options-before :params}}
+
+  :bindings
+  {local {:context :block :analyze :binding :array true}
+   var   {:context :block :analyze :binding :mutable true :storage true}}
+
+  :storage
+  {static {:context :block :analyze :binding :mutable true :storage true :array true :static true}}
+
+  :control
+  {when    {:context :statement :analyze :conditional :grammar [:expr :body+] :op :when}
+   while   {:context :statement :analyze :conditional :grammar [:expr :body+] :op :while :loop true}
+   dotimes {:context :statement :analyze :counted-loop :grammar [:bindings :body+]}}
+
+  :fragment
+  {discard {:context :statement :analyze :simple :grammar [] :op :discard}}}}

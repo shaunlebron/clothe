@@ -7,6 +7,9 @@ where native code belongs and how to evaluate proposed syntax.
 See [Where the syntax comes from](DESIGN.md#where-the-syntax-comes-from) for influences and CJC-specific choices.
 See [Formatting](../../FORMATTING.md) for section headers, comma placement and member access.
 
+The [CJU proposal](CJU.md) explores how CJC could share form definitions
+and compiler infrastructure with Swift and C# dialects.
+
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the
 shared helpers and game modules, and `check.clj` for the
 language suite. Run these commands from the repository root.
@@ -15,6 +18,30 @@ The [reader](reader.clj) runs in Babashka. In CJC, `#(...)` marks a
 preprocessor directive. It accepts `define`, `include`, `import`, `if` and `when` and supports
 nesting. A Clojure editor may interpret the same spelling as an anonymous
 function. `#[...]` sends an Objective-C message. Use the CJC compiler to check the source.
+
+## Dialect prototype
+
+Run `bb tools/cjc/dialects.clj` to list the forms currently controlled by
+[dialects.edn](dialects.edn). The matrix covers function definitions, block
+bindings, selected control flow and GLSL `discard`. File-scope storage and
+other forms still use the existing compiler rules.
+
+- Each format selects a backend, extension and dialect. For example, C++
+  uses the C backend with its own form groups. Headers use the C dialect.
+  GLSL in a multi-output module uses the smaller `:shared-glsl` set.
+- A dialect includes groups by name. Unknown groups and duplicate heads
+  fail when loading the registry. To try removing a feature, remove
+  `:control` from `:cpp` and compare the C and C++ columns.
+- A rule selects a context and analyzer. In a grammar, `:-` matches a
+  literal, `:name` matches an identifier, `:params` and `:bindings` capture
+  vectors, and `:body+` collects one or more trailing forms. The analyzer
+  checks the captured types and expressions in scope. Binding rules use
+  the existing binding parser and specify which storage forms are legal.
+- The compiler still checks semantics and emits the existing typed nodes.
+  For example, `when` and `while` share a grammar and analyzer. The `:loop`
+  flag allows loop control inside `while`, and `:op` selects the emitted node.
+
+Run `bb tools/cjc/check.clj` for the dialect and compiler tests.
 
 ## Using CJC in another project
 
