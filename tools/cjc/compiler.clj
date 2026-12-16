@@ -78,7 +78,7 @@
       (reduce (fn [t step]
                 (with-meta
                   (cond
-                    (or (pointer-op? step) (#{'const 'typedef 'struct '&} step)
+                    (or (pointer-op? step) (#{'const 'struct '&} step)
                         (arc-qualifiers step)) (list step t)
                     (and (vector? step) (seq step)) (into [t] step)
                     :else (check false "Expected a unary type constructor or dimensions" form))
@@ -118,9 +118,9 @@
   (let [readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
         item (if readonly (second element) element)
         pointer (when (pointer-form? item) (pointer-type item))
-        base (or (type-spelling item) pointer (template-type item) (struct-type item) (typedef-name item) item)]
+        base (or (type-spelling item) pointer (template-type item) (struct-type item) item)]
     (check (or (:spelling base) pointer (:template base) (#{'char 'int 'unsigned 'float 'double} base)
-               (typedef-name item) (:struct base)) "Invalid array element" element)
+               (host-name? item) (:struct base)) "Invalid array element" element)
     [base (boolean readonly)]))
 
 (defn array-type [t & [static?]]
@@ -468,7 +468,7 @@
 (defn pointer-type [[op item]]
   (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
         base (if readonly (second item) item)
-        alias (typedef-name base)
+        tag (struct-type base)
         t (cond
             (and (seq? item) (arc-qualifiers (first item)))
             (do (check (and (= 2 (count item)) (host-name? (second item)))
@@ -476,9 +476,8 @@
                 {:pointer (second item) :ownership (arc-qualifiers (first item))})
             (pointer-form? item) {:pointer (pointer-type item)}
             (template-type item) {:pointer (template-type item)}
-            alias {:pointer alias}
-            (#{'void 'char 'short 'int 'unsigned 'float 'double} base) {:pointer base}
-            (simple-symbol? base) {:record base}
+            tag {:record (:struct tag)}
+            (simple-symbol? base) {:pointer base}
             :else (check false "Expected pointer target or (const type)" item))]
     (reduce (fn [inner _] {:pointer inner})
             (cond-> t readonly (assoc :readonly true))
@@ -762,7 +761,7 @@
         (and (:storage rule) (= 4 (count form)) (= :- (nth form 2)))
         (let [[x spec] (storage-type (second form) spec)
               t (or (when (or (:shader? ctx) (:static rule) (string? spec) (:arc (meta x))) (binding-type spec))
-                    (typedef-name spec) (struct-type spec) (array-type spec true))]
+                    (when (host-name? spec) spec) (struct-type spec) (array-type spec true))]
           (check (and (or (:native? ctx) (:shader? ctx)) (simple-symbol? x) (not= 'void t)
                       (not (:readonly t)) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
@@ -800,7 +799,7 @@
   (mapv (fn [[x sep t]]
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
           (let [[x t] (storage-type x (expand-type t))
-                type (or (callback-type t) (binding-type t) (typedef-name t)
+                type (or (callback-type t) (binding-type t)
                          (when (symbol? form) (reference-type t))
                          (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (host-name? (second t)))
                            {:qualified (second t) :readonly true})
@@ -1380,7 +1379,7 @@
          " {\n" (emit-block :c nil "    " body) "}\n")))
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
-  (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
+  (check (not (contains? options :native-types)) "Use Name* for a native pointer or (> Name struct *) for a struct tag" :native-types)
   (let [declarations #{'using-namespace 'pp/undef 'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/_include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
                        'enum 'defstruct 'declare 'extern 'var 'static 'inline 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))

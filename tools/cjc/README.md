@@ -193,7 +193,7 @@ header included by one translation unit.
   Other translation units can use `extern`. A header can own storage
   while all its functions remain private.
   Omitted initializers get C's zero initialization.
-- Inside a function, `(static rgba :- (> Uint32 typedef *))` starts as a
+- Inside a function, `(static rgba :- Uint32*)` starts as a
   null pointer and persists between calls. `(cast w :- size_t)` converts
   before multiplication. `(const vec3_t)` qualifies a native parameter.
 
@@ -202,10 +202,10 @@ header included by one translation unit.
 Write `(defn name :- result [param :- type, ...] body ...)`. The vector
 contains only parameters. Use `[]` for a function with no parameters.
 In native modules,
-`state :- flex-endpoint*` declares a pointer to `struct flex_endpoint`.
+`state :- (> flex-endpoint struct *)` declares a pointer to `struct flex_endpoint`.
 Use native names directly in value declarations and return types.
 For example, `a :- Rotation` emits `Rotation a`. The host compiler resolves
-the name. A parameter can also spell the type `(typedef Rotation)`.
+the name.
 Use `(struct flex-range)` for a named struct passed or returned by value.
 Supply the declaration through `#(include ...)` or the enclosing translation unit.
 
@@ -384,7 +384,7 @@ CJC passes quoted types through without translating or checking qualifiers.
 
 ### Threading types
 
-Write `(> uint8_t typedef const *)` for `(* (const (typedef uint8_t)))`.
+Write `(> uint8_t const *)` for `(* (const uint8_t))`.
 Each step wraps the preceding type. A nonempty vector step adds dimensions
 in C order. Keep callback and template applications together as complete
 types. For example, `(> (std/vector int) *)` points to a vector.
@@ -419,11 +419,11 @@ Each `*` adds a pointer layer. `char**` means `(* (* char))`.
 `const char **tables[2]`. In expressions, `(get argv 4)` reads a string
 and `(get-in argv [4 0])` reads its first character.
 Write `p :- (> float const *)` for `const float *p`, or
-`p :- (> camera const *)` for `const struct camera *p`.
+`p :- (> camera struct const *)` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
 In a native C++ type position, use `(std/vector float)` for
 `std::vector<float>` or `(Box int)` for `Box<int>`. Type constructors
-`*`, `&`, `const`, `fn`, `struct` and `typedef` have their own grammar.
+`*`, `&`, `const`, `fn` and `struct` have their own grammar.
 For example, `[(std/array float 6) 2]` declares a C array of two
 `std::array<float, 6>` values. In an expression, `(Box x)` calls `Box(x)`.
 Use `(cpp/new FBO width height)` to allocate with `new FBO(width, height)`.
@@ -444,15 +444,23 @@ For example, `(using Flag :- bool)` preserves C++ `bool` where an ordinary
 CJC `bool` declaration would emit `int`.
 
 At file scope, `(typedef EndFrame :- (* (fn void [])))` declares
-`typedef void (*EndFrame)(void);`. A type position uses the single-argument
-form to refer to an existing alias. For example, `(> EndFrame typedef *)`
-points to a slot containing that callback. See the [film capture
+`typedef void (*EndFrame)(void);`. Use the alias directly.
+For example, `EndFrame*` points to a slot containing that callback. See the [film capture
 helper](../../film/capture/capture.m.cjc) for C callbacks and Metal protocols.
 
-For a typedef, write `p :- (> View typedef *)` for `View *p` or
-`p :- (> View typedef const *)` for `const View *p`. A bare `View*`
-selects `struct View *`. The old `:native-types` option is rejected so a
-previously registered pointer cannot silently change meaning.
+Native pointers preserve the base name. Write `struct` wherever the C
+declaration requires a tag. When migrating older modules, check bare
+pointers first because their meaning changed.
+
+| Previous CJC | Current CJC | C |
+| --- | --- | --- |
+| `View*` | `(> View struct *)` | `struct View *p` |
+| `(> View typedef *)` | `View*` | `View *p` |
+| `(> View typedef const *)` | `(> View const *)` | `const View *p` |
+| `[(typedef View) 4]` | `[View 4]` | `View p[4]` |
+
+The compiler rejects `:native-types` and the former `typedef` type constructor.
+
 Use `&view` to take an address and `*p` to read through a pointer.
 `(set! *p view)` writes through it. The reader expands these to
 `(addr view)` and `(deref p)`. A prefix applies to the entire member
@@ -557,7 +565,7 @@ The enclosing function's locals are visible inside. A return exits the block.
 
 #[NSEvent
    :addLocalMonitorForEventsMatchingMask mask
-   :handler (objc/block :- (> NSEvent typedef *) [event :- (> NSEvent typedef *)]
+   :handler (objc/block :- NSEvent* [event :- NSEvent*]
               (if (handle-event event) nullptr event))]
 ```
 
@@ -610,7 +618,7 @@ For C++ reference parameters and initialized `local` bindings, `state :- FRender
 `FRenderState &state`. Use a dot to call methods on the reference.
 For an indexable reference, `(get rows i)` emits `rows[i]`. A const
 reference also protects the indexed elements against assignment.
-`(var projection :- (typedef VSMatrix))` emits `VSMatrix projection;`
+`(var projection :- VSMatrix)` emits `VSMatrix projection;`
 and leaves initialization to the native type.
 
 In a native module compiled as C++ or Objective-C++, `(std/move flags)`
@@ -853,11 +861,11 @@ compiled code. The template marker disappears before native compilation.
 
 ### Tables and fixed arrays
 
-- `(> Gfx typedef * [7])` stores seven pointers to native commands.
+- `(> Gfx* [7])` stores seven pointers to native commands.
   Use `=` and `not=` to compare pointer addresses.
 
 - Use `[char 4096]` for a log buffer. For an array of a native alias,
-  `[(typedef GLboolean) 4]` preserves the API’s element width.
+  `[GLboolean 4]` preserves the API’s element width.
 
 - `#(include "resolution_table.h" :refer [flex-density])` documents the table.
   Write `(get-in flex-density [i j k group])` to read the table. The native

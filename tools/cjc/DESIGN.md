@@ -131,7 +131,7 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
-| `(doseq [wall :- (> HWWall typedef *), walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
+| `(doseq [wall :- HWWall*, walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(> Polygon const &)` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
 | `state :- FRenderState&` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
@@ -144,8 +144,8 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. Type positions use suffixes. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `[float 4 2]`, `[[float 2] 4]` | Shaun’s vector syntax for CJC | Prefer dimensions in C order. Nesting lets a row type compose like any other element type. Both spellings lower to the same array before type checks. |
-| `(> Gfx typedef * [7])` | CJC composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
-| `[(typedef GLboolean) 4]` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
+| `(> Gfx* [7])` | CJC composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
+| `[GLboolean 4]` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
 | `#(_include "guide.glsl")` | Shaun’s convention for project build directives | CJC emits `#_include`. The host expands it using explicitly supplied shader files. Native `#include` stays intact. |
 | `#(include :<> "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
@@ -427,7 +427,9 @@ protect a CJC guarantee, or repeat something the host already checks?
   The reader keeps source locations for diagnostics. Type annotations in
   metadata and the old selector calls are no longer part of the language.
 - **Host types.** Native value declarations name the type directly. Write
-  `(> View typedef *)` for `View *` and `(* camera)` for `struct camera *`.
+  `View*` for `View *` and `(> camera struct *)` for `struct camera *`.
+  A pointer adds a star to the type the author wrote. Only an explicit
+  `struct` adds the tag keyword, just as for values and array elements.
   Generating either spelling requires no knowledge of host headers. Keep
   shared vector signatures where they choose a C helper or GLSL operation.
 - **Host variables.** Resolve CJC bindings first. In native-only modules,
@@ -612,7 +614,7 @@ Marathon names the render flag vector explicitly with
 
 The `using` form follows the C++ alias declaration. Use it when the same
 type appears repeatedly or when an API type deserves a name. For example,
-`(using SpriteFlats :- (TArray (> HWFlat typedef *)))` gives the engine's
+`(using SpriteFlats :- (TArray (* HWFlat)))` gives the engine's
 array a short name for both mutable and read-only references. Emit the
 alias in place. The native compiler resolves its uses like any host type.
 Names inside a C++ alias or template argument retain their C++ meaning,
@@ -897,15 +899,15 @@ the frame counter.
 
 CJC follows C declarators for a file-level `(typedef Name :- type)`. The name
 occupies the same position as a variable in a declaration, including inside
-a function pointer. The single-argument type form `(typedef Name)` selects
-an existing alias. The film camera uses `_Bool` at the player boundary
+a function pointer. Refer to an existing alias by name, including in
+pointers and arrays. Reserve `typedef` for declarations. The film camera uses `_Bool` at the player boundary
 because a CJC scalar `bool` would emit `int` and write past the active flag.
 
 ## Declaration-only headers
 
 [Mario’s public interface](../../src/sm64/src/game/flexfov.h.cjc) uses
 `extern` for both objects and functions. Preserve each engine typedef.
-For example, `(> Vec4f typedef *)` points to the whole four-element array.
+For example, `Vec4f*` points to the whole four-element array.
 Replacing that with a pointer to one float would change indexing.
 
 [Manifold Garden’s channel](../../src/manifold/Channel.h.cjc) carries

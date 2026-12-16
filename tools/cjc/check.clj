@@ -164,7 +164,7 @@
         compile-body
         (fn [body]
           (spit source (str "(ns fields.h {:outputs [:c-header]})\n"
-                            "(defn update-sample :- int [p :- (* sample)]\n" body ")"))
+                            "(defn update-sample :- int [p :- (> sample struct *)]\n" body ")"))
           (let [module (compiler/read-module (slurp source))
                 options {:standalone true :debug-file source}
                 code (:code (first (compiler/compile-module module source options)))]
@@ -256,10 +256,10 @@ int main() { update(); return shared::scale != 3.5; }")
     (let [emit #(compiler/emit :c (compiler/read-forms %) {})
           fields ["(> float * const [2])" "(> float const * [2])"
                   "(> float [4 2] *)" "(> char const **)" "(> (fn void [int]) *)"
-                  "(> (std/vector int) *)" "(> Item typedef const *)"]
+                  "(> (std/vector int) *)" "(> Item const *)"]
           nested ["[(const (* float)) 2]" "[(* (const float)) 2]"
                   "(* [float 4 2])" "(** (const char))" "(* (fn void [int]))"
-                  "(* (std/vector int))" "(* (const (typedef Item)))"]
+                  "(* (std/vector int))" "(* (const Item))"]
           record #(str "(defstruct Test [" (str/join ", " (map (fn [n t] (str n " :- " t))
                                                                '[fixed values rows names cb items item] %)) "])")
           code (emit (record fields))]
@@ -292,7 +292,7 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
     ;; wide literal while the preprocessor chooses the active header.
     (let [forms (compiler/read-forms
                   "#(include :<> \"stdint.h\")
-                   (extern ^:dllimport loadData :- int [name :- (* (const (typedef uint16_t)))])
+                   (extern ^:dllimport loadData :- int [name :- (* (const uint16_t))])
                    #(if SKIP
                      #(include \"missing.h\")
                      #(when ACTIVE #(include \"path.h\")))
@@ -400,7 +400,7 @@ static int argument(void) { ++arguments; return 16; }")
   (increment (int distance))
   (set! results 0 (get-in sample-table [0 1]))
   (+ (current) (get results 0)))
-(defn callbacks :- int [options :- (struct options), cam :- (* callbacks)]
+(defn callbacks :- int [options :- (struct options), cam :- (> callbacks struct *)]
   (options.complete 1)
   (cam->update 2)
   (call handlers (next-index) 4)
@@ -424,7 +424,7 @@ int main(void) {
       (run {} exe))
     (let [forms (compiler/read-forms
                   "(using Rows :- (std/array Row 2))
-                   (using Samples :- (std/vector (* (const (typedef Sample)))))
+                   (using Samples :- (std/vector (* (const Sample))))
                    (using Item :- Samples/value_type)
                    (using Adjust :- (* (fn int [int])))
                    (static slots :- [(std/unique_ptr Sample) 2])
@@ -432,13 +432,13 @@ int main(void) {
                    (defn store :- int [i :- int]
                      (local slot :- (& (std/unique_ptr Sample)) (get slots i))
                      (slot.reset (cpp/new Sample))
-                     (var items :- (typedef Samples))
+                     (var items :- Samples)
                      (items.insert (items.end) (init :- (std/initializer_list Item) (slot.get)))
                      (set-in! pairs [0 i ._data] (get-in items [0 ->count]))
                      (get-in pairs [0 i ._data]))
                    (defn limit :- int [value :- int] (std/clamp value 2 64))
                    (defn apply-limit :- void [state :- (& Status)]
-                     (var value :- (typedef Sample))
+                     (var value :- Sample)
                      (sample-api/set-value (limit value.count))
                      (set! state.result (sample-api/result)))
                    (defn write-first :- void [rows :- (& Rows)]
@@ -454,7 +454,7 @@ int main(void) {
                        (set! sum (+ sum value)))
                      sum)
                    (defn result :- int []
-                     (var state :- (typedef Status))
+                     (var state :- Status)
                      (apply-limit state)
                      state.result)")]
       (spit client (str "#include <algorithm>
@@ -637,12 +637,12 @@ int main(void) {
     ;; A saved block must not extend the lifetime of the window or layer.
     (let [forms (compiler/read-forms
                   "(static observed :- (objc/weak id))
-                   (defn ^:export watch :- void [owner :- (* (typedef NSObject))]
+                   (defn ^:export watch :- void [owner :- NSObject*]
                      (objc/synchronized (lockFor owner)
                        (set! observed (cast owner :- id)))
-                     (static window :- (objc/weak (* (typedef NSObject))))
+                     (static window :- (objc/weak (* NSObject)))
                      (set! window owner)
-                     (local weak-owner :- (objc/weak (* (typedef NSObject))) window)
+                     (local weak-owner :- (objc/weak (* NSObject)) window)
                      (save (objc/block :- id []
                              (when (not= window weak-owner) (return observed))
                              (cast weak-owner :- id))))")
@@ -774,14 +774,14 @@ int main(void) {
                   (compiler/compile-module "host.h.cjc" {:standalone true}) first :code)
         code (emit ""
                    "(defn make-pair :- Pair [x :- int] (init :- Pair x 2))
-                    (defn read-x :- int [p :- (* (const (typedef Pair)))] p->x)
-                    (defn read-y :- int [p :- (* Pair)] p->y)
-                    (defn ^:export store :- void [p :- (* (typedef Pair))]
+                    (defn read-x :- int [p :- (* (const Pair))] p->x)
+                    (defn read-y :- int [p :- (> Pair struct *)] p->y)
+                    (defn ^:export store :- void [p :- Pair*]
                       (when (not p) (return))
                       (set! *p (make-pair 3))
                       (set! saved (deref p)))
                     (defn test :- int []
-                      (var bytes :- [(typedef Byte) 4])
+                      (var bytes :- [Byte 4])
                       (var log :- [char 4])
                       (memcpy bytes \"a\\n\\t\" 4)
                       (memcpy log bytes 4)
@@ -794,6 +794,16 @@ int main(void) {
         exe (str (fs/path dir "host"))]
     (assert (str/includes? code "\nvoid store(Pair *p)"))
     (assert (str/includes? code "static inline Pair make_pair"))
+    (assert (str/includes? code "read_x(const Pair *p)"))
+    (assert (str/includes? code "read_y(struct Pair *p)"))
+    ;; A tag and a typedef may share a spelling and denote different C types.
+    (let [pointers (emit "" "(defn inspect :- void [a :- History**, b :- (> History struct **),
+                                                 c :- (> History struct const *)]
+                               (return))")]
+      (assert (str/includes? pointers "inspect(History **a, struct History **b, const struct History *c)"))
+      (spit source (str "typedef int History; struct History { int x; };\n" pointers
+                        "int main(void) { History *a = 0; struct History *b = 0; inspect(&a, &b, b); }"))
+      (run {} "clang" "-std=c99" "-Wall" "-Werror" "-fsyntax-only" (str source)))
     (doseq [bad [":exports [missing]" ":exports [f f]" ":exports f"]]
       (assert (try (emit bad "(defn f :- int [] 1)") false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
@@ -814,8 +824,8 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     ;; A pointer to const data can be rebound without allowing stores through it.
     (spit source (str (emit "" "(static saved :- (* (const float)))
-                                (static item :- (* (const Thing)))
-                                (defn remember :- void [p :- (* (const Thing))] (set! item p))
+                                (static item :- (> Thing struct const *))
+                                (defn remember :- void [p :- (> Thing struct const *)] (set! item p))
                                 (defn bind :- void [p :- (* (const float))] (set! saved p))")
                       "int main(void) { float a = 1, b = 2; remember(0); bind(&a); bind(&b); return item || *saved != 2; }"))
     (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
@@ -836,7 +846,7 @@ int main(void) {
                      (set! result (+ n 1))
                      (set! result (- n (unsigned 1))))
                    #(when (or EXTRA MORE) (set! result (* 2 n)))
-                   (var copy :- (typedef Count))
+                   (var copy :- Count)
                    (set! copy (cast result :- Count))
                    (cast copy :- unsigned))
                  (defn negate :- Pair [v :- Pair] (- v))
@@ -902,7 +912,7 @@ int main(void) {
     (let [callbacks (emit "" "(defstruct Hooks
                                 [start :- (* (fn void [])),
                                  pick :- (* (fn (* int) [int int]))])
-                              (defn dispatch :- int [hooks :- (* Hooks), apply :- (* (fn int [int]))]
+                              (defn dispatch :- int [hooks :- (> Hooks struct *), apply :- (* (fn int [int]))]
                                 (hooks->start)
                                 (apply (deref (hooks->pick 2 3))))")]
       (assert (str/includes? callbacks "void (*start)(void)"))
@@ -1161,8 +1171,11 @@ int main(void) {
                "(static p :- (* (const float))) (defn f :- void [] (set! p 0 1f))"
                "(defn f :- void [p :- (* (const camera))] (set! p->x 1f))"
                "(defn f :- int [p :- (* (const camera extra))] 1)"
-               "(defn f :- void [p :- (* (const (typedef Pair)))] (set! p->x 1))"
+               "(defn f :- void [p :- (* (const Pair))] (set! p->x 1))"
                "(defn f :- void [p :- (* (typedef Pair extra))] (return))"
+               "(defn f :- void [p :- (* (typedef Pair))] (return))"
+               "(defn f :- void [p :- (> Pair typedef *)] (return))"
+               "(defn f :- void [p :- (typedef Pair)] (return))"
                "(defn f :- int [a :- [int 3]] (aget a 0))"
                "(defn f :- void [a :- [int 3]] (aset a 0 1))"
                "(defn f :- int [a :- [int 3]] (get a [0]))"
@@ -1219,9 +1232,9 @@ int main(void) {
                "(defn f :- int [] (min (external) 1))"
                "(defn f :- float [x :- (typedef A B)] x.a)"
                "(defn f :- int [x :- int] (local y :- int 1) (set! y x) y)"
-               "(defn f :- int [p :- (* sample)] (local y p->field) y)"
-               "(defn f :- int [p :- (* sample)] p->)"
-               "(defn f :- int [p :- (* sample)] p..value)"
+               "(defn f :- int [p :- (> sample struct *)] (local y p->field) y)"
+               "(defn f :- int [p :- (> sample struct *)] p->)"
+               "(defn f :- int [p :- (> sample struct *)] p..value)"
                "#(include \"table.h\" [table :- int, 2]) (defn f :- int [] 0)"
                "(defn f :- int [] (get-in table [0 1.0]))"
                "(defn f :- void [my-table :- [(const int) 2]] (set! my_table 0 1))"
