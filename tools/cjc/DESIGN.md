@@ -749,6 +749,13 @@ Check sizes and field offsets against the independent protocol layout.
 
 ## Display-list addresses
 
+[Mario input](../../src/sm64/src/game/controls.h.cjc) reads a clock in
+milliseconds. Keep the platform choice inside the function with `#(if ...)`
+so native builds never parse the browser call. Put EMSCRIPTEN_KEEPALIVE
+on each exported definition via `:fn-prefix`. For the two FOV functions
+compiled on both platforms, the host defines FLEX_WEB_EXPORT to expand to
+that attribute only on the web. This avoids a second set of prototypes.
+
 [Mario’s callbacks](../../src/sm64/src/game/display_list.h.cjc) compare
 command pointers by address. Keep the pointer to each reserved command
 before advancing the display-list head, then pass that address to the
