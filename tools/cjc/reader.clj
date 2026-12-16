@@ -87,16 +87,17 @@
       (str/starts-with? text "\"") (string-value text loc)
       (re-find #"^[+-]?\d" text) (number-value text loc)
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
-      ;; A run of stars names a pointer constructor. *name is a dereference.
+      ;; Keep the prefix distinct from explicit deref and addr in type positions.
       (re-matches #"\*+" text) (with-meta (symbol text) loc)
       (and (> (count text) 1) (#{\* \&} (first text)))
-      (let [name (subs text 1)
-            op (if (= \* (first text)) 'deref 'addr)]
+      (let [prefix (re-find #"^(?:\*+|&)" text)
+            name (subs text (count prefix))
+            op (case prefix "*" 'deref "&" 'addr (symbol prefix))]
         (when-not (re-matches #"[A-Za-z_][\w.>-]*" name)
           (fail loc "Expected a name or member path after * or &"))
-        (let [operand (atom-value name (update loc :col inc))]
+        (let [operand (atom-value name (update loc :col + (count prefix)))]
           (when-not (symbol? operand) (fail loc "Expected a pointer operand"))
-          (with-meta (list op operand) loc)))
+          (with-meta (list op operand) (assoc loc ::prefix (symbol prefix)))))
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/"))
       (do

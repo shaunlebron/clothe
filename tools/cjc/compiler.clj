@@ -58,9 +58,15 @@
 
 (def arc-qualifiers {'objc/strong "__strong" 'objc/weak "__weak" 'objc/unsafe-unretained "__unsafe_unretained"})
 
-;; Expand only at type boundaries. In expressions > still compares values.
-(defn expand-type [form]
+;; A prefix can start a type or a thread. Keep nested constructors explicit.
+(defn- expand-type-form [form prefix?]
   (cond
+    (::reader/prefix (meta form))
+    (let [base (second form)]
+      (check prefix? "Use a type prefix alone or at the start of a type thread" form)
+      (identifier base)
+      (with-meta (list (::reader/prefix (meta form)) base) (dissoc (meta form) ::reader/prefix)))
+
     (and (seq? form) (= '> (first form)))
     (let [[_ base & steps] form]
       (check (seq steps) "Expected (> base type-step ...)" form)
@@ -72,10 +78,13 @@
                     (and (vector? step) (seq step)) (into [t] step)
                     :else (check false "Expected a unary type constructor or dimensions" form))
                   (meta form)))
-              (expand-type base) steps))
-    (seq? form) (with-meta (apply list (map expand-type form)) (meta form))
-    (vector? form) (with-meta (mapv expand-type form) (meta form))
+              (expand-type-form base true) steps))
+    (seq? form) (with-meta (apply list (map #(expand-type-form % false) form)) (meta form))
+    (vector? form) (with-meta (mapv #(expand-type-form % false) form) (meta form))
     :else form))
+
+(defn expand-type [form]
+  (expand-type-form form true))
 
 ;; Reserve built-in constructors before interpreting a list as a template.
 (defn template-type [t]
@@ -245,6 +254,8 @@
 ;; Expand only supported syntax. Never evaluate the input as Babashka code.
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
+    (and (::reader/prefix (meta form)) (pointer-op? (first form)))
+    (check false "Multiple prefix stars require a type" form)
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
     (reader/native-string? form)
     (do (check (:native? ctx) "Prefixed strings require a native module" form)
@@ -1085,15 +1096,14 @@
     (fn [[globals lines] [op arg & more :as form]]
       (check (= :c target) "Native declaration in shader" form)
       (case op
-        typedef
+        (typedef using)
         (do
-          (check (and (simple-symbol? arg) (= 1 (count more))) "Expected (typedef Name type)" form)
-          (let [alias (first (typed-names form [arg :- (first more)]))]
-            [globals (conj lines (str "typedef " (declaration target alias) ";\n"))]))
-        using
-        (do
-          (check (and (simple-symbol? arg) (= 1 (count more))) "Expected (using Name type)" form)
-          [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (expand-type (first more))) ";\n"))])
+          (check (and (simple-symbol? arg) (= 2 (count more)) (= :- (first more)))
+                 (str "Expected (" op " Name :- type)") form)
+          (if (= op 'typedef)
+            (let [alias (first (typed-names form (rest form)))]
+              [globals (conj lines (str "typedef " (declaration target alias) ";\n"))])
+            [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (expand-type (second more))) ";\n"))]))
         extern
         (if (= :- (first more))
           (do

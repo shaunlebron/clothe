@@ -218,6 +218,13 @@
                                                                '[fixed values rows names cb items item] %)) "])")
           code (emit (record fields))]
       (assert (= code (emit (record nested))))
+      (assert (= code (emit (record (assoc fields 0 "(> *float const [2])")))))
+      (assert (= (emit "(defn borrow [v :- &View, p :- *float, :-> *float] p)")
+                 (emit "(defn borrow [v :- (& View), p :- (* float), :-> (* float)] p)")))
+      (assert (= (emit "(defn rows [p :- ***char, :-> **char] *p)")
+                 (emit "(defn rows [p :- (*** char), :-> (** char)] *p)")))
+      (assert (= (emit "(defstruct Slots [values :- (> **void [2])])")
+                 (emit "(defstruct Slots [values :- [(** void) 2]])")))
       (spit client (str "#include <type_traits>
 #include <vector>
 using Item = int;
@@ -370,10 +377,10 @@ int main(void) {
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     (let [forms (compiler/read-forms
-                  "(using Rows (std/array Row 2))
-                   (using Samples (std/vector (* (const (typedef Sample)))))
-                   (using Item Samples/value_type)
-                   (using Adjust (* (fn int [int])))
+                  "(using Rows :- (std/array Row 2))
+                   (using Samples :- (std/vector (* (const (typedef Sample)))))
+                   (using Item :- Samples/value_type)
+                   (using Adjust :- (* (fn int [int])))
                    (static slots :- [(std/unique_ptr Sample) 2])
                    (static pairs :- [(std/array (Box int) 2) 3])
                    (defn store [i :- int, :-> int]
@@ -489,7 +496,7 @@ int main() {
     ;; A C caller can reach a C++ export. Assigning through an ARC slot
     ;; keeps the object alive until the last strong owner clears it.
     (let [forms (compiler/read-forms
-                  "(using ObjectSlot (* (objc/strong id)))
+                  "(using ObjectSlot :- (* (objc/strong id)))
                    (defn store [slot :- ObjectSlot, value :- id, :-> void]
                      (set! *slot value))
                    (defn ^:extern-c probe [:-> int] (checkSlot))")
@@ -787,8 +794,8 @@ int main(void) {
                  (emit "" "(defn f [x :- [[float 3 4] 2], :-> void] (return))")))
       (assert (str/includes? (emit "" "(defn f [x :- (array int 2), :-> void] (return))")
                              "array<int, 2> x")))
-    (let [aliases "(typedef EndFrame (* (fn void [])))
-                   (typedef FrameRow [float 3])"
+    (let [aliases "(typedef EndFrame :- (* (fn void [])))
+                   (typedef FrameRow :- [float 3])"
           code (emit "" aliases)]
       (assert (str/includes? code "typedef void (*EndFrame)(void);"))
       (assert (str/includes? code "typedef float FrameRow[3];"))
@@ -879,8 +886,8 @@ int main(void) {
                  "(defn f [:-> void] (local x :- (objc/weak int) 1))"
                  "(defn f [:-> void] (local x :- (objc/weak id id) obj))"
                  "(typedef Bad)"
-                 "(typedef Bad (* (fn void [void])))"
-                 "(typedef Bad int float)"
+                 "(typedef Bad :- (* (fn void [void])))"
+                 "(typedef Bad :- int float)"
                  "(defn f [a :- [[int] 3], :-> int] 0)"
                  "(defn f [a :- [[int 0] 3], :-> int] 0)"
                  "(defn f [a :- [[(const int) 2] 3], :-> void] (set-in! a [0 1] 1))"
@@ -922,7 +929,7 @@ int main(void) {
              (compiler/read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
   (assert (= ["-0.0f" "1.234567890123456789f" "1e-05f"]
              (mapv :text (compiler/read-forms "-0f,1.234567890123456789F 1e-05f"))))
-  (doseq [[source col] [["@foo" 1] ["@\"open" 1] ["*1" 1] ["&nil" 1] ["**p" 1]
+  (doseq [[source col] [["@foo" 1] ["@\"open" 1] ["*1" 1] ["&nil" 1] ["&&View" 1]
                         ["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2]
                         ["(objc/selector count)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
                         ["\"open" 1] ["\"\\z\"" 1] ["#()" 1] ["#(foo 2)" 1]
@@ -1015,13 +1022,21 @@ int main(void) {
                "(defn f [x :- (> float), :-> int] 0)"
                "(defn f [x :- (> float unknown *), :-> int] 0)"
                "(defn f [x :- (> float []), :-> int] 0)"
+               "(defn f [x :- (* *float), :-> int] 0)"
+               "(defn f [x :- **int, :-> int] **x)"
+               "(defn f [x :- **int, :-> void] (set! **x 0))"
+               "(defn f [x :- (const &View), :-> int] 0)"
+               "(defstruct Test [x :- [*float 2]])"
+               "(defn f [x :- (> float *View), :-> int] 0)"
                "(defn f [x :- (> float const *), :-> void] (set! x 0 1f))"
                "(defn f [x :- (> float * const [2]), :-> void] (set! x 0 NULL))"
-               "(using BadSlot (* (objc/strong int)))"
-               "(using BadSlot (* (objc/strong id id)))"
+               "(using BadSlot :- (* (objc/strong int)))"
+               "(using BadSlot :- (* (objc/strong id id)))"
                "#(when TEST (defn f [:-> int] 0))"
-               "(using Wrong 123)"
-               "(using Bad int extra)"
+               "(using Wrong :- 123)"
+               "(using Old int)"
+               "(typedef Old int)"
+               "(using Bad :- int extra)"
                "(defn f [:-> void] (cpp/new))"
                "(defn f [x :- (std/array float :size), :-> void] (return))"
                "(defn ^int f [^int x] x)"
