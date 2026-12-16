@@ -1064,6 +1064,9 @@
         (check (and (identical? x name) (every? #{:c :cpp :objc :objcpp} outputs)
                     (= [:-> 'void] (nth form 2 nil)))
                "Use ^:constructor on a native source function with signature [:-> void]" x)
+        (and (seq? form) (#{'thread_local '_Thread_local} (first form)))
+        (check (and (identical? x (second form)) (not (some #{:glsl} outputs)))
+               "Use ^:export on the thread-local variable name" x)
         :else
         (check (and (or (= [:c-header] outputs) (= 'static (:fn-prefix opts))) (identical? x name))
                "Use ^:export on a function name with static linkage" x)))
@@ -1097,6 +1100,12 @@
       [x (str (identifier x) " = " (file-expression target globals value))])
     [entry (identifier entry)]))
 
+;; A const scalar has an ordinary value type when read, but no writable slot.
+(defn- static-constant-type [[op _ sep spec :as form]]
+  (and (= op 'static) (= sep :-) (= 5 (count form))
+       (seq? spec) (= 'const (first spec)) (= 2 (count spec))
+       (#{'int 'unsigned 'float 'double 'bool} (second spec))))
+
 ;; The native compiler resolves includes and checks their declarations.
 (defn emit-declarations [target globals forms include-paths]
   (reduce
@@ -1123,15 +1132,21 @@
               (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
               [globals (conj lines (str (if (:dllimport (meta arg)) "__declspec(dllimport) " "extern ")
                                         (prototype target f params) ";\n"))])))
-        static_assert
+        (static_assert _Static_assert)
         (do
-          (check (and (some? arg) (empty? more)) "Expected (static_assert condition)" form)
-          [globals (conj lines (str "static_assert(" (file-expression target globals arg) ");\n"))])
+          (check (and (some? arg) (or (and (= op 'static_assert) (empty? more))
+                                      (and (= 1 (count more)) (string? (first more)))))
+                 "Expected an assertion condition and a diagnostic string for C11" form)
+          [globals (conj lines (str op "(" (file-expression target globals arg)
+                                    (when (seq more) (str ", " (file-expression target globals (first more))))
+                                    ");\n"))])
         (static var inline constexpr thread_local _Thread_local)
         (let [initialized? (not= 2 (count more))
-              [x value] (if initialized?
-                          (single-binding (rest form) form)
-                          [(first (typed-names form (rest form) true)) nil])
+              constant-type (static-constant-type form)
+              [x value] (cond
+                          constant-type (single-binding [arg :- constant-type (last more)] form)
+                          initialized? (single-binding (rest form) form)
+                          :else [(first (typed-names form (rest form) true)) nil])
               t (tag x)]
           (check (and (= arg x) (not= t 'void) (or (:pointer t) (:record t) (not (:readonly t))))
                  "Expected a native storage declaration" form)
@@ -1141,8 +1156,9 @@
             (check (= t (literal-type value)) "Expected a matching literal initializer" form))
           [(assoc globals arg t)
            (conj lines (str (case op static "static " inline "inline " constexpr "static constexpr "
-                                       thread_local "static thread_local "
-                                       _Thread_local "static _Thread_local " var "") (declaration target x)
+                                       (thread_local _Thread_local)
+                                       (str (when-not (:export (meta x)) "static ") op " ")
+                                       var "") (when constant-type "const ") (declaration target x)
                             (when initialized?
                               (str " = " (file-expression target globals value)))
                             ";\n"))])
@@ -1202,13 +1218,13 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [declarations #{'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert
+  (let [declarations #{'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert '_Static_assert
                        'enum 'defstruct 'extern 'var 'static 'inline 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)
         _ (when shared?
             (doseq [decl decls]
-              (check (not (#{'using 'typedef 'constexpr 'static_assert 'pp/define} (first decl)))
+              (check (not (#{'using 'typedef 'constexpr 'static_assert '_Static_assert 'pp/define} (first decl)))
                      "Expected a native-only module" decl)))
         storage (keep #(when (#{'var 'static 'inline 'thread_local '_Thread_local} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
@@ -1222,7 +1238,7 @@
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals {}
                   :scalar-only? scalar-only? :gnu89? gnu89?
-                  :native? native? :mutable (set storage)
+                  :native? native? :mutable (apply disj (set storage) (map second (filter static-constant-type decls)))
                   :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
                                                 (identifier (second %)))) forms)
                   :functions (cond-> (merge builtins externs)

@@ -645,9 +645,9 @@ when choosing between them. The color copy restores separate read and
 draw targets. Pair each scalar uniform name directly with its value so
 adding a uniform does not require editing parallel arrays.
 
-Keep `__FILE__` in [live.m](../../src/portal/flex/live.m) so the loader
-finds `live.frag` beside its source even when the header is generated in
-`_cjc/`. CJC appends projection, guide and compositor in that order.
+The Source build passes `PORTAL_FLEX_PATH` to [live.m.cjc](../../src/portal/flex/live.m.cjc).
+The shader stays beside its source when `__FILE__` moves into `_cjc/`.
+CJC appends projection, guide and compositor in that order.
 Pass UTF-8 to the linker so the aperture shader can use a plain C string.
 
 [Portal clipping](../../src/portal/flex/portal_views.h.cjc) uses an explicit
@@ -671,9 +671,11 @@ The [Source world draw](../../src/portal/flex/world.h.cjc) keeps guest
 addresses in `uint32_t` and uses `GPTR` at host access sites. Keep the
 argument words beside each guest call. A named view stack carries the
 Portal 2 material context through push and pop. The template-free
-[host](../../src/portal/flex/live.m) checks the camera layout with
-`offsetof` and exports two Half-Life 2 thread-local words to other
-translation units. [Controls](../../src/portal/flex/controls.h.cjc)
+[host](../../src/portal/flex/live.m.cjc) delegates the camera layout to
+[layout.h.cjc](../../src/portal/flex/layout.h.cjc). C11 `_Static_assert` and
+`offsetof` let Clang check the guest offsets. CJC extends its `^:export`
+convention to thread-local names so other translation units can reach the
+two Half-Life 2 words. The overscan constants use C’s file-local `static const`. [Controls](../../src/portal/flex/controls.h.cjc)
 keeps the SDL window reference weak in function-local static storage.
 A saved AppKit block reads that slot each time the monitor receives an event.
 

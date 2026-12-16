@@ -671,6 +671,23 @@ int main(void) {
       (doseq [lang ["c" "c++"]]
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)))
+    ;; A second translation unit must see the exported thread-local definition.
+    (let [source "(ns sample.h {:outputs [:c-header]})
+                  (_Thread_local ^:export channel :- int)
+                  (static ratio :- (const float) 1.25f)
+                  (defstruct (typedef Pair) [a :- int, b :- int])
+                  (_Static_assert (= (offsetof Pair b) (sizeof int)) \"pair layout\")
+                  (defn sample [:-> float] ratio)"
+          module (compiler/read-module source)
+          code (:code (first (compiler/compile-module module "sample.h.cjc" {:standalone true})))
+          writer (fs/file dir "writer.c")]
+      (assert (str/includes? code "static const float ratio"))
+      (spit writer (str "#include <stddef.h>\n" code "\nvoid update(void) { channel = (int)(sample()*4); }\n"))
+      (spit client "extern _Thread_local int channel;
+                    void update(void);
+                    int main(void) { update(); return channel != 5; }")
+      (run {} "clang" "-std=c11" "-Wall" "-Werror" (str writer) (str client) "-o" exe)
+      (run {} exe))
     (let [source "#(include \"cstring\")
                   (constexpr label :- (* (const char)) \"VHF\")
                   (constexpr bytes :- int (* 12 4))
@@ -1057,6 +1074,8 @@ int main(void) {
                "(using BadSlot :- (* (objc/strong id id)))"
                "#(when TEST (defn f [:-> int] 0))"
                "(using Wrong :- 123)"
+               "(_Static_assert true)"
+               "(static scale :- (const float) 1f) (defn f [:-> void] (set! scale 2f))"
                "(using Old int)"
                "(cpp/namespace 42 (inline scale 1.0))"
                "(cpp/namespace empty)"

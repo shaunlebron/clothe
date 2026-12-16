@@ -489,7 +489,8 @@ reference while an independent owner keeps the object alive.
 
 For C11 or Objective-C, `(_Thread_local current :- int)` emits
 `static _Thread_local int current;`. A header uses the spelling of
-the translation units that include it.
+the translation units that include it. Mark the name `^:export` to give
+one definition external linkage, as in `(_Thread_local ^:export slot :- int)`.
 
 `(thread_local state :- PassState)` emits `static thread_local PassState state;`
 in C++ or Objective-C++. Each thread gets its own instance. See
@@ -659,7 +660,9 @@ Keep file-scope declarations in dependency order, as in
 `constexpr` emits a private `static constexpr` definition with a required
 initializer. Use an explicit type except for direct numeric and Boolean
 literals. Clang checks whether the value is constant and evaluates
-`static_assert` using the target's actual type layout.
+`static_assert` using the target's actual type layout. In C11 use
+`(_Static_assert condition "diagnostic")`. For a file-local read-only scalar,
+write `(static scale :- (const float) 1.25f)`.
 
 ### Native includes and imports
 
