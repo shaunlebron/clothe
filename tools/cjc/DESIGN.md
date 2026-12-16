@@ -523,6 +523,19 @@ Names inside a C++ alias or template argument retain their C++ meaning,
 including `bool`. A qualified name such as `OutlineMap/iterator` can refer
 to a nested type.
 
+## Browser callbacks
+
+Doom’s [view](../../src/doom/flex/view.h.cjc) uses typed functions and
+`EM_ASM_INT`, `EM_ASM_DOUBLE` or `EM_ASM` according to the result.
+The original `EM_JS` imports were local to their translation units.
+Inline browser calls change the Wasm import mechanism, so check actual
+callbacks as well as compilation. Preserve the conversion to float at
+the C++ boundary when the browser returns a double.
+
+The [sprite header](../../src/doom/flex/screen_sprite.h.cjc) passes a
+pointer to the browser. Convert byte offsets to float indices before
+slicing the heap. Consume that view synchronously while the vector lives.
+
 ## C++ namespace and shared state
 
 `cpp/namespace` follows the C++ namespace block, including its placement

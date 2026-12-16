@@ -206,6 +206,8 @@
         header (fs/file dir "native.h")
         exe (str (fs/path dir "calls"))]
     ;; Header-defined inline variables share one address across translation units.
+    (assert (= "namespace parts {\n#include \"mesh.h\"\n}\n"
+               (compiler/emit :c (compiler/read-forms "(cpp/namespace parts #(include \"mesh.h\"))") {})))
     (let [writer (fs/file dir "writer.cpp")
           module (compiler/read-module
                    "(ns example.h {:outputs [:c-header]})

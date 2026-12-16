@@ -1206,8 +1206,9 @@
                  "File storage requires a native-only module" (first storage))
         native? (and (= target :c) (not shared?))]
     (check (or (some (complement declaration?) forms)
-               (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct 'inline} (first %)) decls)))
-           "Expected a function, type, enum, inline variable or extern" forms)
+               (and native? (some #(#{'using 'typedef 'extern 'enum 'defstruct 'inline
+                                       'pp/include 'pp/import} (first %)) decls)))
+           "Expected a function, declaration or header" forms)
     (loop [forms forms
            ctx (let [scalar-only? (and standalone (= :c target))]
                  {:target target :globals {}
