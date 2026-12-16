@@ -740,8 +740,8 @@ macro when assembly calls a generated function by name.
 
 The [gesture plane](../../src/witness/cursor.h.cjc) stores three packed
 floats per direction. Copy the field's size, 12 bytes, when loading
-or storing a 16-byte SIMD vector. Keep the checked struct layout and
-the register-preserving entry in the host.
+or storing a 16-byte SIMD vector. Check the struct layout with
+`_Static_assert` beside the fields. Keep the register-preserving entry in the host.
 
 [Witness capture](../../src/witness/capture.h.cjc) copies four packed
 quaternion components into SIMD locals for named component access. Keep
@@ -752,13 +752,20 @@ The host extracts borrowed Metal objects. CJC owns the textures and
 shares one centered blit between color and compatible depth formats.
 
 [Witness composition](../../src/witness/composite.h.cjc) keeps the
-pass setup and texture bindings together. The Objective-C host owns
-the strong slot type, native string constants and calling convention of
-the sun callbacks. [Display](../../src/witness/display.h.cjc) takes
+strong slot type, shader loading and texture bindings together. The host
+retains the calling convention of the sun callbacks. [Display](../../src/witness/display.h.cjc) takes
 the forwarding object explicitly so its first-draw scissor and restoration
 are visible together. Class declarations and selector forwarding methods
 belong in the Objective-C implementation file. The generated headers
 inherit that file’s language mode.
+
+[Bindings](../../src/witness/bindings.h.cjc) names each callback signature
+once and casts the opaque arguments where they enter the renderer.
+[Upload](../../src/witness/upload.h.cjc) reuses matching buffers under
+`objc/synchronized`. The native completion block uses `objc_precise_lifetime`
+to hold the replaced slot through the GPU read. [Water](../../src/witness/water.h.cjc)
+owns the ordered shader substitutions. The runtime method replacement and
+its retained-result declaration stay together in Objective-C.
 
 ## Asynchronous Metal readback
 
