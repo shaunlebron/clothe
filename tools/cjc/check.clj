@@ -219,6 +219,26 @@ static int verify(uint64_t high, uint64_t mask) {
 " code))
       (run {} "clang" "-std=c99" "-Werror" (str client) "-o" exe)
       (run {} exe))
+    ;; Source stores the camera for the current render thread.
+    (let [forms (compiler/read-forms
+                  "(_Thread_local current :- int)
+                   (defn advance [:-> int]
+                     (set! current (+ current 1))
+                     current)")
+          code (compiler/emit :c forms {})]
+      (assert (str/includes? code "static _Thread_local int current;"))
+      (spit client (str "#include <pthread.h>\n#include <assert.h>\n" code "
+static void *worker(void *unused) { assert(advance() == 1); return NULL; }
+int main(void) {
+    pthread_t t;
+    assert(advance() == 1);
+    assert(!pthread_create(&t, NULL, worker, NULL));
+    assert(!pthread_join(t, NULL));
+    return advance() != 2;
+}
+"))
+      (run {} "clang" "-std=c11" "-pthread" "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe))
     ;; Local and search-path headers can have the same basename.
     (let [headers (fs/create-dirs (fs/path dir "headers"))
           forms (compiler/read-forms
@@ -498,8 +518,12 @@ int main() {
                    (defn ^:export watch [owner :- (* (typedef NSObject)), :-> void]
                      (objc/synchronized (lockFor owner)
                        (set! observed (cast owner :- id)))
-                     (local weak-owner :- (objc/weak (* (typedef NSObject))) owner)
-                     (save (objc/block [:-> id] (cast weak-owner :- id))))")
+                     (static window :- (objc/weak (* (typedef NSObject))))
+                     (set! window owner)
+                     (local weak-owner :- (objc/weak (* (typedef NSObject))) window)
+                     (save (objc/block [:-> id]
+                             (when (not= window weak-owner) (return observed))
+                             (cast weak-owner :- id))))")
           code (compiler/emit :c forms {})]
       (spit client (str "#import <Foundation/Foundation.h>
 static int locks;

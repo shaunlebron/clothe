@@ -634,9 +634,9 @@
                  (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
                               :static? (= op 'static) :value (array-init ctx env t values form) :source form})))
         (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
-        (let [x (second form)
-              t (or (when (= op 'static) (binding-type (last form)))
-                    (typedef-name (last form)) (struct-type (last form)) (array-type (last form) true))]
+        (let [[x spec] (storage-type (second form) (last form))
+              t (or (when (or (= op 'static) (:arc (meta x))) (binding-type spec))
+                    (typedef-name spec) (struct-type spec) (array-type spec true))]
           (check (and (:native? ctx) (simple-symbol? x) (not= 'void t)
                       (not (:readonly t)) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
@@ -1077,7 +1077,7 @@
         (do
           (check (and (some? arg) (empty? more)) "Expected (static_assert condition)" form)
           [globals (conj lines (str "static_assert(" (file-expression target globals arg) ");\n"))])
-        (static var constexpr thread_local)
+        (static var constexpr thread_local _Thread_local)
         (let [initialized? (not= 2 (count more))
               [x value] (if initialized?
                           (single-binding (rest form) form)
@@ -1091,7 +1091,8 @@
             (check (= t (literal-type value)) "Expected a matching literal initializer" form))
           [(assoc globals arg t)
            (conj lines (str (case op static "static " constexpr "static constexpr "
-                                       thread_local "static thread_local " var "") (declaration target x)
+                                       thread_local "static thread_local "
+                                       _Thread_local "static _Thread_local " var "") (declaration target x)
                             (when initialized?
                               (str " = " (file-expression target globals value)))
                             ";\n"))])
@@ -1133,14 +1134,14 @@
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [declarations #{'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert
-                       'enum 'defstruct 'extern 'var 'static 'thread_local}
+                       'enum 'defstruct 'extern 'var 'static 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)
         _ (when shared?
             (doseq [decl decls]
               (check (not (#{'using 'typedef 'constexpr 'static_assert 'pp/define} (first decl)))
                      "Expected a native-only module" decl)))
-        storage (keep #(when (#{'var 'static 'thread_local} (first %)) (second %)) decls)
+        storage (keep #(when (#{'var 'static 'thread_local '_Thread_local} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))
         native? (and (= target :c) (not shared?))]

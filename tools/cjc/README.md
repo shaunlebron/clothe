@@ -450,6 +450,10 @@ For a borrowed reference that must retain its original ARC semantics,
 the object nor clears itself when the owner releases it. Only use the
 reference while an independent owner keeps the object alive.
 
+For C11 or Objective-C, `(_Thread_local current :- int)` emits
+`static _Thread_local int current;`. A header uses the spelling of
+the translation units that include it.
+
 `(thread_local state :- PassState)` emits `static thread_local PassState state;`
 in C++ or Objective-C++. Each thread gets its own instance. See
 [ABZÛ](../../src/abzu/Flex.mm.cjc) for the difference between per-command

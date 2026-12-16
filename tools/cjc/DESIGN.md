@@ -576,7 +576,7 @@ finds `live.frag` beside its source even when the header is generated in
 `_cjc/`. CJC appends projection, guide and compositor in that order.
 Pass UTF-8 to the linker so the aperture shader can use a plain C string.
 
-[Portal clipping](../../src/portal/flex/tunnels.h.cjc) uses an explicit
+[Portal clipping](../../src/portal/flex/portal_views.h.cjc) uses an explicit
 `V3` type supplied by Clang. Native operators retain vector arithmetic.
 [Source camera axes](../../src/portal/flex/camera.h.cjc) use `(- f)` to
 reverse a named vector. As with binary arithmetic on host types, pass
@@ -584,15 +584,24 @@ unary minus through to the native compiler. Shared math keeps its own
 operator checks. Preserve the yaw at a cubeface pole, while an aperture
 uses its own heading. Both use the same roll calculation.
 
-The [view template](../../src/portal/flex/portal_views.h.in) keeps the
+The [portal views header](../../src/portal/flex/portal_views.h.cjc) keeps the
 thread-local current view separate from the per-face matrix history.
+Use C11’s `_Thread_local` spelling in C and Objective-C and C++’s
+`thread_local` in C++ and Objective-C++. Header filenames cannot tell
+the compiler which language includes them. Both forms have internal
+linkage. Include the camera basis after defining the projection type.
+Prepare the viewport in the world module after loading aperture state.
+This order eliminates both forward declarations.
 
 The [Source world draw](../../src/portal/flex/world.h.cjc) keeps guest
 addresses in `uint32_t` and uses `GPTR` at host access sites. Keep the
 argument words beside each guest call. A named view stack carries the
 Portal 2 material context through push and pop. The template-free
 [host](../../src/portal/flex/live.m) checks the camera layout with
-`offsetof` and owns thread-local storage and AppKit block lifetimes.
+`offsetof` and exports two Half-Life 2 thread-local words to other
+translation units. [Controls](../../src/portal/flex/controls.h.cjc)
+keeps the SDL window reference weak in function-local static storage.
+A saved AppKit block reads that slot each time the monitor receives an event.
 
 The [Unity OpenGL callback](../../src/_common/unity/opengl/FlexNative.mm.cjc)
 passes a four-element color mask to `glGetBooleanv`. CJC’s scalar `bool`
