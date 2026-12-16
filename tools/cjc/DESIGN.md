@@ -203,7 +203,7 @@ CJC can translate them for each target.
 | `#ifdef X` and `#if defined(X)` | `#(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
 | Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `cjc.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
 | Initialized locals | Use `var` for a block declaration or `let` for a lexical body. | Both accept the same leading specifiers. The target compiler checks assignments. |
-| Floating types | Shared `double` emits GLSL `float`. | Check precision before migrating. |
+| Floating types | Explicit types keep their spelling. The projection module defines `real` per target. | Check precision before migrating. |
 
 Keep `#import` and `#include` distinct, along with angle and quoted
 lookup. Check the original directives even when guards make the resulting
@@ -217,21 +217,22 @@ the same principle to Metal. Do not infer another language's API from
 a familiar function name. Preserve special translations only where the
 source explicitly shares math or a documented existing rule requires it.
 
-[Shared projection](../../src/_common/projection_shared.cjc) defines aliases
-for vector types, constructors and operations in a single reader conditional.
-The shared formulas use `mix2`, `mix3` and `scale2` to make the intended
-operation explicit. The compiler has no table of projection helpers.
+[Shared projection](../../src/_common/projection_shared.cjc) uses `#define` and
+`#undef` around its formulas. The preprocessor resolves type names and
+function names. A reader conditional selects `scale2` or `*` at the call
+site because multiplication uses infix syntax in GLSL.
 
 | Operation | C header | GLSL |
 | --- | --- | --- |
+| `real` | `double` | `float` |
 | Vector type | `flex_vec2`, `flex_vec3` | `vec2`, `vec3` |
 | Construction | `flex_make2`, `flex_make3` | `vec2`, `vec3` |
 | Vector interpolation | `flex_mix2`, `flex_mix3` | `mix` |
 | Scale | `flex_scale2` | `*` |
 | Normalize | `flex_normalize` | `normalize` |
 
-The compiler still translates shared scalar math. Shared `double` emits
-GLSL `float`, shared `min` and `max` call C `fmin` and `fmax`, and GLSL
+The compiler still translates shared scalar math. Shared `min` and `max`
+call C `fmin` and `fmax`, and GLSL
 uses two-argument `atan` for `atan2` and a difference of exponentials for
 `sinh`. Native modules use the host's math names directly.
 
@@ -470,11 +471,6 @@ Each output keyword pairs with one form. With `#?@`, that form must be
 a vector whose elements splice into the surrounding sequence. For
 example, `#?@(:h [:static :inline])` contributes two specifiers.
 The host preprocessor still selects `#(if ...)` branches.
-
-After selection, file-scope `defalias` forms substitute whole symbols
-in subsequent forms of the same output. Keep source locations at the
-use site. A single substitution per symbol prevents recursive expansion.
-Aliases have no parameters and evaluate no code.
 
 ## Build targets
 

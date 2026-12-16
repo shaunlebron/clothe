@@ -110,7 +110,7 @@ compiler checks both conventions against `:outputs`. Save this example as
 (ns flex.camera
   {:outputs [:h :glsl]})
 
-(defn #?@(:h [:static :inline]) half-angle :- double [angle :- double]
+(defn #?@(:h [:static :inline]) half-angle :- float [angle :- float]
   (* angle 0.5))
 ```
 
@@ -142,7 +142,7 @@ multiline branches.
 | `:m` | `.m` | The same native subset compiled as Objective-C |
 | `:mm` | `.mm` | The same native subset compiled as Objective-C++ |
 | `:metal` | `.metal` | Standalone Metal library or snippet |
-| `:glsl` | `.glsl` | GLSL source or shared functions, with shared `double` mapped to `float` |
+| `:glsl` | `.glsl` | GLSL source or shared functions |
 
 Use one native implementation per binary. Each output contains the function
 definitions. The compiler validates all outputs before writing, skips
@@ -157,26 +157,23 @@ earlier functions in the file. A native-only function can also call itself
 with its declared signature. This emits an ordinary recursive call.
 Use `loop` and `recur` when iteration is required. Keep class declarations in the host.
 
-### Symbol aliases
+### Target-specific aliases
 
-`(defalias name target)` replaces an exact symbol in later forms of the
-same module and output. It emits no code. The reader selects output
-branches first, so each output can supply its own aliases.
+Use reader conditionals to emit ordinary preprocessor directives. Keep
+each alias on one line and undefine it after the last use.
 
 ```clojure
-#?@(:h
-    [(defalias vec2 flex-vec2)
-     (defalias scale2 flex-scale2)]
+#?(:h #(define real double) :glsl #(define real float))
 
-    :glsl
-    [(defalias scale2 *)])
+(defn half-angle :- real [angle :- real]
+  (* angle 0.5))
+
+#(undef real)
 ```
 
-The expression `(scale2 p s)` now emits `flex_scale2(p, s)` in the header
-and `(p * s)` in GLSL. Each symbol is replaced once. Aliases apply to
-declarations as well as uses, so choose names that local bindings do not
-reuse. Strings, keywords and longer symbols such as `p.x` stay intact.
-Define each alias once at file scope.
+CJC emits the name `real` unchanged. The target preprocessor expands it
+wherever it appears as a token, including in `real *`. Choose names that
+won't collide with existing macros or fields.
 
 ### Native source files
 
@@ -521,8 +518,8 @@ magnitude exceeds the signed or unsigned 32-bit range for its suffix,
 or use `LL` or `ULL` for a corresponding 64-bit value.
 For example, `(var high 0x992C8EAEA95811E5ULL)` preserves the full ID.
 
-In shaders, `0.5` declares a `float`. Shared math emits `double` in C
-and `float` in GLSL. Use `(float expression)` for a native conversion.
+An untyped `0.5` infers `double` in C and `float` in shaders.
+Explicit types keep their spelling in both outputs. Use `(float expression)` for a native conversion.
 
 ```clojure
 #(include :<> "math.h")
@@ -997,8 +994,8 @@ files. Use the same debug setting as the build being checked.
 
 ## Shared projection
 
-[The projection module](../../src/_common/projection_shared.cjc) uses module-local aliases
-for vector types and operations. For example, `(mix3 a b t)` calls
+[The projection module](../../src/_common/projection_shared.cjc) uses `#define` and `#undef`
+for scalar and vector types and operations. For example, `(mix3 a b t)` calls
 `flex_mix3(a, b, t)` in C and `mix(a, b, t)` in GLSL.
 The [CPU vector helpers](../../src/_common/projection_math.h.cjc)
 implement vector construction, interpolation, normalization and both

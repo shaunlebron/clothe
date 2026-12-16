@@ -22,7 +22,7 @@
         compile-file #(p/shell {:continue true :shutdown p/destroy :out :string :err :string}
                                "bb" (str (file "compile.clj")) (str %) (str out))
         invoke #(compile-file source)
-        function "(defn half-angle :- double [x :- double] (* x 0.5))"
+        function "(defn half-angle :- float [x :- float] (* x 0.5))"
         module (str "(ns flex.camera {:outputs [:h :c :cpp :m :mm :glsl]})\n" function)]
     (doseq [bad [""
                  "(ns flex.camera {:outputs []})"
@@ -59,12 +59,10 @@
       (spit header (replace! current "tools/cjc/compile.clj" "tools/projection/compile.clj"))
       (assert (zero? (:exit (invoke))))
       (assert (= current (slurp header))))
-    ;; Shared GLSL lowers double to float. Match that spelling explicitly in
-    ;; a standalone shader. Metal only has a standalone build.
     (doseq [[kind [_ suffix]] compiler/formats]
       (let [single (fs/file dir (str "camera" suffix ".cjc"))]
         (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
-                          (if (#{:glsl :metal} kind) (str/replace function "double" "float") function)))
+                          function))
         (when (= kind :metal)
           (assert (zero? (:exit (compile-file single))))
           (let [source (slurp (fs/file out "camera.metal"))]
@@ -1694,7 +1692,7 @@ int main(void) {
     (assert (str/includes? header "#include <math.h>\n\n#include <stdbool.h>") header)
     (assert (str/includes? header "static inline double half(double x)") header)
     (assert (str/includes? header "0.5"))
-    (assert (str/starts-with? shader "float half(float x)") shader)
+    (assert (str/starts-with? shader "double half(double x)") shader)
     (assert (str/includes? shader "0.25")))
   (assert (= '[[x y] z] (compiler/read-forms "#?(:c [x y]) #?@(:c [z] :h [ignored])" :c)))
   (assert (= [:glsl] (compiler/read-forms "#?(:c :glsl :glsl :c)" :c)))
@@ -1703,26 +1701,21 @@ int main(void) {
 
 (defn alias-tests []
   (let [source "(ns example {:outputs [:h :glsl]})
-                #?@(:h
-                    [(defalias point Point)
-                     (defalias scale scale-point)]
-
-                    :glsl
-                    [(defalias point vec2)
-                     (defalias scale *)])
-                (defn f :- point [p :- point, x :- double] (scale p x))"
+                #?(:h #(define real double) :glsl #(define real float))
+                #?(:h #(define blend fmax) :glsl #(define blend max))
+                (defn f :- real [x :- real] (blend x 2.0))
+                #(undef blend)
+                #(undef real)"
         [header shader] (map :code (compiler/compile-module (compiler/read-module source) "example.cjc" {}))]
-    (assert (= "Point f(Point p, double x) {\n    return scale_point(p, x);\n}\n" header) header)
-    (assert (= "vec2 f(vec2 p, float x) {\n    return (p * x);\n}\n" shader) shader))
-  (let [[before after] (compiler/read-forms "(short) (defalias short long-name)\n  (short :short \"short\" short.x)")]
-    (assert (= '(short) before))
-    (assert (= '(long-name :short "short" short.x) after))
-    (assert (= [2 4] ((juxt :row :col) (meta (first after)))))
-    (assert (= '[(short)] (compiler/read-forms "(short)"))))
-  (assert (= '[(b c)] (compiler/read-forms "(defalias a b) (defalias b c) (a b)")))
-  (doseq [bad ["(defalias a)" "(defalias a b c)" "(defalias a (f))" "(defalias :a b)"
-               "(defalias a b) (defalias a c)" "(defn f :- void [] (defalias a b))"]]
-    (assert (try (compiler/read-forms bad) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
+    (assert (str/starts-with? header "#define real double\n") header)
+    (assert (str/starts-with? shader "#define real float\n") shader)
+    (assert (str/includes? header "#define blend fmax") header)
+    (assert (str/includes? shader "#define blend max") shader)
+    (doseq [output [header shader]]
+      (assert (str/ends-with? output "#undef real\n") output)
+      (assert (str/includes? output "real f(real x)") output)
+      (assert (str/includes? output "return blend(x, 2.0);") output)
+      (assert (str/includes? output "#undef blend") output))))
 
 (defn check! [dir]
   (alias-tests)

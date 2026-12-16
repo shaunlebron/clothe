@@ -1,8 +1,7 @@
 (ns cjc.compiler
   "Compile typed CJC forms to native code and GLSL."
   (:require [babashka.fs :as fs]
-            [clojure.string :as str]
-            [clojure.walk :as walk]))
+            [clojure.string :as str]))
 
 (load-file (str (fs/path (fs/parent (fs/canonicalize *file*)) "reader.clj")))
 (load-file (str (fs/path (fs/parent (fs/canonicalize *file*)) "dialects.clj")))
@@ -405,7 +404,7 @@
         (case suffix
           "f" 'float
           "l" "long double"
-          "" (if (and (not *shared-types*) (#{:glsl :metal} target)) 'float 'double))))))
+          "" (if (#{:glsl :metal} target) 'float 'double))))))
 
 (defn take-binding [target args form]
   (let [[x sep t init & more] args]
@@ -712,8 +711,8 @@
 
 (defn analyze-callable [{:keys [target native?] :as ctx} env f result params body form]
   (let [[f params] (callable-signature f result params)
-        built-in (cond-> '#{double bool}
-                 (= target :c) (into '[int float])
+        built-in (cond-> '#{double bool float}
+                 (= target :c) (conj 'int)
                  (:native? ctx) (conj 'unsigned))
         valid? #(or (built-in %) (spelled-type? %) (host-name? %)
                     (and (:shader? ctx) (simple-symbol? %))
@@ -742,38 +741,36 @@
 
 (declare type-name)
 
-(defn callback-declaration [target {:keys [result params callback]} id]
-  (str (type-name target result) (when-not (or (:pointer result) (:record result)) " ")
+(defn callback-declaration [{:keys [result params callback]} id]
+  (str (type-name result) (when-not (or (:pointer result) (:record result)) " ")
        "(" callback id ")("
-       (if (empty? params) "void" (str/join ", " (map #(type-name target %) params))) ")"))
+       (if (empty? params) "void" (str/join ", " (map type-name params))) ")"))
 
 (defn cpp-type-id [arg]
   (if (symbol? arg)
     (scoped-name arg)
     (if-let [callback (callback-type arg)]
-      (callback-declaration :c callback "")
+      (callback-declaration callback "")
       (let [t (binding-type arg)]
         (check t "Expected a native C++ type" arg)
-        (type-name :c t)))))
+        (type-name t)))))
 
 (defn template-argument [arg]
   (if (reader/integer-literal? arg) (:text arg) (cpp-type-id arg)))
 
-(defn type-name [target t]
-  (case [target t]
-    [:glsl double] (if *shared-types* "float" "double")
-    (cond
-      (:spelling t) (:spelling t)
-      (:template t) (str (scoped-name (:template t)) "<"
-                         (str/join ", " (map template-argument (:arguments t))) ">")
-      (:reference t) (str (when (:readonly t) "const ") (type-name target (:reference t)) " &")
-      (:qualified t) (str "const " (type-name target (:qualified t)))
-      (:struct t) (str "struct " (identifier (:struct t)))
-      (map? (:pointer t)) (str (type-name target (:pointer t)) (if (:template (:pointer t)) " *" "*"))
-      (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t))
-                        (when-let [ownership (:ownership t)] (str " " ownership)) " *")
-      (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
-      :else (identifier t))))
+(defn type-name [t]
+  (cond
+    (:spelling t) (:spelling t)
+    (:template t) (str (scoped-name (:template t)) "<"
+                       (str/join ", " (map template-argument (:arguments t))) ">")
+    (:reference t) (str (when (:readonly t) "const ") (type-name (:reference t)) " &")
+    (:qualified t) (str "const " (type-name (:qualified t)))
+    (:struct t) (str "struct " (identifier (:struct t)))
+    (map? (:pointer t)) (str (type-name (:pointer t)) (if (:template (:pointer t)) " *" "*"))
+    (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t))
+                      (when-let [ownership (:ownership t)] (str " " ownership)) " *")
+    (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
+    :else (identifier t)))
 
 (declare emit-block declaration)
 (def ^:dynamic *block-indent* "")
@@ -791,9 +788,9 @@
       (case op
         (objc/block cpp/lambda)
         (let [cpp? (= op 'cpp/lambda)]
-          (str (if cpp? "[=]" (str "^" (type-name target result)))
+          (str (if cpp? "[=]" (str "^" (type-name result)))
                "(" (str/join ", " (map #(declaration target %) params)) ")"
-               (when cpp? (str " -> " (type-name target result))) " {\n"
+               (when cpp? (str " -> " (type-name result))) " {\n"
                (emit-block target nil (str *block-indent* "    ") body)
                *block-indent* "}"))
         :message (str "[" (emit-expr target owner) " "
@@ -803,12 +800,12 @@
                         (first labels)) "]")
         :aggregate (str (identifier result) "{" (str/join ", " xs) "}")
         :invoke (call (emit-expr target callee))
-        objc/bridge (str "((__bridge " (type-name target type) ")" a ")")
-        cast (str "((" (type-name target type) ")" a ")")
+        objc/bridge (str "((__bridge " (type-name type) ")" a ")")
+        cast (str "((" (type-name type) ")" a ")")
         addr (str "(&" a ")")
         deref (str "(*" a ")")
         not (str "(!" a ")")
-        init (let [t (type-name target type)]
+        init (let [t (type-name type)]
                (str (if (:template type) t (str "(" t ")")) "{" (str/join ", " xs) "}"))
         if (str "(" a " ? " b " : " t ")")
         unsigned (str "(unsigned)" a)
@@ -852,7 +849,7 @@
       (let [n (:length item)]
         (recur (:element item) (str suffix "[" (if (symbol? n) (identifier n) (:text n)) "]")))
       (let [pointer? (or (:pointer item) (:record item))]
-        (str (when (and (:readonly t) (not pointer?)) "const ") (type-name :c item)
+        (str (when (and (:readonly t) (not pointer?)) "const ") (type-name item)
              (when (and (:readonly t) pointer?) "const ")
              (when-not pointer? " ") name suffix)))))
 
@@ -869,17 +866,17 @@
     (check (= target :c) "Attributes require native declarations" x)
     (str "__attribute__((" (str/join ", " (map identifier names)) ")) ")))
 
-(defn plain-declaration [target x]
+(defn plain-declaration [x]
   (let [t (tag x)]
     (cond
-      (:callback t) (callback-declaration target t (identifier x))
+      (:callback t) (callback-declaration t (identifier x))
       (:element t) (array-declaration (identifier x) t)
       (:element (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
-      :else (str (when-let [q (:arc (meta x))] (str q " ")) (type-name target t)
+      :else (str (when-let [q (:arc (meta x))] (str q " ")) (type-name t)
                  (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
 
 (defn declaration [target x]
-  (str (attributes target x) (plain-declaration target x)
+  (str (attributes target x) (plain-declaration x)
        (when (contains? (meta x) :metal)
          (let [attr (:metal (meta x))]
            (check (and (= :metal target) (string? attr)
@@ -905,7 +902,7 @@
                :doseq (str "for (" (declaration target name) " : " (expr value) ") {\n"
                            (emit-block target file (str indent "    ") body) indent "}")
                :dotimes (let [i (identifier name)
-                              decl (str (type-name target type) " ")
+                              decl (str (type-name type) " ")
                               pad (if gnu89? (str indent "    ") indent)]
                           ;; GNU89 requires the index outside the initializer.
                           ;; A surrounding block preserves the loop's scope.
@@ -941,7 +938,7 @@
                  (nil? value) "return;"
                  (:binding value)
                  (let [x (:binding value)]
-                   (str (type-name target (tag x)) " " (identifier x) " = " (expr (:value value)) ";\n"
+                   (str (type-name (tag x)) " " (identifier x) " = " (expr (:value value)) ";\n"
                         indent "for (;;) {\n" (emit-tail (str indent "    ") (:body value)) indent "}"))
                  :else (str "return " (expr value) ";")))
              "\n")))))
@@ -959,32 +956,7 @@
 
 (def formats (:formats dialects/spec))
 
-;; Replace whole symbols once, keeping the location and metadata of each use.
-(defn- expand-aliases [aliases form]
-  (walk/postwalk
-    (fn [x]
-      (check (not (and (seq? x) (= 'defalias (first x)))) "defalias requires file scope" x)
-      (if-let [target (and (symbol? x) (aliases x))]
-        (with-meta target (meta x))
-        x))
-    form))
-
-(defn read-forms [source & [output]]
-  (let [forms (reader/read-forms source output)]
-    (if-not (str/includes? source "defalias")
-      forms
-      (loop [[form & more :as pending] forms aliases {} body []]
-        (cond
-          (empty? pending) body
-
-          (and (seq? form) (= 'defalias (first form)))
-          (let [[_ alias target] form]
-            (check (and (= 3 (count form)) (simple-symbol? alias) (symbol? target))
-                   "Expected (defalias name target-symbol)" form)
-            (check (not (contains? aliases alias)) "Duplicate alias" alias)
-            (recur more (assoc aliases alias target) body))
-
-          :else (recur more aliases (conj body (expand-aliases aliases form))))))))
+(def read-forms reader/read-forms)
 
 (defn name-vector? [names]
   (and (vector? names) (every? simple-symbol? names)))
@@ -1092,13 +1064,13 @@
     (fn [[globals lines] [op arg & more :as form]]
       (check (or (= :c target)
                  (and (= :metal target) (#{'pp/include 'pp/_include 'pp/define 'pp/undef 'using-namespace 'defstruct 'enum} op))
-                 (and (= target :glsl) (#{'pp/version 'pp/extension 'precision 'pp/include 'pp/_include 'pp/when 'pp/if 'pp/define} op))
+                 (and (= target :glsl) (#{'pp/version 'pp/extension 'precision 'pp/include 'pp/_include 'pp/when 'pp/if 'pp/define 'pp/undef} op))
                  (and (= op 'var) (#{2 3} (count more)) (= :- (first more))))
              "Expected a shader variable" form)
       (case op
         (pp/undef using-namespace)
-        (do (check (and (= :metal target) (simple-symbol? arg) (empty? more))
-                   "Expected one Metal name" form)
+        (do (check (and (or (= op 'pp/undef) (= :metal target)) (simple-symbol? arg) (empty? more))
+                   "Expected one name" form)
             [globals (conj lines (if (= op 'pp/undef)
                                    (str "#undef " (identifier arg) "\n")
                                    (str "using namespace " (identifier arg) ";\n")))])
@@ -1249,8 +1221,8 @@
          "Expected (selector :- result [optional argument] body ...)" form)
   (let [{:keys [name params body]} (analyze-callable ctx (:globals ctx) label result args body form)
         param (first params)]
-    (str "- (" (type-name :c (tag name)) ")" (clojure.core/name label)
-         (when param (str ":(" (type-name :c (tag param)) ")" (identifier param)))
+    (str "- (" (type-name (tag name)) ")" (clojure.core/name label)
+         (when param (str ":(" (type-name (tag param)) ")" (identifier param)))
          " {\n" (emit-block :c nil "    " body) "}\n")))
 
 (defn- emit-forms [target forms {:keys [only debug-file shared? gnu89?] :as options}]
@@ -1262,7 +1234,7 @@
         decls (filter declaration? forms)
         _ (when shared?
             (doseq [decl decls]
-              (check (not (#{'pp/version 'precision 'using 'typedef 'static_assert '_Static_assert 'pp/define} (first decl)))
+              (check (not (#{'pp/version 'precision 'using 'typedef 'static_assert '_Static_assert} (first decl)))
                      "Expected a native-only module" decl)))
         storage (keep #(when (= 'var (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
