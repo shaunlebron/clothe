@@ -400,7 +400,7 @@ the turn and spring state. [Camera](../../src/manifold/Camera.h.cjc)
 documents its writes to that flag and to the channel and slot in Grade.
 The Win64 assembly comparison caught a change in inlining when the
 last template fragment became a standalone header. Use `(defn :static ...)`
-for helpers in this camera and the C89 visibility header. Plain `defn`
+for helpers in this camera and the GNU89 visibility header. Plain `defn`
 leaves linkage to the host language.
 When a template disappears, allow a standalone module to replace an
 old generated section only if its banner names that exact source.
