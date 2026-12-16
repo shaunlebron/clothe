@@ -58,9 +58,8 @@ Add `src/count.h.cjc` with `(ns count.h {:outputs [:h]})` and
 For a single standalone module, `compile.clj` works without configuration.
 
 Use `:modules` to override options by source path. A C host can provide
-a header guard with `:guard`, or bind vector types and functions with
-`:vector-names` in a mixed module. See [the projection targets](../../cjc.edn).
-GLSL uses its built-in vector operations. When a standalone output replaces
+a header guard with `:guard`. The [film target](../../cjc.edn) uses `:only`
+to select one shared function. When a standalone output replaces
 a template whose embedded module changed names, set `:previous-section`
 to its old project-relative CJC path. Generation recognizes that exact
 source marker only after the old source has gone.
@@ -120,10 +119,11 @@ supplies the stem. The namespace does not prefix function names.
 `half-angle` becomes `half_angle` in both files. The header gets
 `static inline` and the shader gets no specifiers.
 
-Use `#?` to select one form by output keyword and `#?@` to splice a
-vector of forms into the surrounding sequence, including at file scope.
-An unmatched conditional contributes no forms. Use the exact output name,
-such as `:h` for a header. Leave a blank line between multiline pairs.
+Use `#?` to select one form by output keyword. For example,
+`#?(:h :static)` contributes a single specifier in a header. Use `#?@`
+to splice the elements of a selected vector into the surrounding forms.
+An unmatched conditional contributes no forms. Leave a blank line between
+multiline branches.
 
 ```clojure
 #?@(:h
@@ -156,6 +156,27 @@ Use floating-point literals such as `0.5` for shared math. Calls may reference
 earlier functions in the file. A native-only function can also call itself
 with its declared signature. This emits an ordinary recursive call.
 Use `loop` and `recur` when iteration is required. Keep class declarations in the host.
+
+### Symbol aliases
+
+`(defalias name target)` replaces an exact symbol in later forms of the
+same module and output. It emits no code. The reader selects output
+branches first, so each output can supply its own aliases.
+
+```clojure
+#?@(:h
+    [(defalias vec2 flex-vec2)
+     (defalias scale2 flex-scale2)]
+
+    :glsl
+    [(defalias scale2 *)])
+```
+
+The expression `(scale2 p s)` now emits `flex_scale2(p, s)` in the header
+and `(p * s)` in GLSL. Each symbol is replaced once. Aliases apply to
+declarations as well as uses, so choose names that local bindings do not
+reuse. Strings, keywords and longer symbols such as `p.x` stay intact.
+Define each alias once at file scope.
 
 ### Native source files
 
@@ -241,8 +262,7 @@ conversion such as `(float elapsed)` when the expression needs a cast.
 For example, `(var x :- unsigned 0)` emits `unsigned x = 0;`.
 The host compiler handles conversions in initializers, calls, arithmetic,
 assignments and returns. Keep an explicit cast when it changes the
-operation, such as `(bit-shift-left (unsigned 1) bit)`. CJC still needs
-the operand type to choose a shared C helper for `mix`.
+operation, such as `(bit-shift-left (unsigned 1) bit)`.
 
 ## Calling native code
 
@@ -250,9 +270,9 @@ A native-only module may call external functions by name in expressions
 and as statements. Provide declarations through an included header or the
 enclosing source file. The native compiler checks external names and arguments.
 CJC checks the number of operands for its operators and the argument
-count for known functions. Shared C/GLSL modules require known functions on both
-targets. Standalone GLSL and Metal calls use the shader compiler's own
-overloads.
+count for known functions. Shared modules can also call functions supplied
+by each host. Use a reader conditional when the names differ. Each target
+compiler checks that the function exists and resolves overloads.
 
 ```clojure
 (var distance :- float (sqrtf squared))
@@ -730,8 +750,8 @@ compares the entire baker output with the checked-in table.
   branch for an early exit. See the [zoom module](../../src/_common/zoom.h.cjc) for a bounded
   search using both forms. Its host supplies the struct definition.
   Use `(break)` and `(continue)` inside a `while`. Comparisons between native
-  numeric types use C conversions. Use variables or literals for the
-  first argument of scalar C `mix` and the argument of shared GLSL `sinh`. These expansions repeat the argument.
+  numeric types use C conversions. Shared GLSL expands `sinh` into two
+  exponentials, so its argument must be a variable or a literal.
   Bind more complex expressions in a `let` first.
 - A native function can end in a `loop` with one typed accumulator,
   as in `(loop [i 1] (if (< i n) (recur (* i 2)) i))`. A tail
@@ -977,8 +997,10 @@ files. Use the same debug setting as the build being checked.
 
 ## Shared projection
 
-[The projection module](../../src/_common/projection_shared.cjc) uses the same
-declaration. The [CPU vector helpers](../../src/_common/projection_math.h.cjc)
+[The projection module](../../src/_common/projection_shared.cjc) uses module-local aliases
+for vector types and operations. For example, `(mix3 a b t)` calls
+`flex_mix3(a, b, t)` in C and `mix(a, b, t)` in GLSL.
+The [CPU vector helpers](../../src/_common/projection_math.h.cjc)
 implement vector construction, interpolation, normalization and both
 stereographic maps. GLSL retains its own rear-hemisphere handling.
 Use `bb tools/cjc/generate.clj` to regenerate the

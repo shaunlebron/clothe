@@ -1,7 +1,8 @@
 (ns cjc.compiler
   "Compile typed CJC forms to native code and GLSL."
   (:require [babashka.fs :as fs]
-            [clojure.string :as str]))
+            [clojure.string :as str]
+            [clojure.walk :as walk]))
 
 (load-file (str (fs/path (fs/parent (fs/canonicalize *file*)) "reader.clj")))
 (load-file (str (fs/path (fs/parent (fs/canonicalize *file*)) "dialects.clj")))
@@ -18,20 +19,13 @@
 
 (defn tag [x] (:tag (meta x)))
 
-;; Signatures put the result first. Native functions can also call themselves.
-(def builtins
-  '{vec2 [vec2 double double] vec3 [vec3 double double double]
-    normalize [vec3 vec3]})
-
 (def shared-math
-  '{sin [double double] cos [double double] tan [double double]
-    atan [double double] sinh [double double] atan2 [double double double]
-    min [double double double] max [double double double]})
+  '{sin 1 cos 1 tan 1 atan 1 sinh 1 atan2 2 min 2 max 2})
 
 ;; Keep reserved forms and forward references out of the host-call fallback.
-(defn external-call? [{:keys [native? declared]} op]
-  (and native? (simple-symbol? op)
-       (not (or (builtins op) (dialects/heads op)
+(defn external-call? [{:keys [declared]} op]
+  (and (simple-symbol? op)
+       (not (or (dialects/heads op)
                 (#{'ns 'include 'import 'enum 'defstruct 'extern 'cast 'do 'let 'loop 'recur 'return
                    'doseq 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op)))
        (not (declared (identifier op)))))
@@ -40,10 +34,8 @@
   (when (and (seq? t) (= 'struct (first t)) (= 2 (count t)) (simple-symbol? (second t)))
     {:struct (second t)}))
 
-;; Native type names come from the translation unit. Keep CJC's own types
-;; distinct, especially the vectors with target-specific operations.
 (defn host-name? [t]
-  (and (simple-symbol? t) (not (#{'void 'bool 'int 'unsigned 'float 'double 'vec2 'vec3} t))))
+  (and (simple-symbol? t) (not (#{'void 'bool 'int 'unsigned 'float 'double} t))))
 
 (defn typedef-name [t]
   (when (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (host-name? (second t)))
@@ -140,55 +132,36 @@
 (def bit-operators
   '{bit-and "&" bit-or "|" bit-xor "^" bit-shift-left "<<" bit-shift-right ">>"})
 
-;; Check operator shape. Only shared math needs a result type to choose
-;; between scalar arithmetic and the host's vector helpers.
-(defn call-result [{:keys [native? functions target] :as ctx} op nodes]
-  (let [n (count nodes)
-        a (:type (first nodes))]
-    (case op
-      (and or) (when (<= 2 n) :native)
-      (+ - * /) (when (or (<= 2 n) (and (= '- op) (= n 1)))
-                  (cond
-                    (= a 'vec2) (when (and (= '* op) (= n 2)) 'vec2)
-                    (= a 'double) 'double
-                    :else :native))
-      (addr deref not bit-not) (when (and native? (= n 1)) :native)
-      (unsigned double) (when (and native? (= n 1)) op)
-      (int float) (when (and (= :c target) (= n 1)) :native)
-      (bit-and bit-or bit-xor bit-shift-left bit-shift-right)
-      (when (and native? (= n 2)) :native)
-      (quot rem < > <= >= = not=) (when (= n 2) :native)
-      if (when (= n 3) (:type (second nodes)))
-      mix (when (and (= n 3) (= a (:type (second nodes))) (#{'double 'vec2 'vec3} a)) a)
-      (if-let [[result & params] (functions op)]
-        (when (= n (count params)) result)
-        (when (external-call? ctx op) :native)))))
+(defn valid-call? [{:keys [native? functions target] :as ctx} op n]
+  (case op
+    (and or + * /) (<= 2 n)
+    - (pos? n)
+    (addr deref not bit-not unsigned double) (and native? (= n 1))
+    (int float) (and (= target :c) (= n 1))
+    (bit-and bit-or bit-xor bit-shift-left bit-shift-right) (and native? (= n 2))
+    (quot rem < > <= >= = not=) (= n 2)
+    if (= n 3)
+    (if-let [arity (get functions op)]
+      (= n arity)
+      (external-call? ctx op))))
 
 (defn member [owner selector]
   (let [[_ access field] (re-matches #"(->|\.)([a-zA-Z_][a-zA-Z0-9_-]*)" (str selector))]
     (check field "Expected .field or ->field" selector)
-    {:owner owner :access access :field (symbol field) :type :native}))
+    {:owner owner :access access :field (symbol field)}))
 
 (defn check-fresh [env x]
-  (check (not (some #{(identifier x)} (map identifier (keys env)))) "Duplicate variable" x))
+  (check (not (some #{(identifier x)} (map identifier env))) "Duplicate variable" x))
 
-(defn variable [{:keys [target native? shader?]} locals form]
+(defn variable [{:keys [target native?]} locals form]
   (let [[root & path] (str/split (str form) #"(?=->|\.)")
-        x (symbol root)
-        t (or (locals x)
-              (when native?
-                ;; A different spelling of a binding (x-y vs x_y) cannot bypass its checks.
-                (check-fresh locals x)
-                :native))]
-    (check t "Unknown variable" form)
-    (reduce (fn [owner selector]
-              (cond
-                (and (not shader?) (= 'vec2 (:type owner)) (#{".x" ".y"} selector))
-                (assoc (member owner selector) :type 'double)
-                (or (and (= target :c) (not (#{'vec2 'vec3} (:type owner))))
-                    (and (or shader? (:spelling (:type owner))) (str/starts-with? selector "."))) (member owner selector)
-                :else (check false "Invalid shader selector" form)))
-            {:type (or (:reference t) (:qualified t) t) :name x} path)))
+        x (symbol root)]
+    (when-not (contains? locals x)
+      (check native? "Unknown variable" form)
+      (check-fresh locals x))
+    (when-not (= target :c)
+      (check (every? #(str/starts-with? % ".") path) "Invalid shader selector" form))
+    (reduce member {:name x} path)))
 
 (declare analyze-call analyze-callable expression binding-type)
 
@@ -199,11 +172,11 @@
       (fn [owner step]
         (if (and (simple-symbol? step) (re-find #"^(?:\.|->)" (name step)))
           (member owner step)
-          {:owner owner :index (expression ctx env step) :type :native}))
+          {:owner owner :index (expression ctx env step)}))
       (expression ctx env receiver) path)))
 
 ;; A standalone shader uses its own builtins and overloaded operators.
-;; Keep shared math on the checked path so its C translations remain valid.
+;; Shared modules use the ordinary expression parser for portable scalar math.
 (defn shader-expression [ctx env form]
   (let [expr #(expression ctx env %)]
     (cond
@@ -253,20 +226,20 @@
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
     (and (seq? form) (= 'cond (first form))) (expression ctx locals (expand-cond form true))
-    (:shader? ctx) (assoc (shader-expression ctx locals form) :type :native)
+    (:shader? ctx) (shader-expression ctx locals form)
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
     (reader/native-string? form)
     (do (check (:native? ctx) "Prefixed strings require a native module" form)
         (update (expression ctx locals (:text form)) :value #(str (:prefix form) %)))
     (and (:native? ctx) (string? form))
     (do (check (re-matches #"[ -~\n\t\r]*" form) "Expected printable ASCII or a line break or tab" form)
-        {:type :native :value (str/replace (pr-str form) "?" "\\?")})
-    (and (:native? ctx) (boolean? form)) {:type 'bool :value (str form)}
+        {:value (str/replace (pr-str form) "?" "\\?")})
+    (and (:native? ctx) (boolean? form)) {:value (str form)}
     (reader/numeric-literal? form)
     (let [{:keys [suffix magnitude text]} form]
       (check (or (:native? ctx) (and (empty? suffix) (or (= target :c) (not magnitude))))
              "Use unsuffixed floating-point literals in shared math" form)
-      {:type (cond magnitude :native (= suffix "f") 'float :else 'double) :value text})
+      {:value text})
     (symbol? form) (variable ctx locals form)
     (and (= target :c) (seq? form) (#{'get 'get-in} (first form)))
     (do (check (= 3 (count form)) "Expected receiver and selector or path" form)
@@ -288,20 +261,16 @@
     :else (check false "Expected a number, variable or call" form)))
 
 (defn named-call [ctx locals [op & args :as form] statement?]
-  (let [nodes (mapv #(expression ctx locals %) args)
-        result (call-result ctx op nodes)]
-    (check result (str "Invalid call " op " with " (count args) " arguments") form)
-    (when statement?
-      (check (or (get (:functions ctx) op) (external-call? ctx op))
-             "Expected a function call" form))
-    ;; Only the arguments repeated by the target expansion need a binding.
-    (let [repeated (cond
-                     (and (= :c (:target ctx)) (= op 'mix) (= result 'double)) (take 1 nodes)
-                     (and (= :glsl (:target ctx)) (= op 'sinh)) nodes)]
-      (doseq [node repeated]
-        (check (or (:name node) (:value node))
-               (str "Bind the repeated argument of " op " to a local first") form)))
-    {:type result :op op :args nodes}))
+  (check (valid-call? ctx op (count args)) (str "Invalid call " op " with " (count args) " arguments") form)
+  (when statement?
+    (check (or (get (:functions ctx) op) (external-call? ctx op))
+           "Expected a function call" form))
+  (let [nodes (mapv #(expression ctx locals %) args)]
+    ;; GLSL expands sinh into two exponentials.
+    (when (and (= :glsl (:target ctx)) (= op 'sinh))
+      (check (or (:name (first nodes)) (:value (first nodes)))
+             "Bind the repeated argument of sinh to a local first" form))
+    {:op op :args nodes}))
 
 (defn objc-label? [label]
   (and (simple-keyword? label) (re-matches #"[A-Za-z_]\w*" (name label))))
@@ -324,7 +293,7 @@
         ;; Loop exits and returns belong to this block.
         (let [inner (dissoc ctx :in-loop)
               node (analyze-callable inner locals op result params body form)]
-          {:op op :type :native :result (tag (:name node))
+          {:op op :result (tag (:name node))
            :params (:params node) :body (:body node)}))
 
       (#{'objc/selector 'objc/send} op)
@@ -344,23 +313,22 @@
                  "Expected #[:method] or #[:label _ ...]"
                  "Expected #[receiver :method] or #[receiver :label value ...]") form)
         (if selector?
-          {:type :native
-           :value (str "@selector(" (if unary? (name (first labels))
-                                      (apply str (map #(str (name %) ":") labels))) ")")}
-          {:op :message :type :native :owner (expression ctx locals (first args))
+          {:value (str "@selector(" (if unary? (name (first labels))
+                        (apply str (map #(str (name %) ":") labels))) ")")}
+          {:op :message :owner (expression ctx locals (first args))
            :labels (mapv name labels)
            :args (mapv #(expression ctx locals %) (concat values (rest tail)))}))
 
       (= op 'cpp/new)
       (let [[t & values] args]
         (check (and (:native? ctx) (simple-symbol? t)) "Expected a native type name" form)
-        {:op :invoke :type :native :callee {:value (str "new " (identifier t))}
+        {:op :invoke :callee {:value (str "new " (identifier t))}
          :args (mapv #(expression ctx locals %) values)})
 
       (namespace op)
       (do
         (check (:native? ctx) "Qualified calls require a native-only module" form)
-        {:op :invoke :type :native
+        {:op :invoke
          :callee {:value (scoped-name op)}
          :args (mapv #(expression ctx locals %) args)})
 
@@ -369,7 +337,7 @@
         (check (:native? ctx) "Selected calls require a native-only module" form)
         (when explicit?
           (check (<= 2 (count args)) "Expected a receiver and selector or path" form))
-        {:op :invoke :type :native
+        {:op :invoke
          :callee (if explicit? (selection ctx locals form) (variable ctx locals op))
          :args (mapv #(expression ctx locals %) (if explicit? (drop 2 args) args))})
       :else (named-call ctx locals form statement?))))
@@ -472,7 +440,7 @@
         value (expression ctx env init)]
     (check (or (:native? ctx) (not (or (:arc (meta x)) (:template t) (:pointer t) (:record t) (:reference t))))
            "Expected a native-only module" x)
-    [(assoc env x t) {:op :declare :name x :value value :source x}]))
+    [(conj env x) {:op :declare :name x :value value :source x}]))
 
 (defn loop-binding [ctx env [_ items _ :as form]]
   (check (and (= 3 (count form)) (vector? items)) "Expected one loop binding and body" form)
@@ -480,31 +448,31 @@
     (bind-local ctx env x init)))
 
 ;; A native loop has one accumulator. Only a tail branch can jump back.
-(defn loop-tail [ctx env x result form]
+(defn loop-tail [ctx env x form]
   (let [op (when (seq? form) (first form))]
     (case op
-      cond (loop-tail ctx env x result (expand-cond form true))
+      cond (loop-tail ctx env x (expand-cond form true))
       let (let [[scope {:keys [name value]}] (loop-binding ctx env form)]
             {:binding name :value value
-             :body (loop-tail ctx scope x result (last form))})
+             :body (loop-tail ctx scope x (last form))})
       if (let [[_ test yes no] form
                pred (expression ctx env test)]
            (check (= 4 (count form)) "Invalid loop condition" form)
-           (let [a (loop-tail ctx env x result yes)
-                 b (loop-tail ctx env x result no)]
+           (let [a (loop-tail ctx env x yes)
+                 b (loop-tail ctx env x no)]
              (if (and (:return a) (:return b))
-               {:return {:op 'if :type result :args [pred (:return a) (:return b)]}}
+               {:return {:op 'if :args [pred (:return a) (:return b)]}}
                {:test pred :yes a :no b})))
       recur (do (check (= 2 (count form)) "Invalid recur" form)
                 {:update x :value (expression ctx env (second form))})
       {:return (expression ctx env form)})))
 
-(defn analyze-result [ctx env f form]
+(defn analyze-result [ctx env form]
   (if (and (seq? form) (= 'loop (first form)))
     (do (check (= :c (:target ctx)) "Expected a native loop" form)
         (let [[scope {:keys [name value]}] (loop-binding ctx env form)]
-          {:type (tag f) :binding name :value value
-           :body (loop-tail ctx scope name (tag f) (last form))}))
+          {:binding name :value value
+           :body (loop-tail ctx scope name (last form))}))
     (expression ctx env form)))
 
 (defn value-name? [t]
@@ -595,7 +563,7 @@
                "Expected [item :- type, collection] and a body" form)
         (check-fresh env x)
         {:op :doseq :name (vary-meta x assoc :tag t) :value (expression ctx env items)
-         :body (analyze-block (assoc ctx :in-loop true) (assoc env x t)
+         :body (analyze-block (assoc ctx :in-loop true) (conj env x)
                               (if (seq more)
                                 [(with-meta (list* 'doseq (vec more) body) (meta form))]
                                 body))})
@@ -610,7 +578,7 @@
         (check-fresh env i)
         {:op :dotimes :name i :type index-type :bound (if (symbol? bound) (identifier bound) (:text bound))
          :gnu89? (:gnu89? ctx)
-         :body (analyze-block (assoc ctx :in-loop true) (assoc env i index-type)
+         :body (analyze-block (assoc ctx :in-loop true) (conj env i)
                               (if (seq pairs)
                                 [(with-meta (list* op (vec pairs) body) (meta form))]
                                 body))})
@@ -683,7 +651,7 @@
               (into nodes block))))
         ;; A naked adapter supplies its own return instruction or tail jump.
         (and returning (not (and (= op 'asm) (some #{'naked} (:attributes (meta returning))))))
-        (let [result (analyze-result ctx env returning form)]
+        (let [result (analyze-result ctx env form)]
           (conj nodes {:op :return :value result :source form}))
         (and binding? (= 5 (count form)) (= :- (nth form 2))
              (vector? spec))
@@ -691,7 +659,7 @@
               t (array-type spec)]
           (check (and (or (:native? ctx) (= :metal (:target ctx))) (simple-symbol? x) (not (tag x))) "Expected native array" form)
           (check-fresh env x)
-          (recur (assoc env x t) more
+          (recur (conj env x) more
                  (conj nodes {:op :declare :name (vary-meta x assoc :tag t)
                               :value (array-init ctx env t values form) :source form})))
         (and binding? (= 4 (count form)) (= :- (nth form 2)))
@@ -700,7 +668,7 @@
           (check (and (or (:native? ctx) (:shader? ctx)) (simple-symbol? x) t (not= 'void t)
                       (not (and (:element t) (:readonly t))) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
-          (recur (assoc env x t) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
+          (recur (conj env x) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
                                                     :source form})))
         binding?
         (let [[x init] (single-binding (:target ctx) (rest form) form)
@@ -742,13 +710,14 @@
     [(vary-meta f assoc :tag result)
      (typed-names f params)]))
 
-(defn analyze-callable [{:keys [target scalar-only? native?] :as ctx} env f result params body form]
+(defn analyze-callable [{:keys [target native?] :as ctx} env f result params body form]
   (let [[f params] (callable-signature f result params)
         built-in (cond-> '#{double bool}
-                 (not scalar-only?) (into '#{vec2 vec3})
                  (= target :c) (into '[int float])
                  (:native? ctx) (conj 'unsigned))
-        valid? #(or (built-in %) (spelled-type? %) (and (:shader? ctx) (simple-symbol? %)) (and (:native? ctx) (or (:struct %) (:template %) (:pointer %) (:record %) (host-name? %))))
+        valid? #(or (built-in %) (spelled-type? %) (host-name? %)
+                    (and (:shader? ctx) (simple-symbol? %))
+                    (and native? (or (:struct %) (:template %) (:pointer %) (:record %))))
         ids (map identifier params)]
     (check (or (valid? (tag f))
                (and (or (= target :c) (:shader? ctx)) (= 'void (tag f)))) "Invalid return type" f)
@@ -760,8 +729,8 @@
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
     {:name f :params params :source form
      :body (analyze-block (cond-> (assoc ctx :return-type (tag f))
-                            (and native? (= 'defn (first form))) (assoc-in [:functions f] (mapv tag (cons f params))))
-                          (merge env (zipmap params (map tag params)))
+                            (and native? (= 'defn (first form))) (assoc-in [:functions f] (count params)))
+                          (into env params)
                           body (when-not (= 'void (tag f)) f))}))
 
 (defn analyze [{:keys [dialect] :as ctx} form]
@@ -770,14 +739,6 @@
         {f :name result :type :keys [params body]} (dialects/parse rule form)]
     (check (not (#{'call 'call-in} f)) "Reserved call form" f)
     (analyze-callable ctx (:globals ctx) f result params body form)))
-
-;; Shared vector operations bind to the embedding C host. GLSL has built-ins.
-(def ^:dynamic *vector-names* {})
-
-(defn vector-name [op]
-  (let [x (*vector-names* op)]
-    (check x (str "Missing C :vector-names entry " op) op)
-    (identifier x)))
 
 (declare type-name)
 
@@ -801,8 +762,6 @@
 (defn type-name [target t]
   (case [target t]
     [:glsl double] (if *shared-types* "float" "double")
-    [:c vec2] (vector-name :vec2)
-    [:c vec3] (vector-name :vec3)
     (cond
       (:spelling t) (:spelling t)
       (:template t) (str (scoped-name (:template t)) "<"
@@ -815,13 +774,6 @@
                         (when-let [ownership (:ownership t)] (str " " ownership)) " *")
       (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
       :else (identifier t))))
-
-(defn c-name [op]
-  (case op
-    vec2 (vector-name :make2)
-    vec3 (vector-name :make3)
-    normalize (vector-name :normalize)
-    nil))
 
 (declare emit-block declaration)
 (def ^:dynamic *block-indent* "")
@@ -872,19 +824,12 @@
         int (str "(int)" a)
         float (str "(float)" a)
         (min max) (call (if (and c? *shared-types*) (str "f" op) (str op)))
-        (+ * - / > < <= >=) (cond
-                        (and c? (= type 'vec2)) (call (vector-name :scale2))
-                        (nil? b) (str "(-" a ")")
-                        :else (str "(" (str/join (str " " op " ") xs) ")"))
-        mix (if c?
-              (case type
-                double (str "(" a " + " t " * (" b " - " a "))")
-                vec2 (call (vector-name :mix2))
-                vec3 (call (vector-name :mix3)))
-              (call "mix"))
+        (+ * - / > < <= >=) (if (nil? b)
+                              (str "(-" a ")")
+                              (str "(" (str/join (str " " op " ") xs) ")"))
         sinh (if c? (call "sinh") (str "((exp(" a ") - exp(-(" a "))) * 0.5)"))
         atan2 (call (if c? "atan2" "atan"))
-        (call (or (and c? (c-name op)) (identifier op)))))))
+        (call (identifier op))))))
 
 (defn emit-tail [indent {:keys [binding value body test yes no update return]}]
   (let [deeper (str indent "    ")]
@@ -1014,7 +959,32 @@
 
 (def formats (:formats dialects/spec))
 
-(def read-forms reader/read-forms)
+;; Replace whole symbols once, keeping the location and metadata of each use.
+(defn- expand-aliases [aliases form]
+  (walk/postwalk
+    (fn [x]
+      (check (not (and (seq? x) (= 'defalias (first x)))) "defalias requires file scope" x)
+      (if-let [target (and (symbol? x) (aliases x))]
+        (with-meta target (meta x))
+        x))
+    form))
+
+(defn read-forms [source & [output]]
+  (let [forms (reader/read-forms source output)]
+    (if-not (str/includes? source "defalias")
+      forms
+      (loop [[form & more :as pending] forms aliases {} body []]
+        (cond
+          (empty? pending) body
+
+          (and (seq? form) (= 'defalias (first form)))
+          (let [[_ alias target] form]
+            (check (and (= 3 (count form)) (simple-symbol? alias) (symbol? target))
+                   "Expected (defalias name target-symbol)" form)
+            (check (not (contains? aliases alias)) "Duplicate alias" alias)
+            (recur more (assoc aliases alias target) body))
+
+          :else (recur more aliases (conj body (expand-aliases aliases form))))))))
 
 (defn name-vector? [names]
   (and (vector? names) (every? simple-symbol? names)))
@@ -1100,7 +1070,7 @@
     (if suffix (fs/strip-ext stem) stem)))
 
 (defn file-expression [target globals value]
-  (let [ctx {:target target :native? (= target :c) :shader? (#{:metal :glsl} target) :functions builtins :declared #{}}]
+  (let [ctx {:target target :native? (= target :c) :shader? (#{:metal :glsl} target) :functions {} :declared #{}}]
     (emit-expr target (expression ctx globals value))))
 
 (defn enum-entry [target globals entry]
@@ -1187,7 +1157,7 @@
                  "Expected a native storage declaration" form)
           (check-fresh globals arg)
           (when (specified? form :constexpr) (check initialized? "Expected a constexpr initializer" form))
-          [(assoc globals arg t)
+          [(conj globals arg)
            (conj lines (str (specifiers form) (when constant-type "const ") (declaration target x)
                             (when initialized?
                               (str " = " (file-expression target globals value)))
@@ -1259,7 +1229,7 @@
         (let [entries (mapv #(enum-entry target globals %) (rest form))
               names (map first entries)]
           (check (seq names) "Expected enum constants" form)
-          [(reduce (fn [env x] (check-fresh env x) (assoc env x 'int)) globals names)
+          [(reduce (fn [env x] (check-fresh env x) (conj env x)) globals names)
            (conj lines (str "enum { " (str/join ", " (map second entries)) " };\n"))])))
     [globals []] forms))
 
@@ -1283,7 +1253,7 @@
          (when param (str ":(" (type-name :c (tag param)) ")" (identifier param)))
          " {\n" (emit-block :c nil "    " body) "}\n")))
 
-(defn- emit-forms [target forms {:keys [externs only standalone debug-file shared? gnu89?] :as options}]
+(defn- emit-forms [target forms {:keys [only debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use Name* for a native pointer or (> Name struct *) for a struct tag" :native-types)
   (let [forms (map declaration-form forms)
         declarations #{'using-namespace 'pp/undef 'pp/extension 'pp/version 'precision 'pp/when 'pp/if 'pp/define 'pp/include 'pp/_include 'pp/import 'using 'typedef 'static_assert '_Static_assert
@@ -1304,19 +1274,15 @@
                                        'pp/include 'pp/import 'pp/define} (first %)) decls)))
            "Expected a function, declaration or header" forms)
     (loop [forms forms
-           ctx (let [scalar-only? (and standalone (= :c target) (empty? *vector-names*))]
-                 {:target target :globals {}
-                  :dialect (if (and (= target :glsl) (not (:shader-module? options)))
-                             :shared-glsl
-                             (or (:dialect options) target))
-                  :shader? (:shader-module? options)
-                  :scalar-only? scalar-only? :gnu89? gnu89?
-                  :native? native?
-                  :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
-                                                (identifier (second %)))) forms)
-                  :functions (cond-> (merge builtins externs)
-                               (not native?) (merge shared-math)
-                               scalar-only? (dissoc 'vec2 'vec3))})
+           ctx {:target target :globals #{}
+                :dialect (if (and (= target :glsl) (not (:shader-module? options)))
+                           :shared-glsl
+                           (or (:dialect options) target))
+                :shader? (:shader-module? options)
+                :gnu89? gnu89? :native? native?
+                :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
+                                              (identifier (second %)))) forms)
+                :functions (if native? {} shared-math)}
            output []]
       (cond
         (empty? forms) (str/join "\n" output)
@@ -1359,14 +1325,13 @@
           (check-fresh (:globals ctx) name)
           (check (or (= :metal target)
                      (not (some #(= (identifier name) (identifier %)) (keys (:functions ctx))))) "Duplicate function" name)
-          (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
+          (recur (next forms) (assoc-in ctx [:functions name] (count params))
                  (cond-> output
                    (or (nil? only) (only name))
                    (conj (emit-function target (when (= target :c) debug-file) fn-node)))))))))
 
 (defn emit [target forms options]
-  (binding [*vector-names* (or (:vector-names options) {})
-            *shared-types* (:shared? options)]
+  (binding [*shared-types* (:shared? options)]
     (if-let [[test yes no] (module-choice forms)]
       (do (check (and (= target :c) (not (:shared? options)))
                  "Module alternatives require a native-only target" (first forms))

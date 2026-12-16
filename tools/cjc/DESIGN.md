@@ -217,30 +217,23 @@ the same principle to Metal. Do not infer another language's API from
 a familiar function name. Preserve special translations only where the
 source explicitly shares math or a documented existing rule requires it.
 
-At the start of the [shader migration](../../goals/_done/migrate-shaders.md),
-[projection_shared.cjc](../../src/_common/projection_shared.cjc) was the only
-production module declaring both C and GLSL. Seven names account for 14
-calls with target-dependent output. The vector helper names come from
-`cjc.edn`.
+[Shared projection](../../src/_common/projection_shared.cjc) defines aliases
+for vector types, constructors and operations in a single reader conditional.
+The shared formulas use `mix2`, `mix3` and `scale2` to make the intended
+operation explicit. The compiler has no table of projection helpers.
 
-| Source | Calls | C | GLSL |
-| --- | ---: | --- | --- |
-| `mix` | 5 | Scalar arithmetic or `flex_mix2` / `flex_mix3` | `mix` |
-| `normalize` | 3 | `flex_normalize` | `normalize` |
-| `vec3` | 2 | `flex_make3` | `vec3` |
-| `vec2` | 1 | `flex_make2` | `vec2` |
-| `max` | 1 | `fmax` | `max` |
-| `atan2` | 1 | `atan2` | `atan` |
-| `sinh` | 1 | `sinh` | Difference of exponentials |
+| Operation | C header | GLSL |
+| --- | --- | --- |
+| Vector type | `flex_vec2`, `flex_vec3` | `vec2`, `vec3` |
+| Construction | `flex_make2`, `flex_make3` | `vec2`, `vec3` |
+| Vector interpolation | `flex_mix2`, `flex_mix3` | `mix` |
+| Scale | `flex_scale2` | `*` |
+| Normalize | `flex_normalize` | `normalize` |
 
-One vector multiplication also calls `flex_scale2` in C. Shared math
-lowers `double` to GLSL `float`. The C-only [resolution module](../../src/_common/resolution.h.cjc)
-now spells out its integer comparison and six single-precision calls.
-The generated comparison gained parentheses. The calls, argument order
-and precision stayed identical. Native `abs`, `min` and `max` can resolve
-to different overloads, so leave them to the host. Keep shared signatures
-with the existing shared math selection. The dialect registry currently
-describes declarations and statements, not expression signatures.
+The compiler still translates shared scalar math. Shared `double` emits
+GLSL `float`, shared `min` and `max` call C `fmin` and `fmax`, and GLSL
+uses two-argument `atan` for `atan2` and a difference of exponentials for
+`sinh`. Native modules use the host's math names directly.
 
 Five Metal programs include the [same adapter](../../src/_common/adapter.metal.cjc)
 before using the shared GLSL. It supplies vector aliases, radians and
@@ -266,7 +259,7 @@ existing meaning before choosing syntax.
 | Question | Decision |
 | --- | --- |
 | What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. CJC adds no runtime, allocator or collection model. |
-| What should CJC know? | Lexical scope, source positions, declaration types and operations that change meaning by target. Retain enough type information to choose a correct translation. |
+| What should CJC know? | Lexical scope, source positions, declaration syntax and function arity. The target compilers resolve expression types. |
 | Who understands a host header? | Its native compiler. CJC accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
 | Where do declaration types come from? | Only direct literals supply a type in `var`, `let` and `loop`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
@@ -274,14 +267,11 @@ existing meaning before choosing syntax.
 | Can every form target every language? | A module requesting both C and GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Use `#[...]` in Objective-C hosts. Keep C++ template definitions native. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
-For example, the same `mix` in [projection](../../src/_common/projection_shared.cjc)
-can become GLSL `mix`, scalar C arithmetic or a vector helper. Preserve the
-original operation order where rounding matters. The [CPU vector blend](../../src/_common/projection_math.h.cjc)
-uses `(1-t)*a + t*b` while the scalar expansion uses `a + t*(b-a)`. This is where
-type information buys something. Calling an existing C function named
-`fminf` needs no such decision. Check arity for known functions and
-leave argument conversion to the host. For example,
-`(var t 0f)` and `(var next :- float (+ t 1f))` both declare floats.
+Preserve the original operation order where rounding matters. The
+[CPU vector blend](../../src/_common/projection_math.h.cjc) uses
+`(1-t)*a + t*b`. The latitude function writes `a + t*(b-a)` explicitly
+in its C branch and calls `mix` in GLSL. The C branch reuses a local
+latitude so it computes the expensive expression once.
 
 Keep native data layouts beside their operations. The CPU vector helpers
 use anonymous typedefs while the inverse mapping takes a pointer to a
@@ -443,8 +433,7 @@ protect a CJC guarantee, or repeat something the host already checks?
   `View*` for `View *` and `(> camera struct *)` for `struct camera *`.
   A pointer adds a star to the type the author wrote. Only an explicit
   `struct` adds the tag keyword, just as for values and array elements.
-  Generating either spelling requires no knowledge of host headers. Keep
-  shared vector signatures where they choose a C helper or GLSL operation.
+  Generating either spelling requires no knowledge of host headers.
 - **References and const values.** C++ permits both `int &` and
   `Count &` for an alias of `int`. Keep the constructor on the declaration
   and emit reads directly. Emit assignments to
@@ -477,10 +466,15 @@ without rewriting source text before parsing. Source spans use one-based
 rows and columns with an exclusive end.
 
 The reader selects `#?` and `#?@` branches per output before analysis.
-A splice uses a vector so a keyword such as `:static` in the body stays
-distinct from the next output name. The host preprocessor still selects
-`#(if ...)` branches. Keep evaluation and user-defined reader macros out
-of the reader.
+Each output keyword pairs with one form. With `#?@`, that form must be
+a vector whose elements splice into the surrounding sequence. For
+example, `#?@(:h [:static :inline])` contributes two specifiers.
+The host preprocessor still selects `#(if ...)` branches.
+
+After selection, file-scope `defalias` forms substitute whole symbols
+in subsequent forms of the same output. Keep source locations at the
+use site. A single substitution per symbol prevents recursive expansion.
+Aliases have no parameters and evaluate no code.
 
 ## Build targets
 

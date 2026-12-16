@@ -41,8 +41,7 @@
                    "(ns flex.camera.c {:outputs [:c]}) (var :static x :- int) (defn g :- int [x :- int] x)"
                    "(ns flex.camera.cpp {:outputs [:c]})"
                    "(ns flex.camera.cpp {:outputs [:cpp]})"
-                   "(ns flex.camera {:outputs [:c :glsl]})"
-                   "(ns flex.camera.c {:outputs [:c]}) (defn f :- vec2 [x :- double] (vec2 x x))"]]
+                   "(ns flex.camera {:outputs [:c :glsl]})"]]
         (spit single (str bad "\n" function))
         (assert (not (zero? (:exit (compile-file single)))))
         (assert (not (fs/exists? out)))))
@@ -767,8 +766,8 @@ int main(void) {
           (assert (and (pos? exit) (str/includes? err "arguments")) err))))
     (let [module (compiler/read-module
                    "(ns calls {:outputs [:h :glsl]}) (defn f :- double [] (unknown))")]
-      (assert (try (compiler/compile-module module "calls.cjc" {:standalone true}) false
-                   (catch clojure.lang.ExceptionInfo e (= :h (:output (ex-data e)))))))))
+      (doseq [{:keys [code]} (compiler/compile-module module "calls.cjc" {:standalone true})]
+        (assert (str/includes? code "return unknown();") code)))))
 
 (defn host-tests [dir]
   (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:h] " %1 "})\n" %2))
@@ -1142,7 +1141,7 @@ int main(void) {
                              [:c "(defn f :- float [] 0.5M)"]
                              [:glsl "(defn f :- double [] (float 1f))"]
                              [:glsl "(defn f :- double [] 0xFFULL)"]
-                             [:glsl "(defn f :- double [] (fminf 1.0 2.0))"]]]
+                             [:glsl "(defn f :- double [] (atan2 1.0))"]]]
       (assert (try (compiler/emit target (compiler/read-forms source) {}) false
                    (catch clojure.lang.ExceptionInfo _ true)) source))))
 
@@ -1161,7 +1160,7 @@ int main(void) {
                         ["1e-5" "double"] [".5F" "float"]]]
     (let [code (compiler/emit :c (compiler/read-forms (str "(var x " token ")")) {})]
       (assert (str/includes? code (str type " x = " token ";")) code)))
-  (let [forms (compiler/read-forms "(defn f :- double [] (let [x 0.5] (mix x x x)))")]
+  (let [forms (compiler/read-forms "(defn f :- double [] (let [x 0.5] x))")]
     (doseq [[target type] [[:c "double"] [:glsl "float"]]]
       (assert (str/includes? (compiler/emit target forms {:shared? true}) (str type " x = 0.5;")))))
   (doseq [target [:glsl :metal]]
@@ -1377,20 +1376,17 @@ int main(void) {
                 "(var ^int i :- int 1) i" "(break) 0" "(continue) 0"
                 "(var i :- int 0) (var i :- int 2) i"
                 "(while 1) 0" "(if 1 2) 0"
-                "(var i :- int 0) (when (< i 1) (break)) i" "(mix (+ 1.0 2.0) 3.0 0.5)"]]
+                "(var i :- int 0) (when (< i 1) (break)) i"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str "(defn f :- int [] " body ")")) {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
-  ;; The other target has a direct intrinsic and can accept the same call.
-  (doseq [[target expr] [[:c "(mix (sin x) 1.0 x)"]
-                         [:glsl "(sinh (sin x))"]]]
-    (let [forms (compiler/read-forms (str "(defn f :- double [x :- double] " expr ")"))
-          other (if (= target :c) :glsl :c)]
-      (assert (try (compiler/emit target forms {:shared? true})
-                   false
-                   (catch clojure.lang.ExceptionInfo e
-                     (str/includes? (ex-message e) "repeated argument"))))
-      (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {:shared? true})))))))
+  ;; Only GLSL expands sinh and repeats its argument.
+  (let [forms (compiler/read-forms "(defn f :- double [x :- double] (sinh (sin x)))")]
+    (assert (try (compiler/emit :glsl forms {:shared? true})
+                 false
+                 (catch clojure.lang.ExceptionInfo e
+                   (str/includes? (ex-message e) "repeated argument"))))
+    (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit :c forms {:shared? true}))))))
   (doseq [[target input options] [[:c "(defn f :- int [] (recur 1))" {}]
                                   [:c "(defn f :- int [] (run (cpp/lambda :- int [] 1)))" {:shared? true}]
                                   [:c "(var :static :thread_local x :- int) (defn f :- int [] x)" {:shared? true}]
@@ -1405,7 +1401,6 @@ int main(void) {
                                   [:glsl "(defn f :- double [v :- vec2] (.x v))" {}]
                                   [:glsl "(defn f :- double [v :- vec2] (.y v))" {}]
                                   [:glsl "(defn f :- double [p :- (typedef Rotation)] p.x)" {}]
-                                  [:c "(defn f :- double [p :- Rotation] p.x)" {:shared? true}]
                                   [:glsl "(defn f :- (struct point) [x :- (struct point)] x)" {}]
                                   [:c "(objc/deftype Box :- Base [i :- int] (:get :- int [] i))" {}]
                                   [:c "(objc/implementation Box (set :- void [x :- int, y :- int] (return)))" {}]
@@ -1426,7 +1421,6 @@ int main(void) {
                                   [:c "(defn f :- int [x-y :- int] (loop [x_y :- int, 1] x_y))" {}]
                                   [:glsl "(defn f :- double [] (loop [x :- double, 1.0] x))" {}]
                                   [:glsl "(defn f :- double [state :- (* flex-endpoint)] state->progress)" {}]
-                                  [:glsl "(defn f :- double [x :- double] (mix x (vec2 x x) x))" {}]
                                   [:c "(defn f :- double [x :- double] y)" {:shared? true}]
                                   [:glsl "(defn f :- double [x :- double] y)" {}]
                                   [:c "(defn f :- double [x :- double] (let [a-b :- double, x a_b :- double, x] x))" {}]
@@ -1446,14 +1440,14 @@ int main(void) {
                  (apply p/shell {:dir cwd :shutdown p/destroy :out :string :err :string :continue true}
                         "bb" script args))]
     (spit config "{:demo {:roots [\"lib\"]
-                         :modules {\"lib/example.cjc\" {:vector-names {:vec2 Point :make2 point :mix2 lerp}}
-                                   \"lib/count.h.cjc\" {:guard \"DEMO_COUNT\" :previous-section \"lib/old.h.cjc\"}}}}")
+                         :modules {\"lib/count.h.cjc\" {:guard \"DEMO_COUNT\" :previous-section \"lib/old.h.cjc\"}}}}")
     (fs/create-dirs (fs/path src "_cjc"))
     (spit (fs/file src "_cjc/count.h") "// Generated by tools/cjc/generate.clj from lib/old.h.cjc\n")
     (spit (fs/file src "count.h.cjc") "(ns count.h {:outputs [:h]}) (defn count-items :- int [] 3)")
     (spit (fs/file src "example.cjc")
           "(ns example {:outputs [:h :glsl]})
-           (defn between :- vec2 [x :- double] (mix (vec2 x x) (vec2 x x) x))")
+           (defn between :- #?(:h Point :glsl vec2) [x :- double]
+             (#?(:h lerp :glsl mix) (#?(:h point :glsl vec2) x x) (#?(:h point :glsl vec2) x x) x))")
     (doseq [ext ["h" "glsl"]]
       (spit (fs/file src (str "example." ext ".in")) "#include_cjc \"lib/example.cjc\"\n"))
     (let [result (invoke root "demo")]
@@ -1547,10 +1541,15 @@ int main(void) {
         (assert (= 'when (first (:form (ex-data (failure #(compile-one :cpp body)))))))))))
 
 (defn conversion-tests [dir]
-  (let [forms (compiler/read-forms "(defn f :- vec2 [p :- vec2, x :- double] (mix (* p x) p x))")
-        emit #(compiler/emit % forms {:shared? true :vector-names '{:vec2 V :mix2 mix2 :scale2 scale2}})]
-    (assert (str/includes? (emit :c) "mix2(scale2(p, x), p, x)"))
-    (assert (str/includes? (emit :glsl) "mix((p * x), p, x)")))
+  ;; A host may define these names itself. The compiler never chooses a vector helper.
+  (let [forms (compiler/read-forms "(defn f :- vec2 [p :- vec2, x :- double] (mix (* p x) p x))")]
+    (doseq [target [:c :glsl]]
+      (assert (str/includes? (compiler/emit target forms {:shared? true}) "mix((p * x), p, x)"))))
+  (let [forms (compiler/read-forms "(defn f :- double [x :- double] (mix (sin x) 1.0 x))")]
+    (assert (str/includes? (compiler/emit :c forms {:standalone true}) "mix(sin(x), 1.0, x)")))
+  (let [forms (compiler/read-forms "(defn f :- double [p :- Rotation] p.x)")]
+    (doseq [target [:c :glsl]]
+      (assert (str/includes? (compiler/emit target forms {:shared? true}) "return p.x;"))))
   ;; These forms all have a native spelling. Some require a diagnostic from the host.
   (doseq [body ["(defn f :- void [] (run (objc/block :- int [] 1.5)))"
                 "(defn f :- Pair [] (init :- Other 0))"
@@ -1697,10 +1696,36 @@ int main(void) {
     (assert (str/includes? header "0.5"))
     (assert (str/starts-with? shader "float half(float x)") shader)
     (assert (str/includes? shader "0.25")))
-  (doseq [bad ["#?()" "#?(:c)" "#?(:c a :c b)" "#?@(c [a])" "#?@(:c :static)"]]
+  (assert (= '[[x y] z] (compiler/read-forms "#?(:c [x y]) #?@(:c [z] :h [ignored])" :c)))
+  (assert (= [:glsl] (compiler/read-forms "#?(:c :glsl :glsl :c)" :c)))
+  (doseq [bad ["#?()" "#?(:c)" "#?(:c a :c b)" "#?(:c a :glsl)" "#?(:c x y)" "#?@(c [a])" "#?@(:c :static)"]]
     (assert (try (compiler/read-forms bad :c) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
 
+(defn alias-tests []
+  (let [source "(ns example {:outputs [:h :glsl]})
+                #?@(:h
+                    [(defalias point Point)
+                     (defalias scale scale-point)]
+
+                    :glsl
+                    [(defalias point vec2)
+                     (defalias scale *)])
+                (defn f :- point [p :- point, x :- double] (scale p x))"
+        [header shader] (map :code (compiler/compile-module (compiler/read-module source) "example.cjc" {}))]
+    (assert (= "Point f(Point p, double x) {\n    return scale_point(p, x);\n}\n" header) header)
+    (assert (= "vec2 f(vec2 p, float x) {\n    return (p * x);\n}\n" shader) shader))
+  (let [[before after] (compiler/read-forms "(short) (defalias short long-name)\n  (short :short \"short\" short.x)")]
+    (assert (= '(short) before))
+    (assert (= '(long-name :short "short" short.x) after))
+    (assert (= [2 4] ((juxt :row :col) (meta (first after)))))
+    (assert (= '[(short)] (compiler/read-forms "(short)"))))
+  (assert (= '[(b c)] (compiler/read-forms "(defalias a b) (defalias b c) (a b)")))
+  (doseq [bad ["(defalias a)" "(defalias a b c)" "(defalias a (f))" "(defalias :a b)"
+               "(defalias a b) (defalias a c)" "(defn f :- void [] (defalias a b))"]]
+    (assert (try (compiler/read-forms bad) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
+
 (defn check! [dir]
+  (alias-tests)
   (conversion-tests dir)
   (assignment-tests dir)
   (specifier-tests)
