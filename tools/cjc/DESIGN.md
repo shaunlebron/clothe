@@ -712,7 +712,7 @@ source modules so the state has one owner. Putting it in a header would
 give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
-[Unity’s view map](../../src/_common/unity/prepare.h.cjc) uses
+[Unity’s view map](../../src/_common/unity/FlexNative.h.cjc) uses
 `(std/map int View)`. Insert a value-initialized `(View)` on open to zero
 the timers and texture slots. Look up delayed render events with `find`
 so they cannot recreate a closed view. Use `at` when the caller owns a
@@ -725,11 +725,18 @@ uses the same template with a pixel format key and a protocol-qualified
 value type named with `using` in CJC. Cache a null pipeline on failure to avoid
 compiling the same broken shader every frame.
 
-Put the generated exports inside the host’s `extern "C"` block
-to preserve the plug-in ABI without adding C++ linkage syntax to CJC.
+Unity looks up five entry points by name. Use `^:extern-c` to emit
+C++’s `extern "C"` on each definition. This follows CJC’s ClojureScript-inspired
+`^:export` metadata convention. Ordinary exports keep the language’s own
+linkage. Private helpers and the view map stay in C++.
 
-The [desktop plan](../../src/_common/desktop.h.cjc) is embedded in both
-camera templates. Put the common six-face decision here. Unity chooses
+[Unreal](../../src/_common/unreal/Camera.h.cjc) uses the same type DSL for
+Clang ARC qualifiers and pointer layers. In `(* (objc/strong Texture))`,
+the slot owns a texture. Qualifying the slot matters because a store
+must release the old object and retain its replacement.
+
+The [desktop plan](../../src/_common/desktop.h.cjc) is a header shared by both
+camera modules. Put the common six-face decision here. Unity chooses
 the largest visible size for all faces. Unreal tags each visible size
 with the face direction. Neither policy needs a flag in the shared code.
 

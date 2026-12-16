@@ -33,7 +33,10 @@ For a single standalone module, `compile.clj` works without configuration.
 Use `:modules` to override options by source path. A C host can provide
 a header guard with `:guard`, or bind vector types and functions with
 `:vector-names` in a mixed module. See [the projection targets](../../cjc.edn).
-GLSL uses its built-in vector operations.
+GLSL uses its built-in vector operations. When a standalone output replaces
+a template whose embedded module changed names, set `:previous-section`
+to its old project-relative CJC path. Generation recognizes that exact
+source marker only after the old source has gone.
 
 Run `bb tools/cjc/check.clj` for the tool's own tests. The
 [Flex FOV checks](../checks/cjc/check.clj) run those tests plus native,
@@ -260,6 +263,11 @@ A native source module with `:fn-prefix static` can mark its public functions
 with `^:export` too. See [Portal’s offscreen renderer](../../src/portal/flex/still.m.cjc)
 for a complete `.m.cjc` example with `main` as the only public function.
 
+For C++ and Objective-C++ functions called by name from C or a plug-in
+loader, `(defn ^:extern-c FlexOpen [:-> int] ...)` emits
+`extern "C" int FlexOpen(void)`. A header using this form requires a
+C++ or Objective-C++ translation unit.
+
 Use `^:constructor` on a native source function with signature `[:-> void]`
 to run it at load time on Clang or GCC. For example,
 [Hidden.mm.cjc](../../src/_common/Hidden.mm.cjc) installs window handling
@@ -422,6 +430,10 @@ and functions retain source order.
 
 Use `objc/block` in translation units with native block support. See
 [Manifold Garden's controls](../../src/manifold/Controls.h.cjc).
+
+Use `(* (objc/strong Texture))` for a pointer to a strong object slot,
+as in `Texture __strong *`. The object type inside the qualifier here
+is an alias. Clang checks ownership and manages writes through the pointer.
 
 Use `(objc/weak T)` for Objective-C weak storage under ARC. For example,
 [Wine](../../src/_common/unreal/Wine.h.cjc) captures a weak layer in a timer

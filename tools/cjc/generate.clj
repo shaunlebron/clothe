@@ -114,11 +114,13 @@
 
 (defn standalone-outputs [{:keys [root builds] :as project} target input]
   (let [include-paths (:include-paths (builds target))
-        ;; A source module can replace the same stem's embedded header.
-        previous (str/replace input #"\.(?:c|cpp|m|mm)\.cjc$" ".h.cjc")
+        module (module-options project target input)
+        ;; Match the exact marker from a retired template section.
+        previous (or (:previous-section module)
+                     (str/replace input #"\.(?:c|cpp|m|mm)\.cjc$" ".h.cjc"))
         sections (cond-> [input]
                    (not (fs/exists? (fs/path root previous))) (conj previous))
-        options (cond-> (assoc (module-options project target input)
+        options (cond-> (assoc module
                                :origin input :section-banners (mapv #(str banner % "\n") sections))
                   include-paths (assoc :include-paths include-paths))
         source (fs/file root input)]

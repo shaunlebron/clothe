@@ -56,7 +56,7 @@
 (defn pointer-form? [t]
   (and (seq? t) (= 2 (count t)) (pointer-op? (first t))))
 
-(def arc-qualifiers {'objc/weak "__weak" 'objc/unsafe-unretained "__unsafe_unretained"})
+(def arc-qualifiers {'objc/strong "__strong" 'objc/weak "__weak" 'objc/unsafe-unretained "__unsafe_unretained"})
 
 ;; Reserve built-in constructors before interpreting a list as a template.
 (defn template-type [t]
@@ -362,6 +362,10 @@
         base (if readonly (second item) item)
         alias (typedef-name base)
         t (cond
+            (and (seq? item) (arc-qualifiers (first item)))
+            (do (check (and (= 2 (count item)) (host-name? (second item)))
+                       "Expected an ARC-qualified object alias" item)
+                {:pointer (second item) :ownership (arc-qualifiers (first item))})
             (pointer-form? item) {:pointer (pointer-type item)}
             alias {:pointer alias}
             (#{'void 'char 'short 'int 'unsigned 'float 'double} base) {:pointer base}
@@ -757,7 +761,8 @@
       (:qualified t) (str "const " (identifier (:qualified t)))
       (:struct t) (str "struct " (identifier (:struct t)))
       (map? (:pointer t)) (str (type-name target (:pointer t)) "*")
-      (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t)) " *")
+      (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t))
+                        (when-let [ownership (:ownership t)] (str " " ownership)) " *")
       (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
       :else (identifier t))))
 
@@ -995,11 +1000,16 @@
     (doseq [form (cons decl (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms))
             :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
             x (tree-seq coll? seq form)
-            :when (or (:export (meta x)) (:constructor (meta x)))]
-      (if (:constructor (meta x))
+            :when (or (:export (meta x)) (:extern-c (meta x)) (:constructor (meta x)))]
+      (cond
+        (:extern-c (meta x))
+        (check (and (identical? x name) (every? #{:c-header :cpp :objcpp} outputs))
+               "Use ^:extern-c on a function in a C++ translation unit" x)
+        (:constructor (meta x))
         (check (and (identical? x name) (every? #{:c :cpp :objc :objcpp} outputs)
                     (= [:-> 'void] (nth form 2 nil)))
                "Use ^:constructor on a native source function with signature [:-> void]" x)
+        :else
         (check (and (or (= [:c-header] outputs) (= 'static (:fn-prefix opts))) (identical? x name))
                "Use ^:export on a function name with static linkage" x)))
     (when (contains? opts :fn-prefix)
@@ -1160,7 +1170,10 @@
           (recur (next forms) (assoc-in ctx [:functions name] (mapv tag (cons name params)))
                  (cond-> output
                    (or (nil? only) (only name))
-                   (conj (emit-function target (when-not (and native? (:export (meta name))) linkage)
+                   (conj (emit-function target (cond
+                                                 (:extern-c (meta name)) "extern \"C\" "
+                                                 (and native? (:export (meta name))) nil
+                                                 :else linkage)
                                         (when (= target :c) debug-file) fn-node)))))))))
 
 (defn emit [target forms options]

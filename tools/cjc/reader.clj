@@ -121,8 +121,8 @@
                 (closing text) (group text loc)
                 (= text "^")
                 (let [[annotation] (next-token)]
-                  (when-not (#{":export" ":constructor"} annotation)
-                    (fail loc "Expected ^:export or ^:constructor"))
+                  (when-not (#{":export" ":extern-c" ":constructor"} annotation)
+                    (fail loc "Expected ^:export, ^:extern-c or ^:constructor"))
                   (let [[name end] (next-token)
                         x (when name (atom-value name end))]
                     (when-not (simple-symbol? x) (fail loc "Expected a function name after metadata"))
