@@ -436,6 +436,10 @@ protect a CJC guarantee, or repeat something the host already checks?
   A pointer adds a star to the type the author wrote. Only an explicit
   `struct` adds the tag keyword, just as for values and array elements.
   Generating either spelling requires no knowledge of host headers.
+- **Const declarations.** Apply `const` to the selected type layer. A host
+  alias and a built-in type use the same rule. Array qualifiers apply to
+  the element. Keep pointer qualifiers after the corresponding star.
+  The host checks initialization and writes.
 - **References and const values.** C++ permits both `int &` and
   `Count &` for an alias of `int`. Keep the constructor on the declaration
   and emit reads directly. Emit assignments to

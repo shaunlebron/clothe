@@ -278,6 +278,40 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
            (if (> (step (cast xs :- (> int const *))) 1) 0 1))")))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
+    ;; Qualify the chosen type layer. Clang checks the emitted declarators.
+    (let [emit #(compiler/emit :c (compiler/read-forms %) {})
+          code (emit "(typedef Count :- unsigned)
+                      (var :static limit :- (const Count) 7)
+                      (var :extern samples :- (const [Count 2]))
+                      (defstruct Slots [fixed :- (> Count * const)
+                                        input :- (> Count const *)
+                                        row :- (> Count [2] * const)
+                                        cb :- (> (fn int []) * const)])
+                      (defn copy :- Count [source :- (> (std/vector Count) const &)]
+                        (var n :- (const Count) (get source 0))
+                        (let [m :- (const Count) n] m))")]
+      (assert (= (emit "(var :static :const limit :- Count 7)")
+                 (emit "(var :static limit :- (const Count) 7)")))
+      (assert (= (emit "(var :extern samples :- [(const Count) 2])")
+                 (emit "(var :extern samples :- (const [Count 2]))")))
+      (let [locals (emit "(defn f :- void [] (var a :- [(const int) 3]) (var i :- (const int)))")]
+        (assert (str/includes? locals "const int a[3];"))
+        (assert (str/includes? locals "const int i;")))
+      (doseq [target [:glsl :metal]]
+        (let [forms (compiler/read-forms "(defn f :- float [x :- float] (var y :- (const float) x) y)")]
+          (assert (str/includes? (compiler/emit target forms {}) "const float y = x;"))))
+      (spit client (str "#include <type_traits>
+#include <vector>
+" code "
+static_assert(std::is_same_v<decltype(limit), const Count>);
+static_assert(std::is_same_v<decltype(samples), const Count[2]>);
+static_assert(std::is_same_v<decltype(Slots::fixed), Count *const>);
+static_assert(std::is_same_v<decltype(Slots::input), const Count *>);
+static_assert(std::is_same_v<decltype(Slots::row), Count (*const)[2]>);
+static_assert(std::is_same_v<decltype(Slots::cb), int (*const)()>);
+int main() { return copy({limit}) != 7; }"))
+      (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe))
     ;; The Win64 code has no SDK headers. Clang checks the import and
     ;; wide literal while the preprocessor chooses the active header.
     (let [forms (compiler/read-forms
@@ -1253,7 +1287,6 @@ int main(void) {
                "(defn f :- void [a :- [int 3]] (set-in! a [] 1))"
                "(defn f :- void [a :- [int 3]] (set! a 0 1 2))"
                "(defn f :- void [out :- [int 0]] (set! out 0 1))"
-               "(defn f :- int [] (var a :- [(const int) 3]) (get a 0))"
                "(defn f :- int [] (var a :- [int 2] [1]) (get a 0))"
                "(defn f :- int [] (var :static a :- [int 2 2] [[1] [2 3 4]]) 1)"
                "(defn f :- int [] (var :static a :- [int 2 0] [[] []]) 1)"
@@ -1346,7 +1379,7 @@ int main(void) {
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(if (< 1 2) (return 1)) 0"
-                "(var i :- void) 0" "(var i :- (const int)) 0"
+                "(var i :- void) 0" "(var i :- (const int extra)) 0"
                 "(let [a :- int, 1 b :- float] a)"
                 "(var ^int i :- int 1) i" "(break) 0" "(continue) 0"
                 "(var i :- int 0) (var i :- int 2) i"

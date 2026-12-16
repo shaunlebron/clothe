@@ -50,6 +50,15 @@
 
 (def arc-qualifiers {'objc/strong "__strong" 'objc/weak "__weak" 'objc/unsafe-unretained "__unsafe_unretained"})
 
+(defn- const-form? [t]
+  (and (seq? t) (= 'const (first t)) (= 2 (count t))))
+
+;; An array qualifier belongs on its innermost element.
+(defn- const-type [t]
+  (if (vector? t)
+    (assoc t 0 (const-type (first t)))
+    (list 'const t)))
+
 ;; Only a complete type or the base of a thread can carry a suffix.
 (defn- expand-type-form [form suffix?]
   (cond
@@ -62,13 +71,16 @@
           (with-meta (list (symbol op) (symbol base)) (meta form)))
       form)
 
+    (const-form? form) (const-type (expand-type-form (second form) false))
+
     (and (seq? form) (= '> (first form)))
     (let [[_ base & steps] form]
       (check (seq steps) "Expected (> base type-step ...)" form)
       (reduce (fn [t step]
                 (with-meta
                   (cond
-                    (or (pointer-op? step) (#{'const 'struct '&} step)
+                    (= 'const step) (const-type t)
+                    (or (pointer-op? step) (#{'struct '&} step)
                         (arc-qualifiers step)) (list step t)
                     (and (vector? step) (seq step)) (into [t] step)
                     :else (check false "Expected a unary type constructor or dimensions" form))
@@ -88,7 +100,10 @@
                       (#{'const 'struct 'typedef 'fn '&} (first t)))))
     {:template (first t) :arguments (rest t)}))
 
-(declare pointer-type)
+(declare binding-type)
+
+(defn- type-symbol [t]
+  (if (symbol? t) t (:named t)))
 
 ;; One opaque declaration prefix. CJC still places the name and dimensions.
 (defn type-spelling [t]
@@ -101,26 +116,16 @@
 (defn spelled-type? [t]
   (if (:element t) (recur (:element t)) (boolean (:spelling t))))
 
-(defn array-element [element]
-  (let [readonly (and (seq? element) (= 'const (first element)) (= 2 (count element)))
-        item (if readonly (second element) element)
-        pointer (when (pointer-form? item) (pointer-type item))
-        base (or (type-spelling item) pointer (template-type item) (struct-type item) item)]
-    (check (or (:spelling base) pointer (:template base) (#{'char 'bool 'int 'unsigned 'float 'double} base)
-               (host-name? item) (:struct base)) "Invalid array element" element)
-    [base (boolean readonly)]))
-
 (defn array-type [t & [static?]]
   (check (and (vector? t) (<= 2 (count t))
               (every? #(or (reader/positive-integer? %) (and static? (simple-symbol? %))) (rest t)))
          "Expected [element-type length ...] with positive lengths or named static constants" t)
   ;; Wrap the row from the inside out so [[float 2] 4] and [float 4 2] agree.
   (let [[element & lengths] t
-        [base readonly] (if (vector? element)
-                          (let [row (array-type element static?)] [row (:readonly row)])
-                          (array-element element))]
-    (reduce (fn [item n] {:element item :length n :readonly readonly})
-            base (reverse lengths))))
+        base (if (vector? element) (array-type element static?) (binding-type element))]
+    (check (and base (not= 'void (type-symbol base)) (not (:element (:pointer base))))
+           "Invalid array element" element)
+    (reduce (fn [item n] {:element item :length n}) base (reverse lengths))))
 
 (def bit-operators
   '{bit-and "&" bit-or "|" bit-xor "^" bit-shift-left "<<" bit-shift-right ">>"})
@@ -318,34 +323,29 @@
       :else (named-call ctx locals form statement?))))
 
 (defn pointer-type [[op item]]
-  (let [readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
-        base (if readonly (second item) item)
-        tag (struct-type base)
-        t (cond
+  (let [t (cond
             (and (seq? item) (arc-qualifiers (first item)))
             (do (check (and (= 2 (count item)) (host-name? (second item)))
                        "Expected an ARC-qualified object alias" item)
                 {:pointer (second item) :ownership (arc-qualifiers (first item))})
-            (pointer-form? item) {:pointer (pointer-type item)}
-            (template-type item) {:pointer (template-type item)}
-            tag {:record (:struct tag)}
-            (simple-symbol? base) {:pointer base}
-            :else (check false "Expected pointer target or (const type)" item))]
-    (reduce (fn [inner _] {:pointer inner})
-            (cond-> t readonly (assoc :readonly true))
-            (rest (name op)))))
+            (vector? item)
+            (do (check (= op '*) "Expected one pointer to an array" item)
+                {:pointer (array-type item)})
+            :else
+            (let [base (binding-type item)]
+              (check (and base (not (:element (:pointer base)))) "Invalid pointer target" item)
+              {:pointer base}))]
+    (reduce (fn [inner _] {:pointer inner}) t (rest (name op)))))
 
 (defn binding-type [t]
   (or (type-spelling t)
       (when (simple-symbol? t) t)
       (struct-type t)
       (template-type t)
-      (when (pointer-form? t)
-        (let [item (second t)]
-          (if (and (= '* (first t)) (vector? item))
-            (let [row (array-type item)]
-              {:pointer row :readonly (:readonly row)})
-            (pointer-type t))))))
+      (when (pointer-form? t) (pointer-type t))
+      (when (const-form? t)
+        (when-let [base (binding-type (second t))]
+          (assoc (if (symbol? base) {:named base} base) :const true)))))
 
 (declare reference-type)
 
@@ -413,7 +413,7 @@
   (check-fresh env x)
   (let [t (tag x)
         value (expression ctx env init)]
-    (check (or (:native? ctx) (not (or (:arc (meta x)) (:template t) (:pointer t) (:record t) (:reference t))))
+    (check (or (:native? ctx) (not (or (:arc (meta x)) (:template t) (:pointer t) (:reference t))))
            "Expected a native-only module" x)
     [(conj env x) {:op :declare :name x :value value :source x}]))
 
@@ -455,11 +455,10 @@
 
 (defn reference-type [t]
   (when (and (seq? t) (= '& (first t)) (= 2 (count t)))
-    (let [item (second t)
-          readonly (and (seq? item) (= 'const (first item)) (= 2 (count item)))
-          base (if readonly (second item) item)]
-      (check (or (value-name? base) (template-type base)) "Expected a named reference target" t)
-      {:reference (or (template-type base) base) :readonly (boolean readonly)})))
+    (let [base (binding-type (second t))]
+      (check (and base (not= 'void (type-symbol base))
+                  (not (:element (:pointer base)))) "Expected a reference target" t)
+      {:reference base})))
 
 (declare analyze-block)
 
@@ -638,8 +637,8 @@
         (and binding? (= 4 (count form)) (= :- (nth form 2)))
         (let [[x spec] (storage-type (second form) spec)
               t (if (vector? spec) (array-type spec true) (binding-type spec))]
-          (check (and (simple-symbol? x) t (not= 'void t)
-                      (not (and (:element t) (:readonly t))) (not (tag x))) "Expected writable native storage" form)
+          (check (and (simple-symbol? x) t (not= 'void t) (not (tag x)))
+                 "Expected a storage declaration" form)
           (check-fresh env x)
           (recur (conj env x) more (conj nodes {:op :storage :name (vary-meta x assoc :tag t)
                                                     :source form})))
@@ -652,16 +651,19 @@
 ;; A callback signature has unnamed parameter types. The pointer stars
 ;; surround the declared name, separate from any stars in the return type.
 (defn callback-type [t]
-  (when (and (pointer-form? t) (seq? (second t)) (= 'fn (first (second t))))
-    (let [[op spec] t
-          [_ result params] spec
-          native-type (fn [x]
-                        (let [type (binding-type x)]
-                          (check (and type (not (:element (:pointer type)))) "Invalid callback type" x)
-                          type))]
-      (check (and (= 3 (count spec)) (vector? params) (not-any? #{'void} params))
-             "Expected (fn result [parameter-types]) with [] for no arguments" spec)
-      {:callback (name op) :result (native-type result) :params (mapv native-type params)})))
+  (if (const-form? t)
+    (when-let [callback (callback-type (second t))]
+      (assoc callback :const true))
+    (when (and (pointer-form? t) (seq? (second t)) (= 'fn (first (second t))))
+      (let [[op spec] t
+            [_ result params] spec
+            native-type (fn [x]
+                          (let [type (binding-type x)]
+                            (check (and type (not (:element (:pointer type)))) "Invalid callback type" x)
+                            type))]
+        (check (and (= 3 (count spec)) (vector? params) (not-any? #{'void} params))
+               "Expected (fn result [parameter-types]) with [] for no arguments" spec)
+        {:callback (name op) :result (native-type result) :params (mapv native-type params)}))))
 
 (defn typed-names [form args & [static?]]
   (check (zero? (mod (count args) 3)) "Expected name :- type" form)
@@ -670,8 +672,6 @@
           (let [[x t] (storage-type x (expand-type t))
                 type (or (callback-type t) (binding-type t)
                          (when (symbol? form) (reference-type t))
-                         (when (and (seq? t) (= 'const (first t)) (= 2 (count t)) (value-name? (second t)))
-                           {:qualified (second t) :readonly true})
                          (when (vector? t) (array-type t static?)))]
             (check type "Invalid parameter or field type" t)
             (vary-meta x assoc :tag type)))
@@ -685,13 +685,13 @@
 
 (defn analyze-callable [{:keys [native?] :as ctx} env f result params body form]
   (let [[f params] (callable-signature f result params)
-        valid? #(or (if native? (value-name? %) (simple-symbol? %)) (spelled-type? %)
-                    (and native? (or (:struct %) (:template %) (:pointer %) (:record %))))
+        valid? #(or (value-name? (type-symbol %)) (spelled-type? %)
+                    (and native? (or (:struct %) (:template %) (:pointer %))))
         ids (map identifier params)]
     (check (or (valid? (tag f)) (= 'void (tag f))) "Invalid return type" f)
     (doseq [p params]
       (check (or (valid? (tag p))
-                 (and native? (or (:callback (tag p)) (:qualified (tag p)) (:reference (tag p)) (:element (tag p)))))
+                 (and native? (or (:callback (tag p)) (:reference (tag p)) (:element (tag p)))))
              "Invalid parameter type or missing array length" p)
       (check-fresh env p))
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
@@ -710,9 +710,13 @@
 
 (declare type-name)
 
-(defn callback-declaration [{:keys [result params callback]} id]
-  (str (type-name result) (when-not (or (:pointer result) (:record result)) " ")
-       "(" callback id ")("
+;; A plain star or ampersand touches the name. A qualifier needs a space.
+(defn- type-space [t]
+  (when-not (or (:reference t) (and (:pointer t) (not (:const t)))) " "))
+
+(defn callback-declaration [{:keys [result params callback const]} id]
+  (str (type-name result) (type-space result)
+       "(" callback (when const "const ") id ")("
        (if (empty? params) "void" (str/join ", " (map type-name params))) ")"))
 
 (defn cpp-type-id [arg]
@@ -729,16 +733,16 @@
 
 (defn type-name [t]
   (cond
+    (:pointer t) (let [base (:pointer t)]
+                   (str (type-name base)
+                        (when-let [ownership (:ownership t)] (str " " ownership))
+                        (type-space base) "*" (when (:const t) "const")))
+    (:reference t) (str (type-name (:reference t)) " &")
+    (:const t) (str "const " (type-name (or (:named t) (dissoc t :const))))
     (:spelling t) (:spelling t)
     (:template t) (str (scoped-name (:template t)) "<"
                        (str/join ", " (map template-argument (:arguments t))) ">")
-    (:reference t) (str (when (:readonly t) "const ") (type-name (:reference t)) " &")
-    (:qualified t) (str "const " (type-name (:qualified t)))
     (:struct t) (str "struct " (identifier (:struct t)))
-    (map? (:pointer t)) (str (type-name (:pointer t)) (if (:template (:pointer t)) " *" "*"))
-    (:pointer t) (str (when (:readonly t) "const ") (identifier (:pointer t))
-                      (when-let [ownership (:ownership t)] (str " " ownership)) " *")
-    (:record t) (str (when (:readonly t) "const ") "struct " (identifier (:record t)) " *")
     :else (identifier t)))
 
 (declare emit-block declaration)
@@ -813,10 +817,7 @@
     (if (:element item)
       (let [n (:length item)]
         (recur (:element item) (str suffix "[" (if (symbol? n) (identifier n) (:text n)) "]")))
-      (let [pointer? (or (:pointer item) (:record item))]
-        (str (when (and (:readonly t) (not pointer?)) "const ") (type-name item)
-             (when (and (:readonly t) pointer?) "const ")
-             (when-not pointer? " ") name suffix)))))
+      (str (type-name item) (type-space item) name suffix))))
 
 ;; A declaration can use a brace initializer in both C and C++. Keep the
 ;; compound literal for an init expression passed as an argument.
@@ -836,9 +837,10 @@
     (cond
       (:callback t) (callback-declaration t (identifier x))
       (:element t) (array-declaration (identifier x) t)
-      (:element (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
+      (:element (:pointer t))
+      (array-declaration (str "(*" (when (:const t) "const ") (identifier x) ")") (:pointer t))
       :else (str (when-let [q (:arc (meta x))] (str q " ")) (type-name t)
-                 (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
+                 (type-space t) (identifier x)))))
 
 (defn declaration [target x]
   (str (attributes target x) (plain-declaration x)
@@ -1015,12 +1017,6 @@
       [x (str (identifier x) " = " (file-expression target globals value))])
     [entry (identifier entry)]))
 
-;; Separate a scalar const qualifier from the underlying declaration type.
-(defn- static-constant-type [[op _ sep spec :as form]]
-  (and (= op 'var) (specified? form :static) (= sep :-) (= 5 (count form))
-       (seq? spec) (= 'const (first spec)) (= 2 (count spec))
-       (#{'int 'unsigned 'float 'double 'bool} (second spec))))
-
 ;; The native compiler resolves includes and checks their declarations.
 (defn emit-declarations [target globals forms include-paths]
   (reduce
@@ -1079,21 +1075,19 @@
                                     ");\n"))])
         var
         (let [initialized? (not= 2 (count more))
-              constant-type (static-constant-type form)
-              [x value] (cond
-                          constant-type (single-binding target [arg :- constant-type (last more)] form)
-                          initialized? (single-binding target (rest form) form)
-                          :else [(first (typed-names form (rest form) true)) nil])
+              [x value] (if initialized?
+                          (single-binding target (rest form) form)
+                          [(first (typed-names form (rest form) true)) nil])
               t (tag x)]
           (when (= target :glsl)
-            (check (and (or (spelled-type? t) (simple-symbol? t)) (not (:arc (meta x))))
+            (check (and (or (spelled-type? t) (type-symbol t)) (not (:arc (meta x))))
                    "Expected a shader interface type" form))
-          (check (and (= arg x) (not= t 'void) (or (:pointer t) (:record t) (not (:readonly t))))
+          (check (and (= arg x) (not= t 'void))
                  "Expected a native storage declaration" form)
           (check-fresh globals arg)
           (when (specified? form :constexpr) (check initialized? "Expected a constexpr initializer" form))
           [(conj globals arg)
-           (conj lines (str (specifiers form) (when constant-type "const ") (declaration target x)
+           (conj lines (str (specifiers form) (declaration target x)
                             (when initialized?
                               (str " = " (file-expression target globals value)))
                             ";\n"))])

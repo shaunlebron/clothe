@@ -856,7 +856,10 @@ initializer. Use an explicit type except for direct numeric and Boolean
 literals. Clang checks whether the value is constant and evaluates
 `static_assert` using the target's actual type layout. In C11 use
 `(_Static_assert condition "diagnostic")`. For a file-local read-only scalar,
-write `(var :static scale :- (const float) 1.25f)`.
+write `(var :static scale :- (const float) 1.25f)`. The type constructor
+also accepts host types such as `(const Count)` in local and file-scope
+bindings. `(> Count const *)` qualifies the value and `(> Count * const)`
+qualifies the pointer. Use `:const` for a declaration prefix.
 
 ### Native includes and imports
 
