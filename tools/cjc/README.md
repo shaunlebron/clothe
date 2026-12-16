@@ -291,6 +291,33 @@ to run it at load time on Clang or GCC. For example,
 when the test library loads. Keep the normal `:fn-prefix static` for a
 private function. The attribute adds no CJC runtime.
 
+### Quoted native types
+
+Use a string after `:-` to preserve the target language's qualifier order.
+The string supplies the text before the variable name. CJC emits the
+identifier and any array dimensions.
+
+```clojure
+(ns example.glsl {:outputs [:glsl]})
+(var uv :- "in vec2")
+(var colors :- ["uniform vec4" 8])
+(var color :- "layout(location = 0) out highp vec4")
+
+(defn main :- void []
+  (set! color (get colors 0)))
+```
+
+This emits `uniform vec4 colors[8];` and assigns `colors[0]` to the output.
+The embedding shader supplies the version and default precision. Standalone
+GLSL modules can declare interface variables and assign outputs. The GLSL
+emitter still supports only a subset of shader expressions and statements.
+
+C, C++, Objective-C and Objective-C++ accept the same convention, for
+example `(var counts :- ["unsigned long" 4])`. Keep the spelling on one
+line. Leave the name, array bounds and semicolon outside the string.
+Use structured types for pointers, callbacks and shared C/GLSL functions.
+CJC passes quoted types through without translating or checking qualifiers.
+
 ### Threading types
 
 Write `(> uint8_t typedef const *)` for `(* (const (typedef uint8_t)))`.

@@ -205,6 +205,29 @@
         client (fs/file dir "calls.c")
         header (fs/file dir "native.h")
         exe (str (fs/path dir "calls"))]
+    ;; The target compiler owns the spelling. CJC still owns names and array bounds.
+    (let [module (compiler/read-module
+                   "(ns example.glsl {:outputs [:glsl]})
+                    (var uv :- \"in vec2\")
+                    (var colors :- [\"uniform vec4\" 8])
+                    (var color :- \"layout(location = 0) out highp vec4\")
+                    (defn tint :- void [value :- \"inout vec4\"]
+                      (set! value (* value uv.x)))
+                    (defn main :- void []
+                      (set! color (get colors 0)))")
+          code (:code (first (compiler/compile-module module "example.glsl.cjc" {:standalone true})))]
+      (spit (fs/file dir "interface.glsl") code)
+      (doseq [line ["in vec2 uv;" "uniform vec4 colors[8];" "layout(location = 0) out highp vec4 color;"
+                    "void tint(inout vec4 value)" "void main()" "color = colors[0];"]]
+        (assert (str/includes? code line) code)))
+    (let [code (compiler/emit :c (compiler/read-forms
+                                   "(var table :- [\"unsigned long\" 4])
+                                    (defn read-value :- \"unsigned long\" [n :- \"unsigned int\"]
+                                      (local result :- \"unsigned long\" (get table n))
+                                      result)") {})]
+      (spit client code)
+      (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
+        (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" client)))
     ;; Header-defined inline variables share one address across translation units.
     (assert (= "namespace parts {\n#include \"mesh.h\"\n}\n"
                (compiler/emit :c (compiler/read-forms "(cpp/namespace parts #(include \"mesh.h\"))") {})))
@@ -1305,6 +1328,12 @@ int main(void) {
                                   [:c "(objc/implementation Box (set :- void [x :- int, y :- int] (return)))" {}]
                                   [:c "(defn f :- void [] (asm x))" {}]
                                   [:c "(defn no-result :- int [] (asm \"nop\"))" {}]
+                                  [:glsl "(var x :- \"\")" {}]
+                                  [:glsl "(var x :- \"in vec3; out vec4\")" {}]
+                                  [:glsl "(var x :- \"uniform float[3]\")" {}]
+                                  [:glsl "(var x :- float*)" {}]
+                                  [:glsl "(defn f :- \"float\" [] 1.0)" {:shared? true}]
+                                  [:c "(defn f :- double [x :- \"double\"] x)" {:shared? true}]
                                   [:c "(declare x :- int)" {}]
                                   [:glsl "(defn f :- double [] (f))" {}]
                                   [:c "(defn f :- double [] (f))" {:shared? true}]

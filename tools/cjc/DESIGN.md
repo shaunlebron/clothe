@@ -166,6 +166,19 @@ changes or a new use makes the boundary hard to see.
   use `T&&` in types. Both are deferred until a native integration needs
   them. Jank represents the latter with `(:&& T)` in its type DSL.
 
+## Target-specific type spellings
+
+Shaun proposed `:- "in vec3"` while considering GLSL interfaces. Storage,
+precision, interpolation and layout describe separate properties. Nesting
+them made the emitted order hard to predict. Preserve the native order in
+one string. Array dimensions still wrap the type as in `["uniform vec4" 8]`.
+The same escape hatch works for C-family declarations.
+
+A string is an opaque declaration prefix. CJC keeps the name and bounds
+structural and leaves type compatibility and qualifier legality to the
+target compiler. Shared C/GLSL modules still require portable types so
+CJC can translate them for each target.
+
 ## Which native spellings CJC normalizes
 
 | Native source | CJC choice | What to review |
