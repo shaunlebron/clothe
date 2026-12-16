@@ -214,8 +214,9 @@ A native-only module may call external functions by name in expressions
 and as statements. Provide declarations through an included header or the
 enclosing source file. The native compiler checks external names and arguments.
 CJC still validates its own operators, intrinsic signatures and calls to
-earlier definitions. Modules with a GLSL output require known functions
-on both targets.
+earlier definitions. Shared C/GLSL modules require known functions on both
+targets. Standalone GLSL and Metal calls use the shader compiler's own
+overloads.
 
 ```clojure
 (local distance :- float (sqrtf squared))
@@ -230,7 +231,8 @@ For example, `(set! sprite-width 1)` emits `sprite_width = 1;`. A CJC binding
 in scope takes precedence and keeps its usual type and assignment checks.
 Otherwise the native compiler resolves the name and diagnoses undeclared
 variables and writes to constants. Use `--debug` to locate those errors in
-the CJC source. Modules targeting GLSL require bound variables on both targets.
+the CJC source. Shared C/GLSL modules require bound variables on both
+targets. Standalone shaders can use names from the enclosing renderer.
 
 ### Embedding functions in a native host
 
