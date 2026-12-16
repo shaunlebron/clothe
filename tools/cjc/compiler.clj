@@ -328,13 +328,13 @@
       (check false "Invalid Objective-C form in expression" form)
 
       (#{'objc/block 'cpp/lambda} op)
-      (let [[params & body] args]
-        (check (and (:native? ctx) (not statement?) (vector? params) (seq body))
-               (str "Expected (" op " [parameters :-> result] body ...)") form)
+      (let [[sep result params & body] args]
+        (check (and (:native? ctx) (not statement?) (= :- sep) (vector? params) (seq body))
+               (str "Expected (" op " :- result [parameters] body ...)") form)
         ;; Captures are read-only. Loop exits and returns belong to this block.
         (let [inner (-> ctx (dissoc :in-loop)
                         (update :mutable #(set (filter (set (keys (:globals ctx))) %))))
-              node (analyze-callable inner locals op params body form)]
+              node (analyze-callable inner locals op result params body form)]
           {:op op :type :native :result (tag (:name node))
            :params (:params node) :body (:body node)}))
 
@@ -722,16 +722,14 @@
             (vary-meta x assoc :tag type)))
         (partition 3 args)))
 
-(defn signature-vector [f params]
-  (let [[arrow raw] (take-last 2 params)
-        result (binding-type (expand-type raw))
-        args (drop-last 2 params)]
-    (check (and (= :-> arrow) result (not (:element (:pointer result))) (not (tag f))) "Expected [name :- type ... :-> result]" f)
+(defn callable-signature [f raw params]
+  (let [result (binding-type (expand-type raw))]
+    (check (and result (not (:element (:pointer result))) (not (tag f))) "Invalid return type" f)
     [(vary-meta f assoc :tag result)
-     (typed-names f args)]))
+     (typed-names f params)]))
 
-(defn analyze-callable [{:keys [target scalar-only? native?] :as ctx} env f params body form]
-  (let [[f params] (signature-vector f params)
+(defn analyze-callable [{:keys [target scalar-only? native?] :as ctx} env f result params body form]
+  (let [[f params] (callable-signature f result params)
         built-in (cond-> '#{double bool}
                  (not scalar-only?) (into '#{vec2 vec3})
                  (= target :c) (into '[int float])
@@ -752,15 +750,16 @@
                           (merge env (zipmap params (map tag params)))
                           body (when-not (= 'void (tag f)) f))}))
 
-(defn analyze [{:keys [native?] :as ctx} [op f & tail :as form]]
+(defn analyze [{:keys [native?] :as ctx} [op f sep result & tail :as form]]
   (let [options (when (map? (first tail)) (first tail))
         [params & body] (if options (next tail) tail)]
     (when options
       (check (and native? (= [:fn-prefix] (keys options)) (simple-symbol? (:fn-prefix options)))
              "Expected {:fn-prefix identifier} on a native function" form))
-    (check (and (= op 'defn) (seq body) (vector? params)) "Expected defn" form)
+    (check (and (= op 'defn) (simple-symbol? f) (= :- sep) (vector? params) (seq body))
+           "Expected (defn name :- result [parameters] body ...)" form)
     (check (not (#{'call 'call-in} f)) "Reserved call form" f)
-    (assoc (analyze-callable ctx (:globals ctx) f params body form)
+    (assoc (analyze-callable ctx (:globals ctx) f result params body form)
            :prefix (:fn-prefix options))))
 
 ;; Shared vector operations bind to the embedding C host. GLSL has built-ins.
@@ -1055,15 +1054,15 @@
       (cond
         (:dllimport (meta x))
         (check (and (seq? form) (= 'extern (first form)) (identical? x (second form))
-                    (vector? (nth form 2 nil)) (not (some #{:glsl} outputs)))
+                    (vector? (nth form 4 nil)) (not (some #{:glsl} outputs)))
                "Use ^:dllimport on an external native function" x)
         (:extern-c (meta x))
         (check (and (identical? x name) (every? #{:c-header :cpp :objcpp} outputs))
                "Use ^:extern-c on a function in a C++ translation unit" x)
         (:constructor (meta x))
         (check (and (identical? x name) (every? #{:c :cpp :objc :objcpp} outputs)
-                    (= [:-> 'void] (nth form 2 nil)))
-               "Use ^:constructor on a native source function with signature [:-> void]" x)
+                    (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
+               "Use ^:constructor on a native source function with signature :- void []" x)
         (and (seq? form) (#{'thread_local '_Thread_local} (first form)))
         (check (and (identical? x (second form)) (not (some #{:glsl} outputs)))
                "Use ^:export on the thread-local variable name" x)
@@ -1121,17 +1120,16 @@
               [globals (conj lines (str "typedef " (declaration target alias) ";\n"))])
             [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (expand-type (second more))) ";\n"))]))
         extern
-        (if (= :- (first more))
-          (do
-            (check (= 2 (count more)) "Expected (extern name :- type)" form)
-            [globals (conj lines (str "extern " (declaration target (first (typed-names form (rest form)))) ";\n"))])
-          (do
-            (check (and (simple-symbol? arg) (= 1 (count more)) (vector? (first more)))
-                   "Expected (extern name [parameters :-> result])" form)
-            (let [[f params] (signature-vector arg (first more))]
+        (let [[sep type params] more]
+          (check (and (simple-symbol? arg) (= :- sep)
+                      (or (= 2 (count more)) (and (= 3 (count more)) (vector? params))))
+                 "Expected (extern name :- type) or (extern name :- result [parameters])" form)
+          (if params
+            (let [[f params] (callable-signature arg type params)]
               (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
               [globals (conj lines (str (if (:dllimport (meta arg)) "__declspec(dllimport) " "extern ")
-                                        (prototype target f params) ";\n"))])))
+                                        (prototype target f params) ";\n"))])
+            [globals (conj lines (str "extern " (declaration target (first (typed-names form (rest form)))) ";\n"))]))
         (static_assert _Static_assert)
         (do
           (check (and (some? arg) (or (and (= op 'static_assert) (empty? more))

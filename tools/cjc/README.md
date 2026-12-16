@@ -27,7 +27,7 @@ file are relative to its directory. A minimal project can use this map.
 ```
 
 Add `src/count.h.cjc` with `(ns count.h {:outputs [:c-header]})` and
-`(defn count-items [:-> int] 3)` to generate `src/_cjc/count.h`.
+`(defn count-items :- int [] 3)` to generate `src/_cjc/count.h`.
 For a single standalone module, `compile.clj` works without configuration.
 
 Use `:modules` to override options by source path. A C host can provide
@@ -84,7 +84,7 @@ compiler checks both conventions against `:outputs`. Save this example as
 (ns flex.camera
   {:outputs [:c-header :glsl]})
 
-(defn half-angle [angle :- double, :-> double]
+(defn half-angle :- double [angle :- double]
   (* angle 0.5))
 ```
 
@@ -129,13 +129,13 @@ C translation unit. Run `bb tools/cjc/generate.clj --common` to generate
 #(include "emscripten.h")
 (static angle :- float)
 
-(defn degrees [:-> float] angle)
+(defn degrees :- float [] angle)
 ```
 
 The optional `:fn-prefix` places one identifier before every function's
 return type. Here it makes Emscripten retain and export `degrees` as
 `_degrees`. The namespace option requires native source outputs. For a single native
-definition, use `(defn read-frame {:fn-prefix EMSCRIPTEN_KEEPALIVE} [:-> int] ...)`
+definition, use `(defn read-frame :- int {:fn-prefix EMSCRIPTEN_KEEPALIVE} [] ...)`
 as in [capture diagnostics](../../src/_common/capture_debug.h.cjc).
 
 ### Native definitions and prototypes
@@ -144,15 +144,18 @@ as in [capture diagnostics](../../src/_common/capture_debug.h.cjc).
 header included by one translation unit.
 
 ```clojure
-(extern q2-flex-upload [slot :- int, w :- int, h :- int, pixels :- (> void const *), :-> void])
+(extern q2-flex-upload :- void [slot :- int, w :- int, h :- int, pixels :- (> void const *)])
 (var flex-face -1)
 (static flex-menu :- qboolean)
 ```
 
 - `extern` emits a function prototype or a variable declaration such as
   `(extern flex-face :- int)`. CJC writes the C keyword in both cases.
+  The parameter vector distinguishes a function from a variable. For example,
+  `(extern speed :- float [])` declares `extern float speed(void);` and
+  `(extern speed :- float)` declares `extern float speed;`.
   At file scope, `int foo(int *a);` and `extern int foo(int *a);` have the same
-  linkage rules. Both use `(extern foo [a :- int*, :-> int])` in CJC.
+  linkage rules. Both use `(extern foo :- int [a :- int*])` in CJC.
   For a variable, omitting `extern` can turn a declaration into a definition.
   A header may contain just declarations. Use it when the caller supplies the
   declaration. The native compiler checks calls against that prototype.
@@ -168,8 +171,9 @@ header included by one translation unit.
 
 ## Signatures and native fields
 
-Use `[name :- type, ... :-> result]` for signatures. Keywords are reserved
-for grammar. In native modules,
+Write `(defn name :- result [param :- type, ...] body ...)`. The vector
+contains only parameters. Use `[]` for a function with no parameters.
+In native modules,
 `state :- flex-endpoint*` declares a pointer to `struct flex_endpoint`.
 Use native names directly in value declarations and return types.
 For example, `a :- Rotation` emits `Rotation a`. The host compiler resolves
@@ -265,7 +269,7 @@ with `^:export` too. See [Portal’s offscreen renderer](../../src/portal/flex/s
 for a complete `.m.cjc` example with `main` as the only public function.
 
 For C++ and Objective-C++ functions called by name from C or a plug-in
-loader, `(defn ^:extern-c FlexOpen [:-> int] ...)` emits
+loader, `(defn ^:extern-c FlexOpen :- int [] ...)` emits
 `extern "C" int FlexOpen(void)`. A header using this form requires a
 C++ or Objective-C++ translation unit.
 
@@ -281,7 +285,7 @@ program one variable, while `static` gives each translation unit its own.
   #(include "mesh.h"))
 ```
 
-Use `^:constructor` on a native source function with signature `[:-> void]`
+Use `^:constructor` on a native source function with signature `:- void []`
 to run it at load time on Clang or GCC. For example,
 [Hidden.mm.cjc](../../src/_common/Hidden.mm.cjc) installs window handling
 when the test library loads. Keep the normal `:fn-prefix static` for a
@@ -457,17 +461,17 @@ The enclosing function's locals are visible inside. A return exits the block.
 
 ```clojure
 (dispatch_async (dispatch_get_main_queue)
-  (objc/block [:-> void]
+  (objc/block :- void []
     (refresh window)))
 
 #[NSEvent
    :addLocalMonitorForEventsMatchingMask mask
-   :handler (objc/block [event :- (> NSEvent typedef *), :-> (> NSEvent typedef *)]
+   :handler (objc/block :- (> NSEvent typedef *) [event :- (> NSEvent typedef *)]
               (if (handle-event event) nullptr event))]
 ```
 
 Clang handles capture and ownership. Keep captured local bindings read-only.
-In C++, `(cpp/lambda [:-> bool] …)` uses the same signature and emits
+In C++, `(cpp/lambda :- bool [] …)` uses the same signature and emits
 a lambda with value capture (`[=]`). At file scope an explicitly typed
 `static` can call a function to initialize its value. Headers, declarations
 and functions retain source order.
@@ -639,8 +643,8 @@ are complete native modules, each with its own declarations. Use
 
 ```clojure
 #(if (defined __EMSCRIPTEN__)
-  (extern flex-game-frozen [:-> int])
-  (defn flex-game-frozen [:-> int] 0))
+  (extern flex-game-frozen :- int [])
+  (defn flex-game-frozen :- int [] 0))
 ```
 
 [Freeze](../../src/_common/freeze.h.cjc) groups several definitions with
@@ -680,7 +684,7 @@ Only quoted paths use the project's `:include-paths` rewrites.
 At file scope, guard one include or import per branch. For example,
 `#(when (or PLAY GRAVITY) #(include "Aim.h"))`. A branch can contain
 another conditional header directive. The Windows player uses
-`(extern ^:dllimport CloseHandle [file :- Object, :-> int])` for a DLL
+`(extern ^:dllimport CloseHandle :- int [file :- Object])` for a DLL
 import and `L"flex.dat"` for a wide filename.
 
 Before an include, `#(define GL_SILENCE_DEPRECATION)` emits a valueless
@@ -732,7 +736,7 @@ compiled code. The template marker disappears before native compilation.
   bind it with `local` first. The loop compares against the name each time.
   `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
-- A `:-> void` function consists of statements. `sizes :- [int 4]`
+- A `:- void` function consists of statements. `sizes :- [int 4]`
   declares an output parameter `int sizes[4]`. Write an integer with
   `(set! sizes group value)`. The caller supplies storage. CJC does not add
   runtime bounds checks.

@@ -62,7 +62,7 @@ if(!rgb[3]) for(int i=0;i<32768;i++) {
 [CJC](../../src/manifold/Grade.h.cjc), with the helper shown first
 
 ```clojure
-(defn ramp [level :- int, :-> int]
+(defn ramp :- int [level :- int]
   (quot (+ (* level 255) 15) 31))
 
 (when (not (get rgb 3))
@@ -92,7 +92,7 @@ static inline float reference_board_dot(const float a[3], const float b[3])
 [CJC](../../src/_common/billboard.h.cjc)
 
 ```clojure
-(defn flex-board-dot [a :- [(const float) 3], b :- [(const float) 3], :-> float]
+(defn flex-board-dot :- float [a :- [(const float) 3], b :- [(const float) 3]]
   (+ (* (get a 0) (get b 0))
      (* (get a 1) (get b 1))
      (* (get a 2) (get b 2))))

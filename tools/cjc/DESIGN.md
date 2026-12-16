@@ -30,7 +30,7 @@ See the [adoption plan and progress table](../../goals/broaden-cjc-adoption.md).
    are easy to spot in a loop. A bare binding stays immutable.
 3. **Extend a pattern before inventing another one.** Keywords are grammar.
    `x :- float` reads the same in a parameter list and a binding.
-   Put the result in that same signature vector with `:->`.
+   Write the result beside the function name, as in `(defn size :- int [] ...)`.
    Repeating index and bound pairs in `[i 2 j 2 k 2]` visibly adds loops.
 4. **Let native details stay visible where they matter.** The author chooses
    `point.x` or `state->progress`. A reader can see which access goes through
@@ -61,8 +61,8 @@ arrived at a choice locally, say so. A resemblance alone is weak evidence
 of borrowing. Keep usage details in the [language guide](README.md) and
 layout conventions in [Formatting](../../FORMATTING.md).
 
-Take `[p :- (> float const *), :-> float]`. Sqwift supplies the shape
-of the signature. Shaun proposed a shorter spelling, `>`, inspired by Clojure’s `->`,
+Take `(defn read-value :- float [p :- (> float const *)] *p)`. Sqwift supplies
+the parameter syntax. Shaun proposed a shorter spelling, `>`, inspired by Clojure’s `->`,
 to read jank-style type constructors from the inside out. In type
 position, `(> float const *)` expands to `(* (const float))`.
 CJC adds a vector step to wrap an array, so `(> float const * [2])`
@@ -100,7 +100,7 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | CJC spelling | Where it came from | How we use it |
 | --- | --- | --- |
 | `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
-| `[x :- float, :-> float]` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Reserve keywords for grammar. Put the result at the end of the parameter vector. Use the same annotation for fields and locals. |
+| `(defn sample :- float [x :- float] ...)` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Shaun proposed moving the result beside the function name to match `var` and `local`. Only parameters go in the vector. |
 | `(cast table.contents :- (> char const *))` | Shaun’s extension of Sqwift’s annotation order to CJC casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
 | `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
@@ -152,8 +152,6 @@ signatures and template arguments are already inside the type DSL.
 Track exceptions here and revisit them when the corresponding grammar
 changes or a new use makes the boundary hard to see.
 
-- Function results use `:->` to mark both the end of the parameters and
-  the start of the result type. Revisit with signature changes.
 - `(defstruct (typedef Request) ...)` names an anonymous struct and
   declares its alias. It shares the spelling of a type constructor.
   Revisit when extending struct declarations.
@@ -337,7 +335,7 @@ protect a CJC guarantee, or repeat something the host already checks?
   the outer call would require CJC to know the signatures of the inner
   calls. Clang checks arity against `math.h`. Shared projection keeps the
   signature because GLSL needs the two-argument `atan`.
-- **One syntax for each declaration.** Use `:-` and `:->` for signatures,
+- **One syntax for each declaration.** Use `:-` for result and parameter types,
   `[int n]` for typed arrays and `v.x` or `v.y` for vector components.
   The reader keeps source locations for diagnostics. Type annotations in
   metadata and the old selector calls are no longer part of the language.
@@ -489,7 +487,7 @@ distinct from a reference binding. Likewise `float*` declares a pointer,
 `(local batch :- Captures& (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The C++ spelling
-`[=]` inspired `(cpp/lambda [:-> bool] …)`. It copies the serial while
+`[=]` inspired `(cpp/lambda :- bool [] …)`. It copies the serial while
 each invocation reads the shared capture array again. An Objective-C
 block installs the hook once. Both forms reuse CJC function signatures.
 Emit headers and functions in source order so Unity sees `backendReady`
@@ -911,7 +909,7 @@ point while keeping its other functions private.
 
 Native functions and extern declarations use the same pointer constructors
 for results as for parameters. For example, the [Manifold Garden HUD](../../src/manifold/Hud.h.cjc)
-uses `:-> (> char const *)` for a borrowed class name. Leave callback
+uses `:- (> char const *)` for a borrowed class name. Leave callback
 typedefs in the host and call the typed bindings by name.
 
 Keep texture creation, capture and release together. In Manifold Garden’s
