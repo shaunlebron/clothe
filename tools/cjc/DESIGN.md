@@ -189,7 +189,7 @@ machine code identical.
 | Can every form target every language? | A module requesting GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Use `#[...]` in Objective-C hosts. Keep C++ template definitions native. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
-For example, the same `mix` in [projection](../../src/_common/projection.cjc)
+For example, the same `mix` in [projection](../../src/_common/projection_shared.cjc)
 can become GLSL `mix`, scalar C arithmetic or a vector helper. Preserve the
 original operation order where rounding matters. The [CPU vector blend](../../src/_common/projection_math.h.cjc)
 uses `(1-t)*a + t*b` while the scalar expansion uses `a + t*(b-a)`. This is where
@@ -201,8 +201,11 @@ requires a type even though both operands are floats.
 
 Keep native data layouts beside their operations. The CPU vector helpers
 use anonymous typedefs while the inverse mapping takes a pointer to a
-tagged `struct flex_hud_projection`. Their [assembly template](../../src/_common/projection.h.in)
-only supplies the header guard, math include and order of the three modules.
+tagged `struct flex_hud_projection`. The [public header](../../src/_common/projection.h.cjc)
+includes `projection_math.h` before `projection_shared.h` so the C compiler
+sees vector types and helpers before their uses. Templates consume one
+output kind at a time. Keep both targets during analysis so the shared math
+still obeys GLSL restrictions.
 
 [Marathon’s sprite mesh](../../src/marathon/flex/mesh.h.cjc) stores two
 `std::vector<GLfloat>` fields using one `VertexData` alias. A free function
@@ -253,7 +256,7 @@ Use `foo.h.cjc` and a namespace ending in `.h` for a single header output.
 Use `foo.cjc` for multiple outputs. Track CJC inputs and handwritten
 `.in` templates. Write generated headers and shaders into the ignored
 `_cjc/` subdirectory of the module or template directory. Prefer one self-contained module. Use a template only when combining
-handwritten code and generated functions. Each `#include_cjc "src/_common/projection.cjc"`
+handwritten code and generated functions. Each `#include_cjc "src/_common/projection_shared.cjc"`
 names a registered input from the repository root. Expand it once during generation.
 
 ## How a proposal becomes a decision
@@ -941,7 +944,7 @@ and recovery together so a caller only has to test success once.
 
 | Decision | Evidence |
 | --- | --- |
-| Keep the inverse search in a native module alongside the shared forward map | [HUD projection](../../src/_common/projection.h.cjc) and [forward projection](../../src/_common/projection.cjc) |
+| Keep the inverse search in a native module alongside the shared forward map | [HUD projection](../../src/_common/projection.h.cjc) and [forward projection](../../src/_common/projection_shared.cjc) |
 | Keep the static cache in a small wrapper and pass it explicitly to the update function | [Stock fit](../../src/_common/stock_fit.h.cjc) |
 | Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.cjc) and [visibility](../../src/_common/visibility.h.cjc) |
 | Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.cjc) and [resolution sampler](../../src/_common/bake_sample.h.cjc) |

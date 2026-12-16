@@ -36,7 +36,12 @@
 (defn standalone [source dir flags {:keys [guard origin section-banners] :as opts}]
   (let [options (assoc opts :standalone true
                       :debug-file (when (flags "--debug") (fs/absolutize source)))
-        outputs (with-module source #(compiler/compile-module % source options))
+        outputs (with-module source
+                  (fn [module]
+                    ;; Keep all targets during analysis so shared-code checks still apply.
+                    (let [embedded (or (:embedded opts) #{})]
+                      (when-not (every? embedded (:outputs module))
+                        (remove #(embedded (:kind %)) (compiler/compile-module module source options))))))
         _ (when (and guard (not= [:c-header] (mapv :kind outputs)))
             (throw (ex-info "Expected one guarded header" {:source source})))
         _ (when (and guard (not (and (string? guard) (re-matches #"[A-Za-z_]\w*" guard))))

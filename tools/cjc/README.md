@@ -58,9 +58,10 @@ needs updating. A new port normally needs just one entry, such as
 which generated files it includes or compiles.
 
 Commit the CJC sources. For mixed files, commit a handwritten `.in` template
-with one `#include_cjc "src/_common/projection.cjc"` or similar line per input.
-The generator reads those paths relative to the repository. A module
-included by a template in its target only emits code inside the template.
+with one `#include_cjc "src/_common/projection_shared.cjc"` or similar line per input.
+The generator reads those paths relative to the repository. A template consumes only the matching output kind in its target. For example,
+`projection_shared.cjc` contributes GLSL to `projection.glsl.in` and emits
+`projection_shared.h` separately for the CPU.
 Ordinary C includes stay intact. It writes the results into an ignored
 `_cjc/` directory beside each module or template. For example,
 `src/_common/zoom.h.cjc` produces `src/_common/_cjc/zoom.h`. The film shader
@@ -793,7 +794,7 @@ files. Use the same debug setting as the build being checked.
 
 ## Shared projection
 
-[The projection module](../../src/_common/projection.cjc) uses the same
+[The projection module](../../src/_common/projection_shared.cjc) uses the same
 declaration. The [CPU vector helpers](../../src/_common/projection_math.h.cjc)
 implement vector construction, interpolation, normalization and both
 stereographic maps. GLSL retains its own rear-hemisphere handling.
@@ -802,11 +803,10 @@ projection header and shader, plus the sphere function in the film vertex
 shader. Shared `vec2` components use `plane.x` and `plane.y` in both
 backends. The games read those generated files directly.
 
-[projection.h.cjc](../../src/_common/projection.h.cjc) supplies the inverse search
-section of the same header. It evaluates the shared projection
-and searches for the screen coordinates of a direction. The generator
-combines all three sections before writing the header. Use the generation
-command above so the existing vector types are available. The comparison
+[projection.h.cjc](../../src/_common/projection.h.cjc) provides the public header.
+It includes `projection_math.h` first, then `projection_shared.h`, and uses
+the shared projection to find the screen coordinates of a direction.
+Copy all three headers together when packaging a native build. The comparison
 suite checks the viewport and extended search against the
 [previous C implementation](../checks/cjc/references/reference_inverse.h).
 

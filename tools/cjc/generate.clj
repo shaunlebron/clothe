@@ -59,6 +59,9 @@
       (throw (ex-info "Template inputs do not match compiled sections" {})))
     (str/replace template directive (comp inputs source-of))))
 
+(defn section-kind [output]
+  (if (str/ends-with? output ".glsl") :glsl :c-header))
+
 (defn discover [{:keys [root builds]} target]
   (let [files (sort (for [dir (:roots (builds target))
                           :let [base (fs/path root dir)]
@@ -71,9 +74,11 @@
         templates (for [file files :when (str/ends-with? file ".in")
                         :let [text (slurp (fs/file root file))]]
                     {:output (fs/strip-ext file) :text text :inputs (template-inputs file text)})
-        embedded (set (mapcat :inputs templates))]
-    {:files files :templates templates
-     :standalone (filter #(and (str/ends-with? % ".cjc") (not (embedded %))) files)}))
+        embedded (reduce (fn [m [source kind]] (update m source (fnil conj #{}) kind))
+                         {} (for [{:keys [inputs output]} templates, source inputs]
+                              [source (section-kind output)]))]
+    {:files files :templates templates :embedded embedded
+     :modules (filter #(str/ends-with? % ".cjc") files)}))
 
 (defn module-options [{:keys [root builds]} target input]
   ;; A template may select a subset of a module owned by another target.
@@ -88,7 +93,7 @@
 
 (defn section [{:keys [root]} output input options]
   (let [source (fs/file root input)
-        kind (if (str/ends-with? output ".glsl") :glsl :c-header)]
+        kind (section-kind output)]
     (compile/with-module source
       (fn [module]
         (let [compiled (compiler/compile-module module source options)
@@ -112,7 +117,7 @@
       (throw (ex-info (str "Refusing to replace " file) {})))
     [file old (assemble text (sections project target template))]))
 
-(defn standalone-outputs [{:keys [root builds] :as project} target input]
+(defn standalone-outputs [{:keys [root builds] :as project} target input embedded]
   (let [include-paths (:include-paths (builds target))
         module (module-options project target input)
         ;; Match the exact marker from a retired template section.
@@ -121,7 +126,8 @@
         sections (cond-> [input]
                    (not (fs/exists? (fs/path root previous))) (conj previous))
         options (cond-> (assoc module
-                               :origin input :section-banners (mapv #(str banner % "\n") sections))
+                               :origin input :embedded embedded
+                               :section-banners (mapv #(str banner % "\n") sections))
                   include-paths (assoc :include-paths include-paths))
         source (fs/file root input)]
     (compile/standalone source (fs/path (fs/parent source) "_cjc") #{} options)))
@@ -130,8 +136,8 @@
   ;; Plan every output before publishing. Return the exact overlay paths to
   ;; the patcher, including templates and modules with multiple outputs.
   (let [plans (for [target (resolve-targets project targets)
-                    :let [{:keys [files standalone templates]} (discover project target)
-                          generated (concat (mapcat #(standalone-outputs project target %) standalone)
+                    :let [{:keys [files modules embedded templates]} (discover project target)
+                          generated (concat (mapcat #(standalone-outputs project target % (embedded %)) modules)
                                             (map #(mixed project target %) templates))]]
                 [target files generated])]
     (doseq [[_ _ generated] plans

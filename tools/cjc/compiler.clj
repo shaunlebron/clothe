@@ -1235,7 +1235,7 @@
                                        'pp/include 'pp/import 'pp/define} (first %)) decls)))
            "Expected a function, declaration or header" forms)
     (loop [forms forms
-           ctx (let [scalar-only? (and standalone (= :c target))]
+           ctx (let [scalar-only? (and standalone (= :c target) (empty? *vector-names*))]
                  {:target target :globals {}
                   :scalar-only? scalar-only? :gnu89? gnu89?
                   :native? native? :mutable (apply disj (set storage) (map second (filter static-constant-type decls)))
