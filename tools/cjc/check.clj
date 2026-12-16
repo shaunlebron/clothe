@@ -205,6 +205,22 @@
         client (fs/file dir "calls.c")
         header (fs/file dir "native.h")
         exe (str (fs/path dir "calls"))]
+    ;; The Win64 code has no SDK headers. Clang checks the import and
+    ;; wide literal while the preprocessor chooses the active header.
+    (let [forms (compiler/read-forms
+                  "#(include :<> \"stdint.h\")
+                   (extern ^:dllimport loadData [name :- (* (const (typedef uint16_t))), :-> int])
+                   #(if SKIP
+                     #(include \"missing.h\")
+                     #(when ACTIVE #(include \"path.h\")))
+                   (defn readData [:-> int] (loadData L\"flex.dat\"))")
+          code (compiler/emit :c forms {:include-paths {"path.h" "config.h"}})]
+      (assert (str/includes? code "__declspec(dllimport) int loadData"))
+      (assert (str/includes? code "L\"flex.dat\""))
+      (spit (fs/file dir "config.h") "#define LOADED 1\n")
+      (spit client (str code "\n#ifndef LOADED\n#error missing config\n#endif\n"))
+      (run {} "clang" "-target" "x86_64-pc-windows-msvc" "-DACTIVE=1" "-ffreestanding"
+           "-Werror" "-fsyntax-only" (str client)))
     ;; The Unity interface ID spans the full unsigned range.
     (let [forms (compiler/read-forms
                   "(defn main [:-> int]
@@ -658,7 +674,9 @@ int main(void) {
     (doseq [bad [":exports [missing]" ":exports [f f]" ":exports f"]]
       (assert (try (emit bad "(defn f [:-> int] 1)") false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
-    (doseq [bad ["(ns f.c {:outputs [:c]}) (defn ^:extern-c f [:-> int] 0)"
+    (doseq [bad ["(ns f.c {:outputs [:c]}) (defn ^:dllimport f [:-> int] 0)"
+                 "(ns f.h {:outputs [:c-header]}) (extern ^:dllimport x :- int)"
+                 "(ns f.c {:outputs [:c]}) (defn ^:extern-c f [:-> int] 0)"
                  "(ns f.h {:outputs [:c-header]}) (defn f [^:extern-c x :- int, :-> int] x)"
                  "(ns f.h {:outputs [:c-header]}) (defn ^:constructor f [:-> void] (start))"
                  "(ns f.c {:outputs [:c]}) (defn ^:constructor f [:-> int] 0)"
@@ -966,6 +984,7 @@ int main(void) {
                "(defn f [:-> int] (import 1))"
                "(using BadSlot (* (objc/strong int)))"
                "(using BadSlot (* (objc/strong id id)))"
+               "#(when TEST (defn f [:-> int] 0))"
                "(using Wrong 123)"
                "(using Bad int extra)"
                "(defn f [:-> void] (cpp/new))"

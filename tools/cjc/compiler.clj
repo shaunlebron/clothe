@@ -100,6 +100,8 @@
         integer? (and (= target :c) (= a 'int))]
     (case op
       (+ * - /) (cond
+                  (and native? (#{'+ '-} op) (= 2 (count types)) (or (:pointer a) (:record a))
+                       (#{'int 'unsigned} b)) [a a b]
                   (and native? (some host-name? types) (<= 2 (count types))) (cons :native types)
                   (and native? (#{'[int double] '[double int]} types))
                   (cons 'double types)
@@ -225,9 +227,9 @@
 (defn expression [{:keys [target] :as ctx} locals form]
   (cond
     (and (seq? form) (= '-> (first form))) (expression ctx locals (macroexpand-1 form))
-    (reader/objc-string? form)
-    (do (check (:native? ctx) "Objective-C strings require a native module" form)
-        (update (expression ctx locals (:text form)) :value #(str "@" %)))
+    (reader/native-string? form)
+    (do (check (:native? ctx) "Prefixed strings require a native module" form)
+        (update (expression ctx locals (:text form)) :value #(str (:prefix form) %)))
     (and (:native? ctx) (string? form))
     (do (check (re-matches #"[ -~\n\t\r]*" form) "Expected printable ASCII or a line break or tab" form)
         {:type :native :value (str/replace (pr-str form) "?" "\\?")})
@@ -984,8 +986,8 @@
 ;; and signatures. Neither branch contributes bindings to the other.
 (defn module-choice [forms]
   (let [form (first forms)]
-    (when (and (seq? form) (= 'pp/if (first form)))
-      (check (and (= 1 (count forms)) (= 4 (count form)))
+    (when (and (= 1 (count forms)) (seq? form) (= 'pp/if (first form)))
+      (check (= 4 (count form))
              "Expected a single #(if flag then else) around the module body" form)
       (let [[_ condition yes no] form
             branch (fn [x] (if (and (seq? x) (= 'do (first x))) (rest x) [x]))]
@@ -1005,8 +1007,12 @@
     (doseq [form (cons decl (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms))
             :let [name (when (and (seq? form) (= 'defn (first form))) (second form))]
             x (tree-seq coll? seq form)
-            :when (or (:export (meta x)) (:extern-c (meta x)) (:constructor (meta x)))]
+            :when (or (:dllimport (meta x)) (:export (meta x)) (:extern-c (meta x)) (:constructor (meta x)))]
       (cond
+        (:dllimport (meta x))
+        (check (and (seq? form) (= 'extern (first form)) (identical? x (second form))
+                    (vector? (nth form 2 nil)) (not (some #{:glsl} outputs)))
+               "Use ^:dllimport on an external native function" x)
         (:extern-c (meta x))
         (check (and (identical? x name) (every? #{:c-header :cpp :objcpp} outputs))
                "Use ^:extern-c on a function in a C++ translation unit" x)
@@ -1072,7 +1078,8 @@
                    "Expected (extern name [parameters :-> result])" form)
             (let [[f params] (signature-vector arg (first more))]
               (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
-              [globals (conj lines (str "extern " (prototype target f params) ";\n"))])))
+              [globals (conj lines (str (if (:dllimport (meta arg)) "__declspec(dllimport) " "extern ")
+                                        (prototype target f params) ";\n"))])))
         static_assert
         (do
           (check (and (some? arg) (empty? more)) "Expected (static_assert condition)" form)
@@ -1099,6 +1106,15 @@
         pp/define
         (do (check (and (simple-symbol? arg) (empty? more)) "Expected #(define FLAG)" form)
             [globals (conj lines (str "#define " (identifier arg) "\n"))])
+        (pp/when pp/if)
+        (let [branch (fn [directive]
+                       (check (and (seq? directive) (#{'pp/include 'pp/import 'pp/when 'pp/if} (first directive)))
+                              "Expected a conditional header directive" directive)
+                       (first (second (emit-declarations target globals [directive] include-paths))))]
+          (check (= (if (= op 'pp/if) 2 1) (count more)) "Expected conditional header branches" form)
+          [globals (conj lines (str "#if " (flag-condition arg) "\n" (branch (first more))
+                                    (when (= op 'pp/if) (str "#else\n" (branch (second more))))
+                                    "#endif\n"))])
         (pp/include pp/import)
         (let [angled? (= arg :<>)
               [path & options] (if angled? more (rest form))
@@ -1133,7 +1149,7 @@
 
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
-  (let [declarations #{'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert
+  (let [declarations #{'pp/when 'pp/if 'pp/define 'pp/include 'pp/import 'using 'typedef 'constexpr 'static_assert
                        'enum 'defstruct 'extern 'var 'static 'thread_local '_Thread_local}
         declaration? #(and (seq? %) (declarations (first %)))
         decls (filter declaration? forms)

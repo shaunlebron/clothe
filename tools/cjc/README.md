@@ -636,6 +636,12 @@ and quote-only lookup. The second emits `#include "projection.h"` and
 searches beside the including file first. Both can use `-I` directories.
 Only quoted paths use the project's `:include-paths` rewrites.
 
+At file scope, guard one include or import per branch. For example,
+`#(when (or PLAY GRAVITY) #(include "Aim.h"))`. A branch can contain
+another conditional header directive. The Windows player uses
+`(extern ^:dllimport CloseHandle [file :- Object, :-> int])` for a DLL
+import and `L"flex.dat"` for a wide filename.
+
 Before an include, `#(define GL_SILENCE_DEPRECATION)` emits a valueless
 flag. Test presence with `(defined GL_SILENCE_DEPRECATION)`. Replacement
 text and macro parameters stay in the native host.
@@ -768,7 +774,7 @@ buffer swaps and palette timing in CJC and calls the browser through
 [an Emscripten library](../../src/q1/WinQuake/flex/library.js).
 Manifold Garden's [aim module](../../src/manifold/Aim.h.cjc) groups the
 whole gravity turn with its foreign declarations and storage. It uses
-the same `FieldAt` macro as the player and renderer. Its build entry sets
+the same typed field accessors as the player and renderer. Its build entry sets
 `:inline? false` to keep plain `static` helpers in the standalone header.
 Functions marked `^:export` have external linkage.
 

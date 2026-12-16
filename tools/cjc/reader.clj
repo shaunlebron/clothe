@@ -2,8 +2,8 @@
   "Read CJC source as data. No evaluation or user-defined reader macros."
   (:require [clojure.string :as str]))
 
-(defrecord ObjCString [text])
-(defn objc-string? [x] (instance? ObjCString x))
+(defrecord NativeString [prefix text])
+(defn native-string? [x] (instance? NativeString x))
 
 (defrecord UnsignedLongLong [text])
 (defn unsigned-long-long? [x] (instance? UnsignedLongLong x))
@@ -17,7 +17,7 @@
 ;; Consume every character, including invalid input. The last alternative
 ;; catches an unterminated quote or a stray dispatch character at its origin.
 (def token-pattern
-  #"[\s,]+|;[^\r\n]*|@?\"(?:[^\"\\]++|\\.)*+\"|#\(|#\[|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
+  #"[\s,]+|;[^\r\n]*|[@L]?\"(?:[^\"\\]++|\\.)*+\"|#\(|#\[|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
 
 (defn scanner [source]
   (let [tokens (re-matcher token-pattern source)
@@ -82,7 +82,8 @@
     "nil" nil
     ":<>" :<>
     (cond
-      (str/starts-with? text "@\"") (with-meta (->ObjCString (string-value (subs text 1) loc)) loc)
+      (re-find #"^[@L]\"" text)
+      (with-meta (->NativeString (subs text 0 1) (string-value (subs text 1) loc)) loc)
       (str/starts-with? text "\"") (string-value text loc)
       (re-find #"^[+-]?\d" text) (number-value text loc)
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
@@ -133,8 +134,8 @@
                 (closing text) (group text loc)
                 (= text "^")
                 (let [[annotation] (next-token)]
-                  (when-not (#{":export" ":extern-c" ":constructor"} annotation)
-                    (fail loc "Expected ^:export, ^:extern-c or ^:constructor"))
+                  (when-not (#{":export" ":extern-c" ":dllimport" ":constructor"} annotation)
+                    (fail loc "Expected ^:export, ^:extern-c, ^:dllimport or ^:constructor"))
                   (let [[name end] (next-token)
                         x (when name (atom-value name end))]
                     (when-not (simple-symbol? x) (fail loc "Expected a function name after metadata"))
