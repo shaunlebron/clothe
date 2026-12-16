@@ -128,7 +128,7 @@ passes over data. We have no syntax attributed to Jolt so far.
 | --- | --- | --- |
 | `#ifdef X` and `#if defined(X)` | `#(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
 | Plain and explicit `extern` function prototypes | `extern` always spells out the linkage | Applies to external function declarations. Omitting `extern` on a variable can define storage. |
-| Include guard or `#pragma once` | Standalone generated headers get `#pragma once` | Keep named guards with observable macros and deliberately repeatable includes in native code. |
+| Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `cjc.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
 | Initialized locals | `local` and `var` emit the same declaration | CJC checks reassignment. Only explicit `const` qualifies the native type. |
 | File-scope C++ storage | `thread_local` and `constexpr` also emit `static` | These forms choose internal linkage. |
 | Boolean and floating types | CJC `bool` emits native `int`. Shared `double` emits GLSL `float`. | Check ABI, layout and precision before migrating. Use an exact native alias where required. |
