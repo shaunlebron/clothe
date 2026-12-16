@@ -99,7 +99,7 @@ supplies the stem. The namespace does not prefix function names.
 | `:cpp` | `.cpp` | The same native subset compiled as C++ |
 | `:objc` | `.m` | The same native subset compiled as Objective-C |
 | `:objcpp` | `.mm` | The same native subset compiled as Objective-C++ |
-| `:glsl` | `.glsl` | Functions for inclusion in a shader, with `double` mapped to `float` |
+| `:glsl` | `.glsl` | GLSL source or shared functions, with shared `double` mapped to `float` |
 
 Use one native implementation per binary. Each output contains the function
 definitions. The compiler validates all outputs before writing, skips
@@ -308,9 +308,13 @@ identifier and any array dimensions.
 ```
 
 This emits `uniform vec4 colors[8];` and assigns `colors[0]` to the output.
-The embedding shader supplies the version and default precision. Standalone
-GLSL modules can declare interface variables and assign outputs. The GLSL
-emitter still supports only a subset of shader expressions and statements.
+An embedding shader can supply the version and default precision. For a
+complete shader, start with `#(version 300 es)` and `(precision highp float)`.
+CJC puts the version before its generated comment. `#(include "guide.glsl")`
+leaves an include for the host build to expand. Standalone shader calls
+pass through to GLSL. See [Halo](../../src/halo/port/linux/src/flexfov_fragment.glsl.cjc)
+for an example and [target-specific lowering](DESIGN.md#target-specific-lowering)
+for the rules that apply to shared math.
 
 C, C++, Objective-C and Objective-C++ accept the same convention, for
 example `(var counts :- ["unsigned long" 4])`. Keep the spelling on one

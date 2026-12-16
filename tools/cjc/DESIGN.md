@@ -194,6 +194,42 @@ Keep `#import` and `#include` distinct, along with angle and quoted
 lookup. Check the original directives even when guards make the resulting
 machine code identical.
 
+## Target-specific lowering
+
+CJC wraps the syntax of the selected language. A shader targeting GLSL
+alone uses GLSL call names, constructors and operators directly. Apply
+the same principle to Metal. Do not infer another language's API from
+a familiar function name. Preserve special translations only where the
+source explicitly shares math or a documented existing rule requires it.
+
+At the start of the [shader migration](../../goals/migrate-shaders.md),
+[projection_shared.cjc](../../src/_common/projection_shared.cjc) was the only
+production module declaring both C and GLSL. Seven names account for 14
+calls with target-dependent output. The vector helper names come from
+`cjc.edn`.
+
+| Source | Calls | C | GLSL |
+| --- | ---: | --- | --- |
+| `mix` | 5 | Scalar arithmetic or `flex_mix2` / `flex_mix3` | `mix` |
+| `normalize` | 3 | `flex_normalize` | `normalize` |
+| `vec3` | 2 | `flex_make3` | `vec3` |
+| `vec2` | 1 | `flex_make2` | `vec2` |
+| `max` | 1 | `fmax` | `max` |
+| `atan2` | 1 | `atan2` | `atan` |
+| `sinh` | 1 | `sinh` | Difference of exponentials |
+
+One vector multiplication also calls `flex_scale2` in C. Shared math
+lowers `double` to GLSL `float`. The C-only [resolution module](../../src/_common/resolution.h.cjc)
+has seven more rewrites. One integer `min` becomes a conditional, three
+float `min` calls become `fminf`, two `max` calls become `fmaxf`, and one
+`abs` becomes `fabsf`. Prefer explicit native names for new single-target
+calls. Review any new implicit rewrite against this list.
+
+Separately, five handwritten Metal shaders (Unity, ABZÛ, Manifold Garden,
+VHOLUME and The Witness) use `vec2` through `vec4` aliases and an overloaded
+`shared_atan` around the shared GLSL includes. Those adapters belong at
+the inclusion site. They are independent of compiler call rewriting.
+
 ## Reserved forms and native names
 
 Keep the set of reserved forms small. Each unqualified special form can
@@ -216,7 +252,7 @@ existing meaning before choosing syntax.
 | Where do declaration types come from? | A direct literal carries its own type. Write `:- type` for every other initializer, including a copy of another local. This rule applies before expansion. `dotimes` defaults to `int`. Use `[i :- size_t, n]` for allocation-sized loops. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(local distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | Is an immutable binding C `const`? | It prevents rebinding in CJC. A pointer can still refer to writable storage. Native qualifiers belong to the C declaration. |
-| Can every form target every language? | A module requesting GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Use `#[...]` in Objective-C hosts. Keep C++ template definitions native. |
+| Can every form target every language? | A module requesting both C and GLSL must work on both backends. Native-only modules can use statements, pointers and host calls. Use `#[...]` in Objective-C hosts. Keep C++ template definitions native. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
 For example, the same `mix` in [projection](../../src/_common/projection_shared.cjc)

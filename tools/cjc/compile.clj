@@ -33,6 +33,10 @@
          (catch clojure.lang.ExceptionInfo e
            (throw (ex-info (diagnostic source text e) (assoc (ex-data e) :source source) e))))))
 
+;; GLSL ES requires #version on the first line, ahead of our banner.
+(defn after-version [code]
+  (str/replace-first code #"^#version [^\n]*\n" ""))
+
 (defn standalone [source dir flags {:keys [guard origin section-banners] :as opts}]
   (let [options (assoc opts :standalone true
                       :debug-file (when (flags "--debug") (fs/absolutize source)))
@@ -49,12 +53,13 @@
         files (for [{:keys [kind filename code]} outputs
                       :let [file (fs/file dir filename)
                             old (when (fs/exists? file) (slurp file))
-                            text (str (if guard
+                            version (when (= kind :glsl) (re-find #"^#version [^\n]*\n" code))
+                            text (str version (if guard
                                         (str header-banner "#ifndef " guard "\n#define " guard "\n")
                                         (str banner (when (= kind :c-header) "#pragma once\n")))
                                       (when (not= kind :glsl)
                                         "#if !defined(__STDC_HOSTED__) || __STDC_HOSTED__\n#include <math.h>\n#endif\n")
-                                      code
+                                      (if version (after-version code) code)
                                       (when guard "\n#endif\n"))]]
                 [file old text])]
     (doseq [[file old] files]
@@ -64,7 +69,7 @@
                      (not-any? #(str/includes? (str "\n" old) (str "\n" %)) section-banners)
                      (not (and guard (str/starts-with? old (str "#ifndef " guard "\n"))
                                    (str/includes? old (str "BEGIN GENERATED from " origin))))
-                     (not-any? #(str/starts-with? old %) [banner legacy-banner header-banner])))
+                     (not-any? #(str/starts-with? (after-version old) %) [banner legacy-banner header-banner])))
         (throw (ex-info (str "Refusing to replace " file) {}))))
     files))
 
