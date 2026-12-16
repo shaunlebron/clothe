@@ -56,10 +56,13 @@
 (defn pointer-form? [t]
   (and (seq? t) (= 2 (count t)) (pointer-op? (first t))))
 
+(def arc-qualifiers {'objc/weak "__weak" 'objc/unsafe-unretained "__unsafe_unretained"})
+
 ;; Reserve built-in constructors before interpreting a list as a template.
 (defn template-type [t]
   (when (and (seq? t) (symbol? (first t))
-             (not (or (pointer-op? (first t)) (#{'const 'struct 'typedef 'fn '& 'objc/weak} (first t)))))
+             (not (or (pointer-op? (first t)) (arc-qualifiers (first t))
+                      (#{'const 'struct 'typedef 'fn '&} (first t)))))
     {:template (first t) :arguments (rest t)}))
 
 (declare pointer-type)
@@ -381,12 +384,12 @@
 
 ;; ARC ownership qualifies the storage. Reads use the underlying object type.
 (defn storage-type [x t]
-  (if (and (seq? t) (= 'objc/weak (first t)))
+  (if-let [qualifier (and (seq? t) (arc-qualifiers (first t)))]
     (let [object (second t)]
       (check (and (simple-symbol? x) (= 2 (count t))
                   (or (host-name? object) (pointer-form? object) (template-type object)))
-             "Expected (objc/weak object-type)" t)
-      [(vary-meta x assoc :weak true) object])
+             "Expected one object type after an ARC qualifier" t)
+      [(vary-meta x assoc :arc qualifier) object])
     [x t]))
 
 (defn bindings [items form]
@@ -414,7 +417,7 @@
   (check-fresh env x)
   (let [t (tag x)
         value (expression ctx env init)]
-    (check (or (:native? ctx) (not (or (:weak (meta x)) (:template t) (:pointer t) (:record t) (:reference t))))
+    (check (or (:native? ctx) (not (or (:arc (meta x)) (:template t) (:pointer t) (:record t) (:reference t))))
            "Expected a native-only module" x)
     (check (and (compatible? t (:type value))
                 (or (not= :native (:type value))
@@ -548,7 +551,7 @@
             index-type (if typed? (second items) 'int)
             [bound & pairs] (if typed? (drop 2 items) items)]
         (check (and (vector? arg) (simple-symbol? i) (even? (count arg)) (seq body)
-                    (#{'int 'size_t} index-type)
+                    (#{'int 'unsigned 'size_t} index-type)
                     (or (and (pos-int? bound) (<= bound 2147483647))
                         (and (simple-symbol? bound) (= index-type (env bound)) (not (contains? mutable bound)))))
                "Expected a positive literal or immutable bound matching the dotimes index" form)
@@ -623,7 +626,7 @@
         (and (#{'var 'static} op) (= 4 (count form)) (= :- (nth form 2)))
         (let [x (second form)
               t (or (when (= op 'static) (binding-type (last form)))
-                    (typedef-name (last form)) (struct-type (last form)) (array-type (last form) (= op 'static)))]
+                    (typedef-name (last form)) (struct-type (last form)) (array-type (last form) true))]
           (check (and (:native? ctx) (simple-symbol? x) (not= 'void t)
                       (not (:readonly t)) (not (tag x))) "Expected writable native storage" form)
           (check-fresh env x)
@@ -862,7 +865,7 @@
       (:callback t) (callback-declaration target t (identifier x))
       (:element t) (array-declaration (identifier x) t)
       (:element (:pointer t)) (array-declaration (str "(*" (identifier x) ")") (:pointer t))
-      :else (str (when (:weak (meta x)) "__weak ") (type-name target t)
+      :else (str (when-let [q (:arc (meta x))] (str q " ")) (type-name target t)
                  (when-not (or (:record t) (:pointer t) (:reference t)) " ") (identifier x)))))
 
 (defn emit-block [target file indent nodes]
@@ -1054,7 +1057,7 @@
         (do
           (check (and (some? arg) (empty? more)) "Expected (static_assert condition)" form)
           [globals (conj lines (str "static_assert(" (file-expression target globals arg) ");\n"))])
-        (static var constexpr)
+        (static var constexpr thread_local)
         (let [initialized? (not= 2 (count more))
               [x value] (if initialized?
                           (single-binding (rest form) form)
@@ -1067,7 +1070,8 @@
           (when (and initialized? (not= op 'constexpr))
             (check (= t (literal-type value)) "Expected a matching literal initializer" form))
           [(assoc globals arg t)
-           (conj lines (str (case op static "static " constexpr "static constexpr " var "") (declaration target x)
+           (conj lines (str (case op static "static " constexpr "static constexpr "
+                                       thread_local "static thread_local " var "") (declaration target x)
                             (when initialized?
                               (str " = " (file-expression target globals value)))
                             ";\n"))])
@@ -1109,13 +1113,13 @@
 (defn- emit-forms [target forms {:keys [externs only linkage standalone debug-file shared? gnu89?] :as options}]
   (check (not (contains? options :native-types)) "Use (* (typedef Name)) for native typedef pointers" :native-types)
   (let [declarations #{'pp/define 'pp/include 'using 'typedef 'constexpr 'static_assert
-                       'enum 'defstruct 'extern 'var 'static}
+                       'enum 'defstruct 'extern 'var 'static 'thread_local}
         [decls forms] (split-with #(and (seq? %) (declarations (first %))) forms)
         _ (when shared?
             (doseq [decl decls]
               (check (not (#{'using 'typedef 'constexpr 'static_assert 'pp/define} (first decl)))
                      "Expected a native-only module" decl)))
-        storage (keep #(when (#{'var 'static} (first %)) (second %)) decls)
+        storage (keep #(when (#{'var 'static 'thread_local} (first %)) (second %)) decls)
         _ (check (or (empty? storage) (not shared?))
                  "File storage requires a native-only module" (first storage))
         [globals lines] (preamble target decls (:include-paths options))

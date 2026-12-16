@@ -360,6 +360,48 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
                                      "(defn f [:-> int] (run (objc/block [:-> int] 1)))")
                                   {:shared? true}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
+    ;; A worker borrows its encoder and sees only its own command state.
+    (let [forms (compiler/read-forms
+                  "(defstruct Pass [encoder :- (objc/unsafe-unretained id), serial :- unsigned])
+                   (thread_local state :- Pass)
+                   (thread_local writer :- (objc/unsafe-unretained id))
+                   (defn remember [encoder :- id, count :- unsigned, :-> void]
+                     (var bytes :- [char CAPACITY])
+                     (set! writer encoder)
+                     (set! state.encoder encoder)
+                     (dotimes [i :- unsigned, count]
+                       (set! bytes i (cast char i))
+                       (set! state.serial (+ state.serial 1)))
+                     (consume bytes))")
+          code (compiler/emit :c forms {})]
+      (assert (str/includes? code "static thread_local __unsafe_unretained id writer;"))
+      (assert (str/includes? code "__unsafe_unretained id encoder;"))
+      (spit client (str "#import <Foundation/Foundation.h>
+#include <thread>
+#include <cassert>
+enum { CAPACITY = 4 };
+static void consume(char *p) { assert(p[1] == 1); }
+" code "
+int main() {
+    __weak NSObject *observed;
+    @autoreleasepool {
+        NSObject *owner = [NSObject new];
+        observed = owner;
+        remember(owner, 2);
+        std::thread worker([] {
+            assert(!writer && !state.encoder && !state.serial);
+            remember(nil, 3);
+            assert(state.serial == 3);
+        });
+        worker.join();
+        assert(state.serial == 2 && writer == owner && state.encoder == owner);
+    }
+    assert(!observed);
+}
+"))
+      (run {} "clang++" "-x" "objective-c++" "-std=c++17" "-fobjc-arc" "-framework" "Foundation"
+           "-Wall" "-Werror" (str client) "-o" exe)
+      (run {} exe))
     ;; A saved block must not extend the lifetime of the window or layer.
     (let [forms (compiler/read-forms
                   "(static observed :- (objc/weak id))
@@ -667,6 +709,7 @@ int main(void) {
                  "(defn f [:-> void] (while true (run (objc/block [:-> void] (break)))))"
                  "(defn f [:-> void] (var x 0) (run (objc/block [:-> void] (set! x 1))))"
                  "(defn f [:-> void] (run (objc/block [:-> int] 1.5)))"
+                 "(thread_local x :- (objc/unsafe-unretained int)) (defn f [:-> void] (run))"
                  "(defn f [:-> void] (local x :- (objc/weak int) 1))"
                  "(defn f [:-> void] (local x :- (objc/weak id id) obj))"
                  "(typedef Bad)"
@@ -971,6 +1014,7 @@ int main(void) {
                      (str/includes? (ex-message e) "repeated argument"))))
       (assert (= 1 (count (re-seq #"sin\(x\)" (compiler/emit other forms {})))))))
   (doseq [[target input options] [[:c "(defn f [:-> int] (recur 1))" {}]
+                                  [:c "(thread_local x :- int) (defn f [:-> int] x)" {:shared? true}]
                                   [:c "(constexpr x 1) (defn f [:-> int] 1)" {:shared? true}]
                                   [:c "(defn f [:-> void] (objc/synchronized lock (run)))" {:shared? true}]
                                   [:c "(static_assert true) (defn f [:-> int] 1)" {:shared? true}]

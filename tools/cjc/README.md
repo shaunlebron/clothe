@@ -417,6 +417,16 @@ Use `(objc/weak T)` for Objective-C weak storage under ARC. For example,
 [Wine](../../src/_common/unreal/Wine.h.cjc) captures a weak layer in a timer
 and reads it into a strong local for the duration of each tick.
 
+For a borrowed reference that must retain its original ARC semantics,
+`(objc/unsafe-unretained T)` emits `__unsafe_unretained`. It neither retains
+the object nor clears itself when the owner releases it. Only use the
+reference while an independent owner keeps the object alive.
+
+`(thread_local state :- PassState)` emits `static thread_local PassState state;`
+in C++ or Objective-C++. Each thread gets its own instance. See
+[ABZÛ](../../src/abzu/Flex.mm.cjc) for the difference between per-command
+state and shared Metal resources.
+
 Use `(objc/synchronized lock body ...)` for Objective-C's
 `@synchronized (lock) { ... }`. The lock expression is evaluated once.
 [ABZÛ](../../src/abzu/Water.h.cjc) uses the same map for synchronized
@@ -631,8 +641,8 @@ compiled code. The template marker disappears before native compilation.
   x :- int, (row.items)] (visit x))` nests two range-based loops. Each
   item needs a type. Use `continue` or `break` for the innermost loop.
 - `(dotimes [group 4] ...)` introduces a scoped integer index. Use a positive
-  literal or an immutable `int` name as the bound. For a `size_t` count,
-  write `(dotimes [i :- size_t, n] ...)` to keep the full index width. To evaluate a call once,
+  literal or an immutable `int` name as the bound. For `unsigned` or `size_t` counts,
+  match the index type, as in `(dotimes [i :- unsigned, n] ...)`. To evaluate a call once,
   bind it with `local` first. The loop compares against the name each time.
   `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
@@ -659,8 +669,9 @@ Prefer `[float 4 2]` for `float name[4][2]`. Nesting a row type also works.
 dimensions **before** the inner dimensions. An initializer needs one vector
 per row. In C++ type position `(array float 4)` names a template.
 
-A static array without an initializer may use an enum constant for the
-length, as in `(static previous :- [int FLEX_DEBUG_SERIAL])`.
+An uninitialized array may use a named bound, as in
+`(static previous :- [int FLEX_DEBUG_SERIAL])` or
+`(var path :- [char PATH_MAX])`. Use a compile-time constant for portable C++.
 Parameter dimensions and initialized arrays still require numeric lengths.
 
 Use a function-local `static` to keep a table between calls. The native

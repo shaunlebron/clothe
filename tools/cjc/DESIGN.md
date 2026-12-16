@@ -594,6 +594,20 @@ A strong capture would keep a detached Metal layer alive. The spelling
 `__weak` storage qualifier. ARC clears the reference on deallocation.
 A strong local holds the layer only while the callback uses it.
 
+## Per-thread encoder state
+
+[ABZÛ](../../src/abzu/Flex.mm.cjc) follows C++ `thread_local` with the same
+binding syntax as `static`. Each Wine worker can be partway through a
+different command list. The ARC qualifiers follow Clang's native spelling
+and the CJC type constructors. `objc/weak` clears a deallocated command
+buffer. `objc/unsafe-unretained` preserves a borrowed pipeline or encoder
+identity while its native owner is responsible for the lifetime. A Metal
+completion block holds resources needed after submission.
+
+[Readback](../../src/abzu/Readback.h.cjc) keeps unsigned loop indices for
+image dimensions and uses `PATH_MAX` for uninitialized path storage.
+Both follow native declarations. Clang resolves the named bound.
+
 ## Objective-C selectors
 
 [Hidden.h.cjc](../../src/_common/Hidden.h.cjc) looks up a window method
