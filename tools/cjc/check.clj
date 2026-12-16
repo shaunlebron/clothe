@@ -209,7 +209,7 @@
     (let [headers (fs/create-dirs (fs/path dir "headers"))
           forms (compiler/read-forms
                   "#(include \"choice.h\")
-                   #(include :system \"choice.h\" :refer [SYSTEM_VALUE])
+                   #(include :<> \"choice.h\" :refer [SYSTEM_VALUE])
                    (defn main [:-> int]
                      (if (and (< LOCAL_VALUE 2) (> SYSTEM_VALUE 2)) 0 1))")
           code (compiler/emit :c forms {:include-paths {"choice.h" "local.h"}})]
@@ -776,8 +776,8 @@ int main(void) {
         bare (emit "")]
     (assert (str/includes? bare "#include \"../host.h\""))
     (assert (= bare (emit " :refer [lookup unused]"))))
-  (doseq [form ["#(include :system)" "#(include :system \"../other.h\")"
-                "#(include :system \"bad.h\" :unknown [])" "#(include :other \"host.h\")"
+  (doseq [form ["#(include :system \"old.h\")" "#(include :<>)" "#(include :<> \"../other.h\")"
+                "#(include :<> \"bad.h\" :unknown [])" "#(include :other \"host.h\")"
                 "#(define FOO 1)" "#[include \"host.h\"]" "#(include \"host.h\" :refer [1])"]]
     (assert (try (compiler/emit :c (compiler/read-forms (str "\n  " form " (defn f [:-> int] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo e

@@ -68,6 +68,7 @@
     "true" true
     "false" false
     "nil" nil
+    ":<>" :<>
     (cond
       (str/starts-with? text "@\"") (with-meta (->ObjCString (string-value (subs text 1) loc)) loc)
       (str/starts-with? text "\"") (string-value text loc)

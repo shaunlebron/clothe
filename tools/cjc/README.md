@@ -571,7 +571,7 @@ Keep file-scope declarations in dependency order, as in
 [VHOLUME](../../src/vholume/Flex.mm.cjc).
 
 ```clojure
-#(include :system "mutex")
+#(include :<> "mutex")
 (constexpr portName :- (* (const char)) "VHF")
 #(include "Options.h" :refer [Options])
 (static_assert (= (sizeof Options) 48))
@@ -585,11 +585,11 @@ literals. Clang checks whether the value is constant and evaluates
 ### Native includes
 
 ```clojure
-#(include :system "stddef.h")
+#(include :<> "stddef.h")
 #(include "projection.h" :refer [flex-hud-projection flex-projection-ray])
 ```
 
-The first line emits `#include <stddef.h>`. Use `:system` to skip local
+The first line emits `#include <stddef.h>`. Use `:<>` to skip local
 and quote-only lookup. The second emits `#include "projection.h"` and
 searches beside the including file first. Both can use `-I` directories.
 Only quoted paths use the project's `:include-paths` rewrites.
