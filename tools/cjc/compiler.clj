@@ -242,10 +242,16 @@
     (do (check (= 3 (count form)) "Expected receiver and selector or path" form)
         (selection ctx locals form))
     (and (:native? ctx) (seq? form) (#{'cast 'objc/bridge} (first form)))
-    (let [t (binding-type (second form))]
-      (check (and (= 3 (count form)) t (not (:struct t)) (not (:element (:pointer t))))
-             "Expected a cast type and expression" form)
-      {:op (first form) :type t :args [(expression ctx locals (last form))]})
+    (let [op (first form)
+          [value type] (if (= 'cast op)
+                         (do (check (and (= 4 (count form)) (= :- (nth form 2)))
+                                    "Expected (cast value :- Type)" form)
+                             [(second form) (last form)])
+                         (do (check (= 3 (count form)) "Expected (objc/bridge Type value)" form)
+                             [(last form) (second form)]))
+          t (binding-type type)]
+      (check (and t (not (:struct t)) (not (:element (:pointer t)))) "Invalid cast type" form)
+      {:op op :type t :args [(expression ctx locals value)]})
     (and (:native? ctx) (seq? form) (= 'init (first form)))
     (let [[_ item & args] form
           t (or (struct-type item) (template-type item) (when (host-name? item) item))]
@@ -518,7 +524,7 @@
       (do (check (and (:native? ctx) (next form)) "Expected a native autorelease pool body" form)
           {:op :pool :body (analyze-block ctx env (rest form))})
       cast
-      (do (check (= arg 'void) "Only a cast to void can stand alone" form)
+      (do (check (= (last form) 'void) "Only a cast to void can stand alone" form)
           {:op :call :value (expression ctx env form)})
       (set! set-in!)
       (let [direct? (and (= op 'set!) (= 1 (count body)))]

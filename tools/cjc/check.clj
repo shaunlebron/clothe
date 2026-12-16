@@ -416,7 +416,7 @@ int main() {
                      (set! writer encoder)
                      (set! state.encoder encoder)
                      (dotimes [i :- unsigned, count]
-                       (set! bytes i (cast char i))
+                       (set! bytes i (cast i :- char))
                        (set! state.serial (+ state.serial 1)))
                      (consume bytes))")
           code (compiler/emit :c forms {})]
@@ -453,9 +453,9 @@ int main() {
                   "(static observed :- (objc/weak id))
                    (defn ^:export watch [owner :- (* (typedef NSObject)), :-> void]
                      (objc/synchronized (lockFor owner)
-                       (set! observed (cast id owner)))
+                       (set! observed (cast owner :- id)))
                      (local weak-owner :- (objc/weak (* (typedef NSObject))) owner)
-                     (save (objc/block [:-> id] (cast id weak-owner))))")
+                     (save (objc/block [:-> id] (cast weak-owner :- id))))")
           code (compiler/emit :c forms {})]
       (spit client (str "#import <Foundation/Foundation.h>
 static int locks;
@@ -626,8 +626,8 @@ int main(void) {
                      (set! result (- n (unsigned 1))))
                    #(when (or EXTRA MORE) (set! result (* 2 n)))
                    (var copy :- (typedef Count))
-                   (set! copy (cast Count result))
-                   (cast unsigned copy))
+                   (set! copy (cast result :- Count))
+                   (cast copy :- unsigned))
                  (defn negate [v :- Pair, :-> Pair] (- v))
                  (defn phase [n :- unsigned, :-> unsigned]
                    (+ (quot n (unsigned 60)) (rem n 60)))"]
@@ -737,7 +737,7 @@ int main(void) {
                  "#(if (defined A B) (extern f [:-> int]) (extern g [:-> int]))"
                  "#(if MODE (do) (extern f [:-> int]))"
                  "#(if MODE (extern f [:-> int]))"
-                 "(defn f [:-> void] (cast float 1))"
+                 "(defn f [:-> void] (cast 1 :- float))"
                  "(defn f [:-> void] (cast void))"
                  "(defn f [:-> void] (return 1))"
                  "(defn f [:-> void] (set! (deref) 1))"
@@ -993,7 +993,9 @@ int main(void) {
                "(defstruct point [a-b :- float, a_b :- int]) (defn f [:-> int] 0)"
                "(defstruct point [x :-]) (defn f [:-> int] 0)"
                "(defn f [:-> int] (static x :- void) 0)"
-               "(defn f [:-> int] (cast int 1 2))"
+               "(defn f [:-> int] (cast int 1))"
+               "(defn f [:-> int] (cast 1 :as int))"
+               "(defn f [:-> int] (cast 1 :- int extra))"
                "(extern f [a :- int, a :- int, :-> void]) (defn g [:-> int] 0)"
                "(extern f [x :- int]) (defn g [:-> int] 0)"
                "(extern a :- int 2)"

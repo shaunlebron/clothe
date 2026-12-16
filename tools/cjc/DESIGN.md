@@ -82,6 +82,7 @@ The CJC emitter leaves name lookup and overload resolution to the host compiler.
 | --- | --- | --- |
 | `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
 | `[x :- float, :-> float]` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Reserve keywords for grammar. Put the result at the end of the parameter vector. Use the same annotation for fields and locals. |
+| `(cast table.contents :- (* (const char)))` | Shaun’s extension of Sqwift’s annotation order to CJC casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
 | `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(local x 1)`, `(var x 1)` | Fennel’s [local][sq-trial] and [var][native-trial] | A standalone binding lasts to the end of the block. Only `var` permits rebinding. Sqwift chose `^:var` inside binding groups. |
 | `#(when ...)`, `#(if ...)` | CJC uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
@@ -120,6 +121,21 @@ passes over data. We have no syntax attributed to Jolt so far.
 [audit]: ../../goals/audit-cjc-language-design.md
 [native-trial]: ../../goals/explore-cjc-for-native-code.md#second-experiment
 [sq-trial]: ../../goals/simplify-cjc-with-sqwift.md#1-establish-native-syntax
+
+## Which native spellings CJC normalizes
+
+| Native source | CJC choice | What to review |
+| --- | --- | --- |
+| `#ifdef X` and `#if defined(X)` | `#(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
+| Plain and explicit `extern` function prototypes | `extern` always spells out the linkage | Applies to external function declarations. Omitting `extern` on a variable can define storage. |
+| Include guard or `#pragma once` | Standalone generated headers get `#pragma once` | Keep named guards with observable macros and deliberately repeatable includes in native code. |
+| Initialized locals | `local` and `var` emit the same declaration | CJC checks reassignment. Only explicit `const` qualifies the native type. |
+| File-scope C++ storage | `thread_local` and `constexpr` also emit `static` | These forms choose internal linkage. |
+| Boolean and floating types | CJC `bool` emits native `int`. Shared `double` emits GLSL `float`. | Check ABI, layout and precision before migrating. Use an exact native alias where required. |
+
+Keep `#import` and `#include` distinct, along with angle and quoted
+lookup. Check the original directives even when guards make the resulting
+machine code identical.
 
 ## Where translation stops
 

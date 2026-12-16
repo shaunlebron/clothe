@@ -159,7 +159,7 @@ header included by one translation unit.
   while all its functions remain private.
   Omitted initializers get C's zero initialization.
 - Inside a function, `(static rgba :- (* (typedef Uint32)))` starts as a
-  null pointer and persists between calls. `(cast size_t w)` converts
+  null pointer and persists between calls. `(cast w :- size_t)` converts
   before multiplication. `(const vec3_t)` qualifies a native parameter.
 
 ## Signatures and native fields
@@ -267,6 +267,11 @@ when the test library loads. Keep the normal `:fn-prefix static` for a
 private function. The attribute adds no CJC runtime.
 
 For a scalar pointer, `blend :- (* float)` emits `float *blend`.
+Write `(cast table.contents :- (* (const char)))` for a native cast.
+Read the value as an expression and the part after `:-` as a type.
+A standalone cast must discard its result with `:- void`.
+Objective-C ownership bridges still use `(objc/bridge Type value)`.
+
 Each `*` adds a pointer layer. `(** char)` means `(* (* char))`.
 `(*** void)` emits `void ***`. Use `argv :- (** char)` for
 `char **argv` and `tables :- [(** (const char)) 2]` for
@@ -578,7 +583,7 @@ are complete native modules, each with its own declarations. Use
 ```
 
 [Freeze](../../src/_common/freeze.h.cjc) groups several definitions with
-`do` and uses `(cast void delta)` to mark an unused parameter.
+`do` and uses `(cast delta :- void)` to mark an unused parameter.
 
 ### C++ compile-time checks
 
