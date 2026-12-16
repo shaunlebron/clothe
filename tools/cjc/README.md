@@ -491,9 +491,14 @@ It preserves decimal digits and signed zero so the target compiler
 rounds the literal directly. Use `(float expression)` for a conversion.
 
 ```clojure
-(local k :- float (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
+#(include :<> "math.h")
+
+(defn pitch-weight :- float [pitch :- float, pi :- float]
+  (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
 ```
 
+Declare library dependencies explicitly. CJC adds no standard headers.
+Put `math.h` at file scope in the native module or its host.
 Native `fminf`, `fabsf` and `atan2` are ordinary calls. The native compiler
 checks the arguments and resolves overloads. Native `abs`, `sin`, `min` and
 `max` also keep their names. In C, use `abs` for integers and `fabsf` for

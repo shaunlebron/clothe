@@ -134,7 +134,7 @@
     (assert (not (fs/exists? out)))
     (let [result (invoke "--debug")]
       (assert (zero? (:exit result)) (:err result)))
-    (assert (not (str/includes? (slurp header) "stdbool.h")))
+    (assert (not (str/includes? (slurp header) "#include")))
     (assert (str/includes? (slurp header) (str "#line 5 \"" src "\"")))
     (let [line (inc (count (take-while #(not (str/includes? % "dotimes")) (str/split-lines (slurp src)))))]
       (assert (= 3 (count (filter #(= % (str "#line " line " \"" src "\""))
@@ -386,6 +386,7 @@ static struct callbacks *fetch(void) { ++receivers; return items; }
 static int next_index(void) { ++indices; return 0; }
 static int argument(void) { ++arguments; return 16; }")
     (spit source "(ns calls.h {:outputs [:c-header]})
+#(include :<> \"math.h\")
 #(include \"native.h\")
 (defn update-camera :- void [i :- int] (increment i))
 (defn shadow :- int [count :- int] count)
@@ -411,6 +412,7 @@ static int argument(void) { ++arguments; return 16; }")
   (local before :- int (options.hooks->read-count))
   (+ before (call-in items [0 .read-count]) (call (fetch) ->read-count)))")
     (run {} "bb" (str (file "compile.clj")) (str source) dir)
+    (assert (= 1 (count (re-seq #"#include <math\.h>" (slurp (fs/file dir "calls.h"))))))
     (spit client "#include \"calls.h\"
 int main(void) {
   struct options options = {items, increment};

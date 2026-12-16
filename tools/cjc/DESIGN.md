@@ -328,10 +328,13 @@ owns a whole named shader, as in Mario, `embed-header` can provide its C
 declaration. Keep `embed` for consumers that surround the literals with
 their own declarations or calls.
 
-Use the target compiler's `__STDC_HOSTED__` flag to omit the automatic
-`math.h` include on freestanding targets. Manifold Garden builds its
-[face rotations](../../src/manifold/Face.h.cjc) without a Windows SDK.
-Any math calls in such a build need declarations from the host.
+Keep standard library includes explicit. A reusable native header can
+include `math.h` directly. A host that embeds shared math supplies it
+before the shared code, as [projection.h.cjc](../../src/_common/projection.h.cjc)
+does for C. This also keeps system headers outside C++ namespaces.
+Manifold Garden builds its [face rotations](../../src/manifold/Face.h.cjc)
+without a Windows SDK. Its freestanding host supplies the declarations
+it needs, so the generator has no reason to test `__STDC_HOSTED__`.
 
 Keep upstream edits in the host language in patch documents. A small hook
 can include a generated header and call a function. A larger self-contained
