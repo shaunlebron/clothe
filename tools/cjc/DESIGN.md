@@ -18,7 +18,7 @@ whole operation readable in one place. A conversion can
 earn its place through consistent vocabulary, clear data layout and readable
 control flow even when it saves no lines and shares no math. Keep a direct
 connection to native operations so a reader can predict the emitted code.
-See the [adoption plan and progress table](../../goals/broaden-cjc-adoption.md).
+See the [adoption plan and progress table](../../goals/_done/broaden-cjc-adoption.md).
 
 If a native operation has no clear spelling, prototype it in the native
 language first. Check whether existing CJC forms can express the working
@@ -161,9 +161,9 @@ passes over data. We have no syntax attributed to Jolt so far.
 [sq-types]: https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md#declarations-and-type-annotations
 [sq-paths]: https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md#L1039-L1075
 [jank-types]: https://book.jank-lang.org/cpp-interop/dsl.html
-[audit]: ../../goals/audit-cjc-language-design.md
-[native-trial]: ../../goals/explore-cjc-for-native-code.md#second-experiment
-[sq-trial]: ../../goals/simplify-cjc-with-sqwift.md#1-establish-native-syntax
+[audit]: ../../goals/_done/audit-cjc-language-design.md
+[native-trial]: ../../goals/_done/explore-cjc-for-native-code.md#second-experiment
+[sq-trial]: ../../goals/_done/simplify-cjc-with-sqwift.md#1-establish-native-syntax
 
 ## Type markers
 
@@ -219,7 +219,7 @@ the same principle to Metal. Do not infer another language's API from
 a familiar function name. Preserve special translations only where the
 source explicitly shares math or a documented existing rule requires it.
 
-At the start of the [shader migration](../../goals/migrate-shaders.md),
+At the start of the [shader migration](../../goals/_done/migrate-shaders.md),
 [projection_shared.cjc](../../src/_common/projection_shared.cjc) was the only
 production module declaring both C and GLSL. Seven names account for 14
 calls with target-dependent output. The vector helper names come from
@@ -359,7 +359,7 @@ names a registered input from the repository root. Expand it once during generat
 
 See the [native source survey](../../goals/survey-cjc-native-coverage.md)
 for the file-by-file assessment and proposed experiments. The
-[native trials](../../goals/cjc-native-boundaries.md) illustrate the boundary.
+[native trials](../../goals/_done/cjc-native-boundaries.md) illustrate the boundary.
 Marathon's lens and mesh share a scale factor and can use the same
 projection code as the shader. Quake II's particle loop reads best beside
 its local tables. A host typedef can express a pointer to an array if a
@@ -1057,8 +1057,8 @@ and recovery together so a caller only has to test success once.
 | Keep the static cache in a small wrapper and pass it explicitly to the update function | [Stock fit](../../src/_common/stock_fit.h.cjc) |
 | Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.cjc) and [visibility](../../src/_common/visibility.h.cjc) |
 | Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.cjc) and [resolution sampler](../../src/_common/bake_sample.h.cjc) |
-| Build in Babashka and share only the portable core | [Projection experiments](../../goals/replace-c-with-lightweight-clojure.md) |
-| Support explicit mutation and ordinary native control flow | [Resolution adoption](../../goals/adopt-cjc-resolution.md) |
-| Prefer signature vectors, explicit selectors and a small analyzer over Clang introspection | [Language audit](../../goals/audit-cjc-language-design.md) and [Sqwift follow-up](../../goals/simplify-cjc-with-sqwift.md) |
-| Accept float literals and native function calls, preserve host-owned structs | [Endpoint and zoom](../../goals/adopt-cjc-camera-state.md) |
-| Evaluate a whole native responsibility before deciding on isolated helpers | [Manifold Garden](../../goals/explore-cjc-manifold-aim.md) |
+| Build in Babashka and share only the portable core | [Projection experiments](../../goals/_done/replace-c-with-lightweight-clojure.md) |
+| Support explicit mutation and ordinary native control flow | [Resolution adoption](../../goals/_done/adopt-cjc-resolution.md) |
+| Prefer signature vectors, explicit selectors and a small analyzer over Clang introspection | [Language audit](../../goals/_done/audit-cjc-language-design.md) and [Sqwift follow-up](../../goals/_done/simplify-cjc-with-sqwift.md) |
+| Accept float literals and native function calls, preserve host-owned structs | [Endpoint and zoom](../../goals/_done/adopt-cjc-camera-state.md) |
+| Evaluate a whole native responsibility before deciding on isolated helpers | [Manifold Garden](../../goals/_done/explore-cjc-manifold-aim.md) |
