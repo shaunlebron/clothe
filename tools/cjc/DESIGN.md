@@ -20,6 +20,13 @@ control flow even when it saves no lines and shares no math. Keep a direct
 connection to native operations so a reader can predict the emitted code.
 See the [adoption plan and progress table](../../goals/broaden-cjc-adoption.md).
 
+If a native operation has no clear spelling, prototype it in the native
+language first. Check whether existing CJC forms can express the working
+example. Bring the smallest missing operation and a proposed translation
+back for discussion before adding syntax. Use the prototype as a reference
+when verifying the translation. Document the decision here and any deferred
+migration in the [survey](../../goals/survey-cjc-native-coverage.md).
+
 1. **Choose the form by what it does.** A loop that fills four output
    slots is `dotimes`. Calling it `for` would suggest a sequence of results.
    A group of names with a lexical body is `let`. Use `local` when the
