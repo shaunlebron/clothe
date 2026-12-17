@@ -2,6 +2,8 @@
 
 Clothe puts other languages in Clojure’s clothes.
 
+Use `.clo` for Clothe source files and `.clj` for dialect definitions.
+
 A dialect is one Clojure file. Each form is a function that takes source
 forms and returns text. The parent decides how to print its children.
 The host compiler resolves names, types, overloads and conversions.
@@ -10,8 +12,8 @@ Try the [C](c.clj) and [Swift](swift.clj) dialects from
 the repository root.
 
 ```sh
-bb tools/clothe/compile.clj tools/clothe/c.clj tools/clothe/example.clothe
-bb tools/clothe/compile.clj tools/clothe/swift.clj tools/clothe/example.clothe
+bb tools/clothe/compile.clj tools/clothe/c.clj tools/clothe/example.clo
+bb tools/clothe/compile.clj tools/clothe/swift.clj tools/clothe/example.clo
 bb tools/clothe/check.clj
 ```
 
@@ -51,7 +53,7 @@ for its left side.
 
 ## Who asks for a statement?
 
-In [example.clothe](example.clothe), the first `if` is a statement.
+In [example.clo](example.clo), the first `if` is a statement.
 The last one supplies the result of the function.
 
 ```clojure

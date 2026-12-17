@@ -38,7 +38,7 @@
         source (fs/file dir (str "main." (name id)))
         exe (fs/file dir "check")
         sample (:out (p/shell {:out :string :shutdown p/destroy} "bb" (str (file "compile.clj"))
-                              (str config) (str (file "example.clothe"))))
+                              (str config) (str (file "example.clo"))))
         forms (reader/read-forms (slurp (file "../../src/_common/projection_shared.cjc")) id)
         latitude (first (filter #(and (seq? %) (= 'flex-latitude (second %))) forms))]
     (assert latitude)

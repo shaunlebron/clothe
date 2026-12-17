@@ -58,7 +58,7 @@
   (let [[config source & more] *command-line-args*]
     (try
       (require-form (and source (not more) (= "clj" (fs/extension config)))
-                    "Usage: bb tools/clothe/compile.clj DIALECT.clj SOURCE.clothe" nil)
+                    "Usage: bb tools/clothe/compile.clj DIALECT.clj SOURCE.clo" nil)
       (print (compile-source (load-file config) (slurp source)))
       (catch Exception e
         (let [data (ex-data e)

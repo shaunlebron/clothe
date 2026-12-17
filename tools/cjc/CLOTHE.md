@@ -341,7 +341,7 @@ bb clothe compare swift csharp
 And provide much better compiler errors.
 
 ```text
-camera.swift.clothe:24:5
+camera.swift.clo:24:5
 
   (addr position)
   ^^^^
