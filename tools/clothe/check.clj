@@ -1,4 +1,4 @@
-(ns cju.check
+(ns clothe.check
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.string :as str]))
@@ -7,8 +7,8 @@
 (defn file [path] (fs/file here path))
 (load-file (str (file "compile.clj")))
 (require '[cjc.reader :as reader]
-         '[cju.common :as common]
-         '[cju.compile :as cju])
+         '[clothe.common :as common]
+         '[clothe.compile :as clothe])
 
 (defn fails? [f]
   (try (f) false (catch clojure.lang.ExceptionInfo _ true)))
@@ -18,8 +18,8 @@
         custom (-> spec
                    (assoc :id :other)
                    (assoc-in [:expressions 'plus] (common/binary "+"))
-                   (assoc-in [:statements 'log] (fn [x] (str "print(" (cju/expr x) ");"))))
-        emit cju/compile-source
+                   (assoc-in [:statements 'log] (fn [x] (str "print(" (clothe/expr x) ");"))))
+        emit clothe/compile-source
         sample "(defn f :- int [] (plus 1 #?(:c 2 :other 3)))"]
     (assert (str/includes? (emit custom sample) "return (1 + 3);"))
     (assert (str/includes? (emit spec sample) "return plus(1, 2);"))
@@ -38,14 +38,14 @@
         source (fs/file dir (str "main." (name id)))
         exe (fs/file dir "check")
         sample (:out (p/shell {:out :string :shutdown p/destroy} "bb" (str (file "compile.clj"))
-                              (str config) (str (file "example.cju"))))
+                              (str config) (str (file "example.clothe"))))
         forms (reader/read-forms (slurp (file "../../src/_common/projection_shared.cjc")) id)
         latitude (first (filter #(and (seq? %) (= 'flex-latitude (second %))) forms))]
     (assert latitude)
     (assert (str/includes? sample (if (= id :c) "fmax(" "max(")))
     (assert (str/includes? sample "return sqrt("))
-    (spit source (str prelude "\n" sample (cju/compile-forms d [latitude])
-                      (cju/compile-source d "(defn width :- int []
+    (spit source (str prelude "\n" sample (clothe/compile-forms d [latitude])
+                      (clothe/compile-source d "(defn width :- int []
                                                (set-in! camera [.faces (next-index) .width] 7)
                                                (get-in camera [.faces 0 .width]))")
                       main))

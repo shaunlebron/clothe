@@ -7,7 +7,7 @@ where native code belongs and how to evaluate proposed syntax.
 See [Where the syntax comes from](DESIGN.md#where-the-syntax-comes-from) for influences and CJC-specific choices.
 See [Formatting](../../FORMATTING.md) for section headers, comma placement and member access.
 
-The [CJU proposal](CJU.md) explores how CJC could share form definitions
+The [Clothe proposal](CLOTHE.md) explores how CJC could share form definitions
 and compiler infrastructure with Swift and C# dialects.
 
 Use `compile.clj` for standalone CJC modules, `generate.clj` for the

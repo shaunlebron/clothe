@@ -1,4 +1,6 @@
-# CJU with direct source generation
+# Clothe with direct source generation
+
+Clothe puts other languages in Clojure’s clothes.
 
 A dialect is one Clojure file. Each form is a function that takes source
 forms and returns text. The parent decides how to print its children.
@@ -8,15 +10,15 @@ Try the [C](c.clj) and [Swift](swift.clj) dialects from
 the repository root.
 
 ```sh
-bb tools/cju/compile.clj tools/cju/c.clj tools/cju/example.cju
-bb tools/cju/compile.clj tools/cju/swift.clj tools/cju/example.cju
-bb tools/cju/check.clj
+bb tools/clothe/compile.clj tools/clothe/c.clj tools/clothe/example.clothe
+bb tools/clothe/compile.clj tools/clothe/swift.clj tools/clothe/example.clothe
+bb tools/clothe/check.clj
 ```
 
 The CLI prints a fragment for an enclosing host. A dialect file runs as
 Babashka code, so use a trusted file. The source goes through the
 [CJC reader](../cjc/reader.clj) as data. The reader is the only part of CJC
-that CJU loads.
+that Clothe loads.
 
 ## Follow one form
 
@@ -49,7 +51,7 @@ for its left side.
 
 ## Who asks for a statement?
 
-In [example.cju](example.cju), the first `if` is a statement.
+In [example.clothe](example.clothe), the first `if` is a statement.
 The last one supplies the result of the function.
 
 ```clojure
@@ -108,7 +110,7 @@ loops, reader conditionals and the actual `flex-latitude` definition from
 [projection_shared.cjc](../../src/_common/projection_shared.cjc).
 The harness supplies `real`, `mix` and the math imports.
 
-CJU accepts bare functions with plain types. It does not yet cover CJC
+Clothe accepts bare functions with plain types. It does not yet cover CJC
 modules, native declarators, preprocessing, Objective-C messages or
 shader interfaces. Swift uses immutable `let` bindings and reads a
 `stride` bound once. C reads the loop bound on each iteration. Use

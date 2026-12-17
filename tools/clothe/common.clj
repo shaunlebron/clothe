@@ -1,7 +1,7 @@
-(ns cju.common
+(ns clothe.common
   "Translations shared by the C and Swift examples."
   (:require [cjc.reader :as reader]
-            [cju.compile :refer [*dialect* expr statement require-form]]
+            [clothe.compile :refer [*dialect* expr statement require-form]]
             [clojure.string :as str]))
 
 (defn identifier [x]

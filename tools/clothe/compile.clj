@@ -1,4 +1,4 @@
-(ns cju.compile
+(ns clothe.compile
   "Each parent chooses how to print its children."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]))
@@ -58,7 +58,7 @@
   (let [[config source & more] *command-line-args*]
     (try
       (require-form (and source (not more) (= "clj" (fs/extension config)))
-                    "Usage: bb tools/cju/compile.clj DIALECT.clj SOURCE.cju" nil)
+                    "Usage: bb tools/clothe/compile.clj DIALECT.clj SOURCE.clothe" nil)
       (print (compile-source (load-file config) (slurp source)))
       (catch Exception e
         (let [data (ex-data e)

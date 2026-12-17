@@ -1,8 +1,8 @@
-# CJU proposal for declarative Clojure dialects
+# Clothe proposal for declarative Clojure dialects
 
 This is a design sketch. The forms, commands and support matrix are illustrative.
 
-**CJU could be a framework for defining Clojure dialects**, with CJC becoming its first dialect, and Sqwift becoming another.
+**Clothe could be a framework for defining Clojure dialects**, with CJC becoming its first dialect, and Sqwift becoming another.
 
 The interesting opportunity is that we've already done a lot of the language design work in CJC. We know which forms translate naturally, which require semantic analysis, and where native language differences deserve their own syntax.
 
@@ -332,16 +332,16 @@ An illustrative matrix might look like this.
 We could even ask the compiler questions.
 
 ```sh
-bb cju forms swift
-bb cju describe dotimes
-bb cju compare c swift
-bb cju compare swift csharp
+bb clothe forms swift
+bb clothe describe dotimes
+bb clothe compare c swift
+bb clothe compare swift csharp
 ```
 
 And provide much better compiler errors.
 
 ```text
-camera.swift.cju:24:5
+camera.swift.clothe:24:5
 
   (addr position)
   ^^^^
@@ -376,7 +376,7 @@ The important thing is that the dialect participates throughout the pipeline.
 I'd organize the implementation something like:
 
 ```text
-cju/
+clothe/
   reader.clj
   grammar.clj
   analyzer.clj
@@ -470,7 +470,7 @@ Babashka is already an excellent language for implementing the difficult parts.
 
 That would test the design against both our accumulated CJC decisions and the existing Sqwift ideas.
 
-The overarching philosophy I'd give CJU is:
+The overarching philosophy I'd give Clothe is:
 
 > **Clojure supplies the vocabulary and composition. Each host language supplies its semantics. Share forms wherever they mean the same thing.**
 

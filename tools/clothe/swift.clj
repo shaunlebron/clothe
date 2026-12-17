@@ -1,6 +1,6 @@
-(ns cju.swift
-  (:require [cju.common :as common :refer [block]]
-            [cju.compile :refer [expr]]))
+(ns clothe.swift
+  (:require [clothe.common :as common :refer [block]]
+            [clothe.compile :refer [expr]]))
 
 {:id :swift
  :identifier common/variable
