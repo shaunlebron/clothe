@@ -1,0 +1,16 @@
+(defn sum-squares :- int [n :- int]
+  (var total 0)
+  (dotimes [i n]
+    (when (> i 0)
+      (set! total (+ total (* i i)))))
+  total)
+
+(defn positive-root :- double [x :- double]
+  (sqrt (#?(:c fmax :swift max) x 0.0)))
+
+(defn choose :- int [x :- int]
+  (var y :- int)
+  (if (> x 0)
+    (set! y (* x x))
+    (set! y x))
+  (if (< y 0) (- y) y))
