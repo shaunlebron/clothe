@@ -406,6 +406,9 @@ C, C++, Objective-C and Objective-C++ accept the same convention, for
 example `(var counts :- ["unsigned long" 4])`. Keep the spelling on one
 line. Leave the name, array bounds and semicolon outside the string.
 Use structured types for pointers and callbacks.
+Native locals use the same callback spelling as parameters and fields.
+For example, `(var :static start :- (* (fn void [])))` stores a function
+pointer without requiring a separate typedef.
 CJC passes quoted types through without translating or checking qualifiers.
 
 ### Threading types

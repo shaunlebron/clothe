@@ -393,6 +393,8 @@
         (check type "Expected name :- type value or name literal" (if (symbol? x) x form))
         [x type sep (nnext args)]))))
 
+(declare callback-type)
+
 (defn bindings [target items form]
   (loop [xs (seq items) pairs []]
     (if-not xs
@@ -400,7 +402,8 @@
       (let [[specs args] (if (= 'let (first form)) (split-specifiers xs) [nil xs])
             [x spec value more] (take-binding target args form)
             [x t] (storage-type x (expand-type spec))
-            type (or (binding-type t) (when (#{'var 'let} (first form)) (reference-type t)))]
+            type (or (when (#{'var 'let} (first form)) (callback-type t))
+                     (binding-type t) (when (#{'var 'let} (first form)) (reference-type t)))]
         (check (and (simple-symbol? x) (not (tag x)) type) "Expected a binding name and type" form)
         (recur more (conj pairs [(vary-meta x assoc :tag type :specifiers (vec specs)) value]))))))
 
@@ -413,7 +416,7 @@
   (check-fresh env x)
   (let [t (tag x)
         value (expression ctx env init)]
-    (check (or (:native? ctx) (not (or (:arc (meta x)) (:template t) (:pointer t) (:reference t))))
+    (check (or (:native? ctx) (not (or (:arc (meta x)) (:template t) (:pointer t) (:reference t) (:callback t))))
            "Expected a native-only module" x)
     [(conj env x) {:op :declare :name x :value value :source x}]))
 
@@ -636,7 +639,9 @@
                               :value (array-init ctx env t values form) :source form})))
         (and binding? (= 4 (count form)) (= :- (nth form 2)))
         (let [[x spec] (storage-type (second form) spec)
-              t (if (vector? spec) (array-type spec true) (binding-type spec))]
+              t (if (vector? spec)
+                  (array-type spec true)
+                  (or (when (:native? ctx) (callback-type spec)) (binding-type spec)))]
           (check (and (simple-symbol? x) t (not= 'void t) (not (tag x)))
                  "Expected a storage declaration" form)
           (check-fresh env x)

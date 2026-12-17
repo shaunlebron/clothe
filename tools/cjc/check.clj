@@ -1022,8 +1022,11 @@ int main(void) {
                                 [start :- (* (fn void [])),
                                  pick :- (* (fn (* int) [int int]))])
                               (defn dispatch :- int [hooks :- (> Hooks struct *), apply :- (* (fn int [int]))]
-                                (hooks->start)
-                                (apply (deref (hooks->pick 2 3))))")]
+                                (var :static start :- (* (fn void [])))
+                                (var transform :- (* (fn int [int])) apply)
+                                (set! start hooks->start)
+                                (start)
+                                (transform (deref (hooks->pick 2 3))))")]
       (assert (str/includes? callbacks "void (*start)(void)"))
       (spit source (str callbacks "
 static int x;
