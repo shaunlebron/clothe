@@ -222,7 +222,9 @@ header included by one translation unit.
 - `var` defines storage. Use `(var :static ...)` for a private copy per
   translation unit. For a shared variable, define it once and use
   `(declare :extern ...)` elsewhere. Omitting `:extern` on a variable
-  declaration can define storage.
+  declaration can define storage. File-scope tables use the same initializer
+  as local arrays, with one value per element in each dimension.
+  For example, `(var :static axes :- [(const int) 2 3] [[1 2 3] [-3 2 1]])`.
 - Inside a function, `(var :static rgba :- Uint32*)` starts as a
   null pointer and persists between calls. `(cast w :- size_t)` converts
   before multiplication. `(const vec3_t)` qualifies a native parameter.

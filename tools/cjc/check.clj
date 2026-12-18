@@ -997,6 +997,12 @@ int main(void) {
           flat (table "[(const int) 3 2]")]
       (assert (= flat (table "[[(const int) 2] 3]")))
       (assert (str/includes? flat "static const int grid[3][2]"))
+      (let [global (emit "" "(var :static grid :- [(const int) 3 2] [[1 2] [3 4] [5 6]])
+                             (defn cell :- int [] (get-in grid [2 1]))")]
+        (assert (str/includes? global "static const int grid[3][2] = {{1, 2}, {3, 4}, {5, 6}};"))
+        (spit source (str global "int main(void) { return cell() != 6; }"))
+        (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
+        (run {} exe))
       (assert (= (emit "" "(defn f :- void [x :- [float 2 3 4]] (return))")
                  (emit "" "(defn f :- void [x :- [[float 3 4] 2]] (return))")))
       (assert (str/includes? (emit "" "(defn f :- void [x :- (array int 2)] (return))")
@@ -1292,6 +1298,7 @@ int main(void) {
                "(defn f :- void [out :- [int 0]] (set! out 0 1))"
                "(defn f :- int [] (var a :- [int 2] [1]) (get a 0))"
                "(defn f :- int [] (var :static a :- [int 2 2] [[1] [2 3 4]]) 1)"
+               "(var :static a :- [int 2 2] [[1] [2 3 4]])"
                "(defn f :- int [] (var :static a :- [int 2 0] [[] []]) 1)"
                "(defn f :- int [a :- (* [int])] 1)"
                "(defn f :- void [] (dotimes [i :- int, (count-rows)] (break)))"

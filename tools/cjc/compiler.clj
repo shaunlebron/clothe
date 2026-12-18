@@ -1011,9 +1011,11 @@
              s))
     (if suffix (fs/strip-ext stem) stem)))
 
-(defn file-expression [target globals value]
+(defn file-expression [target globals value & [table form]]
   (let [ctx {:target target :native? (= target :c) :functions {} :declared #{}}]
-    (emit-expr target (expression ctx globals value))))
+    (if table
+      (emit-initializer target (array-init ctx globals table value form))
+      (emit-expr target (expression ctx globals value)))))
 
 (defn enum-entry [target globals entry]
   (if (vector? entry)
@@ -1080,9 +1082,12 @@
                                     ");\n"))])
         var
         (let [initialized? (not= 2 (count more))
-              [x value] (if initialized?
-                          (single-binding target (rest form) form)
-                          [(first (typed-names form (rest form) true)) nil])
+              table? (and (= 3 (count more)) (= :- (first more))
+                          (#{:c :metal} target) (vector? (expand-type (second more))))
+              [x value] (cond
+                          table? [(first (typed-names form (take 3 (rest form)))) (last more)]
+                          initialized? (single-binding target (rest form) form)
+                          :else [(first (typed-names form (rest form) true)) nil])
               t (tag x)]
           (when (= target :glsl)
             (check (and (or (spelled-type? t) (type-symbol t)) (not (:arc (meta x))))
@@ -1094,7 +1099,7 @@
           [(conj globals arg)
            (conj lines (str (specifiers form) (declaration target x)
                             (when initialized?
-                              (str " = " (file-expression target globals value)))
+                              (str " = " (file-expression target globals value (when table? t) form)))
                             ";\n"))])
         pp/define
         (let [value (first more)]
