@@ -2,25 +2,37 @@
 
 Clothe puts other languages in Clojure’s clothes.
 
-Use `.clo` for Clothe source files and `.clj` for dialect definitions.
+Use `.clo` for Clothe source files and `.md` for dialect definitions.
 
-A dialect is one Clojure file. Each form is a function that takes source
+A dialect is one Markdown file. Each handler is a function that takes source
 forms and returns text. The parent decides how to print its children.
 The host compiler resolves names, types, overloads and conversions.
 
-Try the [C](c.clj) and [Swift](swift.clj) dialects from
-the repository root.
+From the Clothe directory, save a fragment in `square.clo` and compile it
+with [C](languages/c.md) and [Swift](languages/swift.md).
 
 ```sh
-bb tools/clothe/compile.clj tools/clothe/c.clj tools/clothe/example.clo
-bb tools/clothe/compile.clj tools/clothe/swift.clj tools/clothe/example.clo
-bb tools/clothe/check.clj
+printf '%s\n' '(defn square :- int [x :- int] (* x x))' > square.clo
+bb compile c square.clo
+bb compile languages/swift.md square.clo
+bb check
 ```
 
-These commands print fragments for an enclosing host. A dialect file runs as
-Babashka code, so use a trusted file. Clothe reads the source as data.
-You can also select a C-family fragment by output name, such as
-`bb tools/clothe/compile.clj c tools/clothe/example.clo`.
+A language file runs as Babashka code, so use a trusted file. Clothe reads
+the source as data.
+
+## Reader forms
+
+[The reader](src/clothe/reader.clj) handles tokens, source locations, ordinary collections
+and conditional branches. It reads the namespace first to find the outputs.
+While reading a body, each `#?` or `#?@` branch temporarily switches to the
+language named by its key.
+
+Each language can add entries to its `:readers` map. A handler receives the
+language map, the collected items or decoded string, and the source location.
+It returns a form for the existing compiler. See [C directives](languages/c.md#reader-forms)
+and [Objective-C messages](languages/objc.md#reader-forms). A new delimiter
+also needs recognition in the shared scanner and delimiter table.
 
 ## Compile a module or project
 
@@ -36,9 +48,9 @@ For example, save this module as `scale.clo`.
 ```
 
 ```sh
-bb tools/clothe/compile.clj scale.clo build
-bb tools/clothe/compile.clj --check scale.clo build
-bb tools/clothe/generate.clj --check
+bb --config tools/clothe/bb.edn compile scale.clo build
+bb --config tools/clothe/bb.edn compile --check scale.clo build
+bb --config tools/clothe/bb.edn generate --check
 ```
 
 The first command writes `build/scale.h` and `build/scale.glsl`. Use
@@ -46,11 +58,49 @@ The first command writes `build/scale.h` and `build/scale.glsl`. Use
 `clothe.edn`, expands `#include_clothe` and checks files in `_clothe/`. It accepts
 `--config` and target names. Omit `--check` to publish changes.
 
-[syntax.clj](syntax.clj) handles the type grammar, declarations
-and module layout. [c.clj](c.clj) prints expressions and function bodies
+[syntax.clj](src/clothe/syntax.clj) handles the type grammar, declarations
+and module layout. [c.md](languages/c.md) prints expressions and function bodies
 directly from source forms. It tracks names, loop scope and return types
-as it visits a block. [output.clj](output.clj) handles diagnostics
+as it visits a block. [output.clj](src/clothe/output.clj) handles diagnostics
 and publishes files after all outputs pass validation.
+
+## What syntax.clj does
+
+Start with a function that takes an array and an index.
+
+```clojure input
+;; input
+(defn sample-at :- float [values :- [(const float) 3], i :- int]
+  (get values i))
+```
+
+```c output
+// output
+float sample_at(const float values[3], int i) {
+    return values[i];
+}
+```
+
+Three parts of [syntax.clj](src/clothe/syntax.clj) work together here.
+
+1. **Names and types.** `identifier` turns `sample-at` into `sample_at`.
+   `expand-type` and `array-type` interpret the type vector. `signature`
+   checks the parameters and attaches their types to their names.
+2. **Declarations.** `prototype` prints the function signature. For the
+   first parameter, `array-declaration` puts `const float` before the name
+   and `[3]` after it. Pointers to arrays and function pointers have their
+   own rules for where the name belongs.
+3. **Module assembly.** `emit-forms` walks the top-level forms in order,
+   tracks declared names, and calls the selected language's definition
+   handler. Here [C](languages/c.md#functions-and-scope) asks for a return
+   value and [the shared handler](languages/_common.md#conditions-and-operators)
+   prints `(get values i)` as `values[i]`.
+
+For a file with an `ns` declaration, start at `read-module`. It asks the
+reader for the declared outputs and reads the body for each one.
+`compile-module` names the files and requests each translation. Clothe
+checks the declaration shapes as it goes. The native compiler checks
+whether the resulting C types and operations are compatible.
 
 ## Follow one form
 
@@ -58,7 +108,7 @@ and publishes files after all outputs pass validation.
 (get-in camera [->faces i .width])
 ```
 
-Open [common.clj](common.clj) and find `get-in` in `expressions`.
+Open [_common.md](languages/_common.md) and find `get-in` in `expressions`.
 
 ```clojure
 'get-in (fn [x path]
@@ -83,10 +133,11 @@ for its left side.
 
 ## Who asks for a statement?
 
-In [example.clo](example.clo), the first `if` is a statement.
+In `choose`, the first `if` is a statement.
 The last one supplies the result of the function.
 
-```clojure
+```clojure input
+;; input
 (defn choose :- int [x :- int]
   (var y :- int)
   (if (> x 0)
@@ -95,9 +146,10 @@ The last one supplies the result of the function.
   (if (< y 0) (- y) y))
 ```
 
-Here is the C output. The [checks](check.clj) compare it with the source above.
+Here is the C output. The [checks](src/clothe/check.clj) compare it with the source above.
 
-```c
+```c output
+// output
 int choose(int x) {
     int y;
     if (x > 0) {
@@ -110,7 +162,7 @@ int choose(int x) {
 ```
 
 The parent chooses the handler by calling `statement` or `expr`.
-In [c.clj](c.clj), the first `if` needs a test and two blocks.
+In [c.md](languages/c.md), the first `if` needs a test and two blocks.
 `condition` asks for an expression and supplies parentheses if needed.
 Each block asks for statements.
 
@@ -120,7 +172,7 @@ Each block asks for statements.
 ```
 
 The final `if` supplies the return value. Its handler in
-[common.clj](common.clj) asks for three expressions. If a branch
+[_common.md](languages/_common.md) asks for three expressions. If a branch
 contains another `if`, that call to `expr` selects this same handler.
 
 ```clojure
@@ -128,10 +180,32 @@ contains another `if`, that call to `expr` selects this same handler.
       (str "(" (expr test) " ? " (expr yes) " : " (expr no) ")"))
 ```
 
-Both return strings. The [compiler](compile.clj) needs no second
+Both return strings. The [compiler](src/clothe/compile.clj) needs no second
 walk to turn expression or statement nodes into text.
 
 ## Add a dialect
+
+Start with a concrete example like [Metal aggregates](languages/metal.md#aggregates).
+The first word on a fence selects syntax highlighting. The rest tells
+[the loader](src/clothe/spec.clj) how to use it.
+
+| Fence | Meaning |
+| --- | --- |
+| `clojure input` | Compile a complete fragment, including declarations. |
+| `clojure input expression` | Print one form as a value. |
+| `clojure input statement` | Print one form as a statement. |
+| `cpp output` | Compare the preceding input with this text. Use the target language for highlighting. |
+| `clojure implementation` | Run as Babashka code in document order. |
+
+Repeat the role and context on the first line so they stay visible in rendered
+Markdown. Use `;; input expression`, `;; input statement`, `;; input`,
+`;; implementation` or `// output`. The fence controls loading. The tests
+check that each comment matches its fence and omit it from the comparison.
+
+Use matching backtick fences at the start of a line. Untagged examples
+are ignored. The compiler loads only implementation blocks. The test suite
+compares input and output pairs after loading the whole dialect, so examples
+can precede the handlers they exercise. It ignores trailing newlines.
 
 Copy a dialect file and pass the new path to the CLI. Choose an `:id`
 for reader conditionals. The file returns a map with `:module`,
@@ -150,10 +224,9 @@ the literal token.
 
 ## Checks
 
-The [checks](check.clj) compile and run C and Swift with Clang and
+The [checks](src/clothe/check.clj) compile and run C and Swift with Clang and
 Swift. They test both uses of `if`, a computed index evaluated once,
-loops, reader conditionals and the actual `flex-latitude` definition from
-[projection_shared.clo](../../src/_common/projection_shared.clo).
+loops, reader conditionals and a local `flex-latitude` example.
 The harness supplies `real`, `mix` and the math imports.
 
 Run `bb tools/checks/clothe/check.clj` for a clean project rebuild,

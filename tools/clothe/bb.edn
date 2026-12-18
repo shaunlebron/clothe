@@ -1,0 +1,14 @@
+{:paths ["src"]
+ :tasks
+ {compile  {:doc "Compile a Clothe fragment or module."
+            :requires [[clothe.compile]]
+            :task (clothe.compile/main)}
+  generate {:doc "Generate project outputs or verify them with --check."
+            :requires [[clothe.generate]]
+            :task (clothe.generate/main)}
+  check    {:doc "Run the Clothe language and compiler tests."
+            :requires [[clothe.check]]
+            :task (clothe.check/main)}
+  toc      {:doc "Refresh the language tables of contents."
+            :requires [[clothe.toc]]
+            :task (clothe.toc/main)}}}

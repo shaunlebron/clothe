@@ -1,3 +1,9 @@
+# C
+
+C builds on [common forms](_common.md). Each block tracks its local names and indentation.
+
+```clojure implementation
+;; implementation
 (ns clothe.c
   "Direct C-family translations. Each block carries its own scope and indentation."
   (:require [clothe.reader :as reader]
@@ -16,7 +22,65 @@
 (defn deeper [] (str *pad* "    "))
 (defn arguments [args] (str/join ", " (map expr args)))
 (defn invoke [callee args] (str callee "(" (arguments args) ")"))
+```
 
+## Table of Contents
+
+- [Reader forms](#reader-forms)
+- [Variables, literals and calls](#variables-literals-and-calls)
+- [Casts and aggregates](#casts-and-aggregates)
+- [Callables and pointers](#callables-and-pointers)
+- [Local storage](#local-storage)
+- [Blocks and conditions](#blocks-and-conditions)
+- [Iteration](#iteration)
+- [Switches](#switches)
+- [If as a statement](#if-as-a-statement)
+- [Returning from a loop](#returning-from-a-loop)
+- [Functions and scope](#functions-and-scope)
+- [Dialect](#dialect)
+
+## Reader forms
+
+`#(...)` reads a preprocessor directive. The first symbol selects the
+directive and the remaining forms supply its arguments. Shaders use the
+same spelling with their own allowed declarations and directives.
+
+```clojure input
+;; input
+#(include "camera.h")
+```
+
+```c output
+// output
+#include "camera.h"
+```
+
+```clojure implementation
+;; implementation
+(defn read-directive [{:keys [id declarations directives]} [head & args] loc]
+  (let [op (when (simple-symbol? head) (symbol "pp" (name head)))
+        allowed (or declarations '#{pp/undef pp/define pp/if pp/when pp/include pp/import})]
+    (when-not (or (allowed op) (contains? directives op))
+      (reader/fail loc (str "Unknown preprocessor directive " head " in " id)))
+    (cons op args)))
+```
+
+## Variables, literals and calls
+
+Keep direct member paths together. Check the argument count when a declaration is available.
+
+```clojure input expression
+;; input expression
+(camera.update dt)
+```
+
+```c output
+// output
+camera.update(dt)
+```
+
+```clojure implementation
+;; implementation
 (defn variable [x]
   (let [[root & path] (str/split (str x) #"(?=->|\.)")
         id (symbol root)]
@@ -43,7 +107,34 @@
     (do (check (s/valid-call? *ctx* op (count args))
                (str "Invalid call " op " with " (count args) " arguments") *form*)
         (invoke (identifier op) args))))
+```
 
+## Casts and aggregates
+
+A compound literal includes its type when used as a value.
+
+```clojure input expression
+;; input expression
+(cast x :- float)
+```
+
+```c output
+// output
+((float)x)
+```
+
+```clojure input expression
+;; input expression
+(init :- Point x y)
+```
+
+```c output
+// output
+(Point){x, y}
+```
+
+```clojure implementation
+;; implementation
 (defn cast [prefix x sep raw]
   (let [t (s/binding-type (s/expand-type raw))]
     (check (and (= :- sep) t (not (:struct t)) (not (:element (:pointer t))))
@@ -59,7 +150,34 @@
            (not (:template t)) (str "(" (type-name t) ")")
            :else (type-name t))
          "{" (arguments fields) "}")))
+```
 
+## Callables and pointers
+
+A closure starts a new return context. An indirect call selects the callee before printing the arguments.
+
+```clojure input expression
+;; input expression
+(call-in handlers [i .update] dt)
+```
+
+```c output
+// output
+handlers[i].update(dt)
+```
+
+```clojure input expression
+;; input expression
+(addr (get rows i))
+```
+
+```c output
+// output
+(&rows[i])
+```
+
+```clojure implementation
+;; implementation
 (declare body)
 
 (defn callable [f result params forms pad file]
@@ -96,7 +214,28 @@
           'quot (common/binary "/")}
          (into {} (for [t '[int unsigned double float]]
                     [t (fn [x] (str "(" t ")" (expr x)))]))))
+```
 
+## Local storage
+
+A typed binding supplies the declaration. Its initializer sees the preceding bindings.
+
+```clojure input
+;; input
+(defn square :- int [x :- int]
+  (let [y :- int, (* x x)] y))
+```
+
+```c output
+// output
+int square(int x) {
+    int y = (x * x);
+    return y;
+}
+```
+
+```clojure implementation
+;; implementation
 (defn initializer [table value form]
   (cond
     table
@@ -139,7 +278,26 @@
       :else
       (let [[x value] (s/single-binding (target) (rest form) form)]
         [x (local form x value nil)]))))
+```
 
+## Blocks and conditions
+
+A comparison already includes parentheses. A bare test needs a pair.
+
+```clojure input statement
+;; input statement
+(when (< x limit) (draw x))
+```
+
+```c output
+// output
+if (x < limit) {
+    draw(x);
+}
+```
+
+```clojure implementation
+;; implementation
 (defn block [forms]
   (check (seq forms) "Expected a block body" *form*)
   (str "{\n" (binding [*pad* (deeper)] (body forms nil)) *pad* "}"))
@@ -150,7 +308,26 @@
     (and (seq? test) (= '-> (first test))) (recur (macroexpand-1 test))
     (and (seq? test) (#{'< '> '<= '>= '= 'not= 'and 'or 'if} (first test))) (expr test)
     :else (str "(" (expr test) ")")))
+```
 
+## Iteration
+
+Each counter belongs to the loop body. C++ also accepts a range binding.
+
+```clojure input statement
+;; input statement
+(dotimes [i :- int, 3] (draw i))
+```
+
+```c output
+// output
+for (int i = 0; i < 3; ++i) {
+    draw(i);
+}
+```
+
+```clojure implementation
+;; implementation
 (defn iteration [items & forms]
   (let [op (first *form*)
         range? (= op 'doseq)
@@ -180,7 +357,29 @@
          (binding [*ctx* (assoc *ctx* :in-loop true) *env* (conj *env* x) *pad* pad]
            (block (if (seq more) [(with-meta (list* op (vec more) forms) (meta *form*))] forms)))
          (when old? (str "\n" *pad* "}")))))
+```
 
+## Switches
+
+Each case gets its own scope and a break.
+
+```clojure input statement
+;; input statement
+(case mode 1 (draw))
+```
+
+```c output
+// output
+switch (mode) {
+    case 1: {
+        draw();
+        break;
+    }
+}
+```
+
+```clojure implementation
+;; implementation
 (defn switch [test & branches]
   (let [pairs (partition 2 branches)
         labels (map first pairs)
@@ -194,7 +393,40 @@
     (str "switch (" (expr test) ") {\n"
          (apply str (for [[label form] pairs] (branch (str "case " (expr label)) form)))
          (when (odd? (count branches)) (branch "default" (last branches))) *pad* "}")))
+```
 
+## If as a statement
+
+Print the test as an expression and each branch as a block of statements. Compare [a value-producing if](_common.md#conditions-and-operators).
+
+```clojure input statement
+;; input statement
+(if visible (draw) (clear))
+```
+
+```c output
+// output
+if (visible) {
+    draw();
+} else {
+    clear();
+}
+```
+
+```clojure input statement
+;; input statement
+(while ready (step))
+```
+
+```c output
+// output
+while (ready) {
+    step();
+}
+```
+
+```clojure implementation
+;; implementation
 (defn directive [flag & forms]
   (let [two? (= 'pp/if (first *form*))]
     (check (and (native?) (if two? (= 2 (count forms)) (seq forms))) "Invalid build condition" *form*)
@@ -236,7 +468,35 @@
    'cast (fn [& _]
            (check (= 'void (last *form*)) "Only a cast to void can stand alone" *form*)
            (str (expr *form*) ";"))})
+```
 
+## Returning from a loop
+
+A tail `recur` updates the binding and continues. A value returns from the function.
+
+```clojure input
+;; input
+(defn down :- int [n :- int]
+  (loop [i :- int, n]
+    (if (> i 0) (recur (- i 1)) i)))
+```
+
+```c output
+// output
+int down(int n) {
+    int i = n;
+    for (;;) {
+        if ((i > 0)) {
+            i = (i - 1);
+            continue;
+        }
+        return i;
+    }
+}
+```
+
+```clojure implementation
+;; implementation
 (defn loop-binding [[_ items _ :as form]]
   (check (and (native?) (= 3 (count form)) (vector? items)) "Expected one loop binding and body" form)
   (let [[x value] (s/single-binding :c items form)]
@@ -274,7 +534,33 @@
              (returning (loop-tail x (last form))))
            *pad* "}"))
     (str "return " (expr form) ";")))
+```
 
+## Functions and scope
+
+In a non-void function the final form supplies a value. Earlier forms are statements.
+
+```clojure input
+;; input
+(defn choose :- int [visible :- int]
+  (if visible (draw) (clear))
+  (if visible 1 0))
+```
+
+```c output
+// output
+int choose(int visible) {
+    if (visible) {
+        draw();
+    } else {
+        clear();
+    }
+    return (visible ? 1 : 0);
+}
+```
+
+```clojure implementation
+;; implementation
 (defn line [source code]
   (str (s/line-directive *file-path* source) *pad* code "\n"))
 
@@ -328,10 +614,19 @@
                 (or (namespace op) (re-find #"->|\." (name op)) (#{'call 'call-in} op)
                     ((:functions *ctx*) op) (s/external-call? *ctx* op)))
            "Expected a function call" form)))
+```
 
+## Dialect
+
+Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start with a smaller set of forms.
+
+```clojure implementation
+;; implementation
 (def dialect
   {:id :c
    :target :c
+   :readers {"#(" read-directive
+             "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
    :identifier variable
    :literal literal
    :call call
@@ -352,6 +647,7 @@
 (defn shader [id callee declarations]
   (assoc dialect
          :id id :target id :expressions expressions :declarations declarations
+         :readers {"#(" read-directive}
          :call (fn [op args]
                  (check (simple-symbol? op) "Expected a shader operation" *form*)
                  (invoke (callee op) args))
@@ -359,3 +655,4 @@
                        '[set! set-in! if cond when while dotimes break continue return])))
 
 dialect
+```

@@ -1,9 +1,49 @@
+# Common forms
+
+C and Swift share calls, member selection and operators. These examples use C.
+
+```clojure implementation
+;; implementation
 (ns clothe.common
   "Translations shared by the C and Swift examples."
   (:require [clothe.reader :as reader]
             [clothe.compile :refer [*dialect* expr statement require-form]]
             [clojure.string :as str]))
+```
 
+## Table of Contents
+
+- [Names and calls](#names-and-calls)
+- [Conditions and operators](#conditions-and-operators)
+- [Simple function bodies](#simple-function-bodies)
+- [Assignments and loops](#assignments-and-loops)
+
+## Names and calls
+
+A selector starting with a dot or arrow names a member. Other selectors index the previous value.
+
+```clojure input expression
+;; input expression
+(get-in camera [->faces i .width])
+```
+
+```c output
+// output
+camera->faces[i].width
+```
+
+```clojure input expression
+;; input expression
+(sample-at x (+ y 1))
+```
+
+```c output
+// output
+sample_at(x, (y + 1))
+```
+
+```clojure implementation
+;; implementation
 (defn identifier [x]
   (require-form (and (simple-symbol? x) (re-matches #"[a-zA-Z_]\w*(?:-\w+)*" (name x)))
                 "Expected an identifier" x)
@@ -26,7 +66,44 @@
 (defn call [f args]
   (require-form (symbol? f) "Expected a function name" f)
   (str (variable f) "(" (str/join ", " (map expr args)) ")"))
+```
 
+## Conditions and operators
+
+In an expression, all three children of `if` must produce values. Nested branches follow the same rule. See [C statements](c.md#if-as-a-statement) for the other context.
+
+```clojure input expression
+;; input expression
+(if visible 1 0)
+```
+
+```c output
+// output
+(visible ? 1 : 0)
+```
+
+```clojure input expression
+;; input expression
+(if ready (if wide 2 1) 0)
+```
+
+```c output
+// output
+(ready ? (wide ? 2 : 1) : 0)
+```
+
+```clojure input expression
+;; input expression
+(cond ready (-> x inc) :else 0)
+```
+
+```c output
+// output
+(ready ? inc(x) : 0)
+```
+
+```clojure implementation
+;; implementation
 ;; Both contexts can use ordinary if once the clauses are paired.
 (defn branches [[test value & more :as clauses]]
   (require-form (and (seq clauses) (even? (count clauses))) "Expected cond pairs" clauses)
@@ -59,7 +136,14 @@
              (require-form (and (vector? path) (seq path)) "Expected a nonempty path" path)
              (reduce selector (expr x) path))
    '-> (fn [x & steps] (expr (macroexpand-1 (list* '-> x steps))))})
+```
 
+## Simple function bodies
+
+The fragment helpers below let [Swift](swift.md) supply its own declarations and loop headers. C uses its own block and scope rules.
+
+```clojure implementation
+;; implementation
 (defn braces [lines]
   (str "{\n" (str/replace lines #"(?m)^" "    ") "\n}"))
 
@@ -122,7 +206,24 @@
                    ((:parameter *dialect*) (identifier x) (type-name t))))]
     (str ((:signature *dialect*) (identifier f) (type-name result) (str/join ", " args))
          " " (braces (body forms (not= 'void result))))))
+```
 
+## Assignments and loops
+
+The target and the assigned value are expressions. The enclosing dialect supplies its statement terminator.
+
+```clojure input statement
+;; input statement
+(set-in! pixels [i .alpha] 1)
+```
+
+```c output
+// output
+pixels[i].alpha = 1;
+```
+
+```clojure implementation
+;; implementation
 (defn assign [target value]
   (str (expr target) " = " (expr value) (:end *dialect*)))
 
@@ -150,3 +251,4 @@
           more (vec (drop (if typed? 4 2) pairs))]
       (str (header (identifier i) (type-name (if typed? t 'int)) (expr (if typed? n marker)))
            " " (block (if (seq more) [(list* 'dotimes more forms)] forms))))))
+```

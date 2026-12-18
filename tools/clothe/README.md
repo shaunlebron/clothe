@@ -9,35 +9,49 @@ See [Formatting](../../FORMATTING.md) for section headers, comma placement and m
 
 See [how Clothe prints a form](DESIGN.md#who-asks-for-a-statement) for a worked example.
 
-Use `compile.clj` for standalone Clothe modules, `generate.clj` for the
-shared helpers and game modules, and `check.clj` for the
-language suite. Run these commands from the repository root.
+Clothe is a standalone Babashka project. Its [bb.edn](bb.edn) puts
+[`src/`](src/clothe/) on the classpath. From this directory, run
 
-The [reader](reader.clj) runs in Babashka. In Clothe, `#(...)` marks a
+```sh
+bb tasks
+bb generate --config /path/to/project/clothe.edn
+bb check
+bb toc
+```
+
+`bb check` runs the language examples and native tests, including tests
+that need the macOS toolchain. `bb toc` refreshes the language tables of
+contents. The commands using `tools/clothe/` below run from the Flex FOV root.
+
+The [reader](src/clothe/reader.clj) runs in Babashka. In Clothe, `#(...)` marks a
 preprocessor directive. It accepts `define`, `include`, `import`, `if` and `when` and supports
 nesting. A Clojure editor may interpret the same spelling as an anonymous
 function. `#[...]` sends an Objective-C message. Use the Clothe compiler to check the source.
 
 ## Dialects
 
-Each dialect is a Clojure file that returns a map of translation functions.
-The [compiler](compile.clj) selects one per output. Reader conditionals
+Each dialect is a Markdown file with [executable examples](DESIGN.md#add-a-dialect)
+and Clojure handlers. [Common forms](languages/_common.md) cover calls, operators and selectors.
+The [compiler](src/clothe/compile.clj) selects one per output. Reader conditionals
 use the output name, so a header uses `:h` even when included by Objective-C++.
 
 | Output | Dialect | What it adds |
 |---|---|---|
-| `:c` | [C](c.clj) | Functions, control flow, storage and pointer expressions |
-| `:cpp` | [C++](cpp.clj) | Namespaces, lambdas, allocation and range loops |
-| `:m` | [Objective-C](objc.clj) | Messages, classes, blocks and ownership bridges |
-| `:mm`, `:h` | [Objective-C++](objcpp.clj) | Objective-C forms combined with C++ |
-| `:glsl` | [GLSL](glsl.clj) | Shader version, extensions, precision and discard |
-| `:metal` | [Metal](metal.clj) | Shader aggregates, methods and namespaces |
+| `:c` | [C](languages/c.md) | Functions, control flow, storage and pointer expressions |
+| `:cpp` | [C++](languages/cpp.md) | Namespaces, lambdas, allocation and range loops |
+| `:m` | [Objective-C](languages/objc.md) | Messages, classes, blocks and ownership bridges |
+| `:mm`, `:h` | [Objective-C++](languages/objcpp.md) | Objective-C forms combined with C++ |
+| `:glsl` | [GLSL](languages/glsl.md) | Shader version, extensions, precision and discard |
+| `:metal` | [Metal](languages/metal.md) | Shader aggregates, methods and namespaces |
 
-[Swift](swift.clj) supports standalone fragments. See [the examples](DESIGN.md).
+[Swift](languages/swift.md) supports standalone fragments. See [the examples](DESIGN.md).
+
+Run `bb --config tools/clothe/bb.edn toc` after editing language headings. It lists
+second- and third-level headings and skips files without sections.
 
 ## Using Clothe in another project
 
-Run `bb /path/to/clothe/generate.clj` from the directory containing
+Run `bb --config /path/to/clothe/bb.edn generate` from the directory containing
 `clothe.edn`, or pass `--config /path/to/clothe.edn` first. All paths in the
 file are relative to its directory. A minimal project can use this map.
 
@@ -47,7 +61,7 @@ file are relative to its directory. A minimal project can use this map.
 
 Add `src/count.h.clo` with `(ns count.h {:outputs [:h]})` and
 `(defn count-items :- int [] 3)` to generate `src/_clothe/count.h`.
-For a single standalone module, `compile.clj` works without configuration.
+For a single standalone module, the `compile` task works without configuration.
 
 Use `:modules` to override options by source path. A C host can provide
 a header guard with `:guard`. The [film target](../../clothe.edn) uses `:only`
@@ -56,17 +70,17 @@ a template whose embedded module changed names, set `:previous-section`
 to its old project-relative Clothe path. Generation recognizes that exact
 source marker only after the old source has gone.
 
-Run `bb tools/clothe/check.clj` for the tool's own tests. The
+Run `bb --config tools/clothe/bb.edn check` for the tool's own tests. The
 [Flex FOV checks](../checks/clothe/check.clj) run those tests plus native,
 engine and shader comparisons against [independent references](../checks/clothe/references/).
 
 ## Building the repository
 
-Run `bb tools/clothe/generate.clj` before building directly in an engine tree.
+Run `bb --config tools/clothe/bb.edn generate` before building directly in an engine tree.
 The launcher, patcher, film editor and Clothe checks generate their inputs
 automatically. Pass target names to limit the build. For example,
-`bb tools/clothe/generate.clj manifold` builds Manifold Garden and its shared
-dependencies. `bb tools/clothe/generate.clj --check film` checks just the film
+`bb --config tools/clothe/bb.edn generate manifold` builds Manifold Garden and its shared
+dependencies. `bb --config tools/clothe/bb.edn generate --check film` checks just the film
 shader without writing. Existing commands such as `--manifold` still work.
 
 Add a module anywhere under a target root in [clothe.edn](../../clothe.edn).
@@ -96,7 +110,7 @@ extension without its dot, as in `(ns flex.camera.h {:outputs [:h]})`.
 
 For multiple outputs, omit the target extension from both names. The
 compiler checks both conventions against `:outputs`. Save this example as
-`camera.clo` and run `bb tools/clothe/compile.clj camera.clo build`.
+`camera.clo` and run `bb --config tools/clothe/bb.edn compile camera.clo build`.
 
 ```clojure
 (ns flex.camera
@@ -116,6 +130,11 @@ Use `#?` to select one form by output keyword. For example,
 to splice the elements of a selected vector into the surrounding forms.
 An unmatched conditional contributes no forms. Leave a blank line between
 multiline branches.
+
+Each branch uses the reader for its output, including branches that won't
+be emitted. In `#?(:c (get-width window) :m #[window :width])`, the message
+belongs to Objective-C. Moving it into the C branch gives a reader error.
+Outside conditionals, every declared output must accept the reader syntax.
 
 ```clojure
 #?@(:h
@@ -172,7 +191,7 @@ won't collide with existing macros or fields.
 ### Native source files
 
 The [WebGL camera](../../src/_common/webgl/camera.c.clo) builds a complete
-C translation unit. Run `bb tools/clothe/generate.clj --common` to generate
+C translation unit. Run `bb --config tools/clothe/bb.edn generate --common` to generate
 `src/_common/webgl/_clothe/camera.c`. The browser build compiles it with
 `src/_common/_clothe` on the include path.
 
@@ -671,7 +690,7 @@ Native calls accept printable ASCII strings plus escaped newlines, carriage
 returns and tabs. For example, guide reads
 `(var setting :- (> char const *) (getenv "FLEX_STOCK_FRAME"))`.
 
-Use `bb tools/clothe/generate.clj` to refresh the headers. The camera
+Use `bb --config tools/clothe/bb.edn generate` to refresh the headers. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
 The original C functions in
 [reference_endpoint.h](../checks/clothe/references/reference_endpoint.h) and [reference_zoom.h](../checks/clothe/references/reference_zoom.h)
@@ -716,7 +735,7 @@ its own return or jump.
 ## Native resolution module
 
 Edit [resolution.h.clo](../../src/_common/resolution.h.clo) and run
-`bb tools/clothe/generate.clj` from the repository root. Game builds include the
+`bb --config tools/clothe/bb.edn generate` from the repository root. Game builds include the
 generated `_clothe/resolution.h`. The [original functions](../checks/clothe/references/reference_resolution.h)
 are a test reference only.
 
@@ -977,7 +996,7 @@ between tables with different row counts preserves the row width.
 
 ## Diagnostics and freshness
 
-Both `compile.clj` and `generate.clj` report located errors with the Clothe
+Both `compile` and `generate` report located errors with the Clothe
 filename, line, column and a caret. This includes embedded modules and
 the film shader. A missing or stale output still names the generated file.
 For native debugging, pass `--debug` and compile the result with `-g`.
@@ -986,8 +1005,8 @@ Keep these builds local because they contain absolute paths. The debugger
 uses C names and columns. GLSL output is unchanged.
 
 ```sh
-bb tools/clothe/compile.clj --debug src/_common/resolution.h.clo build/trial
-bb tools/clothe/compile.clj --debug --check src/_common/resolution.h.clo build/trial
+bb --config tools/clothe/bb.edn compile --debug src/_common/resolution.h.clo build/trial
+bb --config tools/clothe/bb.edn compile --debug --check src/_common/resolution.h.clo build/trial
 ```
 
 `--check` exits unsuccessfully for missing or stale outputs without writing
@@ -1004,7 +1023,7 @@ The [CPU vector helpers](../../src/_common/projection_math.h.clo)
 implement vector construction, interpolation, normalization and both
 stereographic maps. Both shaders use the [GPU stereographic maps](../../src/_common/stereo.clo)
 for rear-hemisphere handling.
-Use `bb tools/clothe/generate.clj` to regenerate the
+Use `bb --config tools/clothe/bb.edn generate` to regenerate the
 projection header and shaders, plus the sphere function in the film vertex
 shader. Shared `vec2` components use `plane.x` and `plane.y` on all
 targets. The games read those generated files directly.
@@ -1038,7 +1057,7 @@ the algorithm, inspect the assembly difference before updating the reference.
 See the [gravity circuit](../../src/manifold/README.flexfov.md#gravity-circuit)
 for the hidden game tests.
 
-- `bb tools/clothe/generate.clj --check` checks freshness without writing.
+- `bb --config tools/clothe/bb.edn generate --check` checks freshness without writing.
 - `bb tools/checks/clothe/check.clj` exercises all seven outputs, checks unchanged
   rebuilds and compares projection results against the original implementations.
   See [editing projection math](../../src/_common/README.md#editing-projection-math).

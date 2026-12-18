@@ -1,10 +1,8 @@
 (ns clothe.syntax
   "Shared C-family syntax, declarators and module layout."
   (:require [babashka.fs :as fs]
-            [clojure.string :as str]))
-
-(load-file (str (fs/path (fs/parent (fs/canonicalize *file*)) "reader.clj")))
-(require '[clothe.reader :as reader])
+            [clojure.string :as str]
+            [clothe.reader :as reader]))
 
 (defn check [ok message form]
   (when-not ok (throw (ex-info (str message " in " (pr-str form)) {:form form}))))
@@ -396,8 +394,6 @@
 (def formats #{:h :c :cpp :m :mm :glsl :metal})
 (defn suffix [kind] (str "." (name kind)))
 
-(def read-forms reader/read-forms)
-
 (defn name-vector? [names]
   (and (vector? names) (every? simple-symbol? names)))
 
@@ -446,9 +442,8 @@
                   (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
              "Use ^:constructor on a native source function with signature :- void []" x))))
 
-(defn read-module [source]
-  (let [conditional? (str/includes? source "#?")
-        [decl & forms] (read-forms source (when conditional? ::reader/header))
+(defn read-module [read-forms source]
+  (let [[decl] (read-forms source ::reader/header)
         opts (when (seq? decl) (nth decl 2 nil))
         outputs (:outputs opts)]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
@@ -460,7 +455,7 @@
     (when (= 4 (count decl)) (check-globals (last decl)))
     (check-metadata nil [decl])
     (let [body-for (fn [kind]
-                     (let [body (if conditional? (rest (read-forms source kind)) forms)]
+                     (let [body (rest (read-forms source kind))]
                        (check (seq body) "Empty module" decl)
                        (check-metadata kind body)
                        body))]
@@ -648,7 +643,9 @@
         (declaration? (first forms))
         (let [[group more] (split-with declaration? forms)
               [globals lines] (emit-declarations dialect target (:globals ctx) group (:include-paths options))]
-          (recur more (assoc ctx :globals globals) (into output lines)))
+          ;; Keep the GLSL preamble together. Each declaration ends in a newline.
+          (recur more (assoc ctx :globals globals)
+                 (if (= target :glsl) (conj output (apply str lines)) (into output lines))))
 
         (and (seq? (first forms)) (= 'defn (ffirst forms)))
         (let [[_ name _ _ params :as form] (first forms)

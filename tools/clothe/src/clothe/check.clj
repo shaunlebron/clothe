@@ -1,31 +1,82 @@
 (ns clothe.check
-  (:require [babashka.process :as p]
-            [babashka.fs :as fs]
-            [clojure.string :as str]))
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
+            [clojure.string :as str]
+            [clothe.compile :as compiler]
+            [clothe.c :as c]
+            [clothe.common :as common]
+            [clothe.spec :as spec]
+            [clothe.syntax :as syntax]
+            [clothe.toc :as toc]))
 
-(def here (fs/parent (fs/canonicalize *file*)))
-(defn file [name] (fs/file here name))
-(load-file (str (file "generate.clj")))
-(require '[clothe.compile :as compiler]
-         '[clothe.common :as common]
-         '[clothe.reader :as reader]
-         '[clothe.syntax :as syntax])
+(defn file [name] (fs/file spec/root name))
+
+(defn read-forms [text & [kind]]
+  (compiler/read-forms text (or kind :c)))
 
 (defn fails? [f]
   (try (f) false (catch clojure.lang.ExceptionInfo _ true)))
 
+(defn example-output [dialect {:keys [context text]}]
+  (if-not context
+    (compiler/compile-source dialect text)
+    (let [forms (read-forms text (:id dialect))
+          target (:target dialect)]
+      (assert (= 1 (count forms)) "Expected a single form")
+      (binding [compiler/*dialect* dialect
+                c/*ctx* {:target target :native? (= :c target) :functions {} :declared #{}}]
+        ((case context "expression" compiler/expr "statement" compiler/statement) (first forms))))))
+
+(defn check-label [path {:keys [line role context text] :as block}]
+  (let [expected (str (if (= role "output") "// " ";; ") role (when context (str " " context)))
+        [label body] (str/split text #"\n" 2)]
+    (when-not (= label expected)
+      (throw (ex-info (str path ":" (inc line) " Expected " expected ", got " label) block)))
+    (assoc block :text (or body ""))))
+
+(defn spec-tests [dir]
+  (let [intro "# Example\n\n```clojure\n## Ignored\n```\n\n"
+        body "## Form\n\n### Form\n"
+        contents "## Table of Contents\n\n- [Form](#form)\n  - [Form](#form-1)\n\n"
+        updated (toc/refresh (str intro body))]
+    (assert (= updated (str intro contents body)))
+    (assert (= updated (toc/refresh updated)))
+    (assert (= intro (toc/refresh (str intro contents)))))
+  (let [path (fs/file dir "example.md")]
+    (spit path "```clojure implementation\n40\n```\n\n```clojure\n(throw (Exception.))\n```")
+    (assert (= 40 (spec/load-spec path)))
+    ;; The fence still controls loading when the visible label drifts.
+    (spit path "```clojure implementation\n;; input expression\n42\n```")
+    (assert (= 42 (spec/load-spec path)))
+    (assert (fails? #(check-label path (first (spec/blocks path)))))
+    (doseq [bad ["```clojure implementation\n42" "```clojure input typo\nx\n```"
+                 "```c implementation\n42\n```" "```clojure\n42\n```"]]
+      (spit path bad)
+      (assert (fails? #(spec/load-spec path)) bad)))
+  (doseq [name (concat ["_common.md" "DESIGN.md" "swift.md"] compiler/native-specs)]
+    (let [path (if (= name "DESIGN.md") (file name) (compiler/language-file name))
+          dialect (if (#{"_common.md" "DESIGN.md"} name) (compiler/dialect :c) (spec/load-spec path))
+          blocks (mapv #(check-label path %) (spec/blocks path))
+          examples (remove #(= "implementation" (:role %)) blocks)]
+      (assert (seq examples) (str path " needs an example"))
+      (doseq [[input output] (partition-all 2 examples)]
+        (let [where (str path ":" (:line input))]
+          (assert (= ["input" "output"] [(:role input) (:role output)])
+                  (str where " Expected an input/output pair"))
+          (let [actual (try (example-output dialect input)
+                            (catch Exception e
+                              (throw (ex-info (str where " " (ex-message e)) input e))))]
+            (assert (= (str/trim-newline (:text output)) (str/trim-newline actual))
+                    (str where " Expected\n" (:text output) "Got\n" actual))))))))
+
 (defn fragment-tests []
-  (let [spec (load-file (str (file "c.clj")))
+  (let [spec (compiler/dialect :c)
         custom (-> spec
                    (assoc :id :other)
                    (assoc-in [:expressions 'plus] (common/binary "+"))
                    (assoc-in [:statements 'log] (fn [x] (str "print(" (compiler/expr x) ");"))))
         emit compiler/compile-source
         sample "(defn f :- int [] (plus 1 #?(:c 2 :other 3)))"]
-    (let [doc (slurp (file "DESIGN.md"))
-          [_ source expected] (re-find #"(?s)```clojure\n(\(defn choose .*?)```.*?```c\n(.*?)```" doc)]
-      (assert source "Missing choose example in DESIGN.md")
-      (assert (= expected (emit spec source))))
     (assert (str/includes? (emit custom sample) "return (1 + 3);"))
     (assert (str/includes? (emit spec sample) "return plus(1, 2);"))
     (assert (str/includes? (emit custom "(defn f :- void [] (log (plus 1 2)))") "print((1 + 2));"))
@@ -38,22 +89,33 @@
       (assert (fails? #(emit custom (str "(defn f :- int [] " bad ")"))) bad))))
 
 (defn host-test [dir id prelude main command]
-  (let [config (file (str (name id) ".clj"))
-        d (load-file (str config))
+  (let [config (compiler/language-file (str (name id) ".md"))
+        d (spec/load-spec config)
         source (fs/file dir (str "main." (name id)))
         exe (fs/file dir "check")
-        sample (:out (p/shell {:out :string :shutdown p/destroy} "bb" (str (file "compile.clj"))
-                              (str config) (str (file "example.clo"))))
-        forms (reader/read-forms (slurp (file "../../src/_common/projection_shared.clo")) id)
-        latitude (first (filter #(and (seq? %) (= 'flex-latitude (second %))) forms))]
-    (assert latitude)
-    (assert (str/includes? sample (if (= id :c) "fmax(" "max(")))
-    (assert (str/includes? sample "return sqrt("))
-    (spit source (str prelude "\n" sample (compiler/compile-forms d [latitude])
-                      (compiler/compile-source d "(defn width :- int []
-                                               (set-in! camera [.faces (next-index) .width] 7)
-                                               (get-in camera [.faces 0 .width]))")
-                      main))
+        input (fs/file dir "functions.clo")
+        choose (some (fn [{:keys [role text]}]
+                       (when (and (= role "input") (str/includes? text "(defn choose ")) text))
+                     (spec/blocks (file "DESIGN.md")))
+        latitude "(defn flex-latitude :- real [y :- real, blend :- real]
+                    (let [lat :- real, (atan (sinh y))]
+                      (mix lat y (max blend 0.0))))"]
+    (assert choose)
+    (spit input (str "(defn sum-squares :- int [n :- int]
+                        (var total 0)
+                        (dotimes [i n] (when (> i 0) (set! total (+ total (* i i)))))
+                        total)
+                      (defn positive-root :- double [x :- double]
+                        (sqrt (#?(:c fmax :swift max) x 0.0)))\n" choose))
+    (let [sample (:out (p/shell {:out :string :shutdown p/destroy}
+                                "bb" "--config" (str (file "bb.edn")) "compile" (str config) (str input)))]
+      (assert (str/includes? sample (if (= id :c) "fmax(" "max(")))
+      (assert (str/includes? sample "return sqrt("))
+      (spit source (str prelude "\n" sample (compiler/compile-source d latitude)
+                        (compiler/compile-source d "(defn width :- int []
+                                                    (set-in! camera [.faces (next-index) .width] 7)
+                                                    (get-in camera [.faces 0 .width]))")
+                        main)))
     (apply p/shell {:shutdown p/destroy} (concat command [(str source) "-o" (str exe)]))
     (p/shell {:shutdown p/destroy} (str exe))
     (println "Verified" (name id) "loops, reader conditionals and flex-latitude")))
@@ -100,7 +162,7 @@
   (let [source (fs/file dir "camera.clo")
         out (fs/path dir "generated")
         compile-file #(p/shell {:continue true :shutdown p/destroy :out :string :err :string}
-                               "bb" (str (file "compile.clj")) (str %) (str out))
+                               "bb" "--config" (str (file "bb.edn")) "compile" (str %) (str out))
         invoke #(compile-file source)
         function "(defn half-angle :- float [x :- float] (* x 0.5))"
         module (str "(ns flex.camera {:outputs [:h :c :cpp :m :mm :glsl :metal]})\n" function)]
@@ -135,9 +197,10 @@
     (let [result (invoke)] (assert (zero? (:exit result)) (:err result)))
     (let [header (fs/file out "camera.h")
           current (slurp header)]
-      (spit header (replace! current "tools/clothe/compile.clj" "tools/projection/compile.clj"))
-      (assert (zero? (:exit (invoke))))
-      (assert (= current (slurp header))))
+      (doseq [legacy ["tools/clothe/compile.clj" "tools/projection/compile.clj"]]
+        (spit header (replace! current "Generated by Clothe" (str "Generated by " legacy)))
+        (assert (zero? (:exit (invoke))))
+        (assert (= current (slurp header)))))
     (doseq [kind syntax/formats :let [suffix (syntax/suffix kind)]]
       (let [single (fs/file dir (str "camera" suffix ".clo"))]
         (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
@@ -163,7 +226,7 @@
         module "(ns flex.blocks.h {:outputs [:h]})\n"
         invoke (fn [& flags]
                  (apply p/shell {:continue true :shutdown p/destroy :out :string :err :string}
-                        "bb" (str (file "compile.clj")) (concat flags [(str src) (str out)])))]
+                        "bb" "--config" (str (file "bb.edn")) "compile" (concat flags [(str src) (str out)])))]
     (spit src (str module "(defn f :- int [size :- int]\n  (set! size)\n  size)"))
     (let [{:keys [exit err]} (invoke)]
       (assert (and (pos? exit) (str/includes? err "blocks.h.clo:3:3:")
@@ -235,7 +298,7 @@
         (fn [body]
           (spit source (str "(ns fields.h {:outputs [:h]})\n"
                             "(defn update-sample :- int [p :- (> sample struct *)]\n" body ")"))
-          (let [module (syntax/read-module (slurp source))
+          (let [module (compiler/read-module (slurp source))
                 options {:standalone true :debug-file source}
                 code (:code (first (compiler/compile-module module source options)))]
             (spit client (str "struct sample { struct { int last_ms; } pos; const int fixed; struct { int x; } points[2]; };\n"
@@ -284,7 +347,7 @@
         header (fs/file dir "native.h")
         exe (str (fs/path dir "calls"))]
     ;; The target compiler owns the spelling. Clothe still owns names and array bounds.
-    (let [module (syntax/read-module
+    (let [module (compiler/read-module
                    "(ns example.glsl {:outputs [:glsl]})
                     (var uv :- \"in vec2\")
                     (var colors :- [\"uniform vec4\" 8])
@@ -298,7 +361,7 @@
       (doseq [line ["in vec2 uv;" "uniform vec4 colors[8];" "layout(location = 0) out highp vec4 color;"
                     "void tint(inout vec4 value)" "void main()" "color = colors[0];"]]
         (assert (str/includes? code line) code)))
-    (let [code (compiler/emit :c (reader/read-forms
+    (let [code (compiler/emit :c (read-forms
                                    "(var table :- [\"unsigned long\" 4])
                                     (defn read-value :- \"unsigned long\" [n :- \"unsigned int\"]
                                       (var result :- \"unsigned long\" (get table n))
@@ -308,9 +371,9 @@
         (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" client)))
     ;; Header-defined inline variables share one address across translation units.
     (assert (= "namespace parts {\n#include \"mesh.h\"\n}\n"
-               (compiler/emit :cpp (reader/read-forms "(cpp/namespace parts #(include \"mesh.h\"))") {})))
+               (compiler/emit :cpp (read-forms "(cpp/namespace parts #(include \"mesh.h\"))") {})))
     (let [writer (fs/file dir "writer.cpp")
-          module (syntax/read-module
+          module (compiler/read-module
                    "(ns example.h {:outputs [:h]})
                     (cpp/namespace shared
                       (var :inline scale 1.0)
@@ -323,7 +386,7 @@ int main() { update(); return shared::scale != 3.5; }")
       (run {} exe))
     ;; Compare both type spellings and ask C++ to verify the resulting
     ;; declarators independently. Expression threading still adds one.
-    (let [emit #(compiler/emit :cpp (reader/read-forms %) {})
+    (let [emit #(compiler/emit :cpp (read-forms %) {})
           fields ["(> float * const [2])" "(> float const * [2])"
                   "(> float [4 2] *)" "(> char const **)" "(> (fn void [int]) *)"
                   "(> (std/vector int) *)" "(> Item const *)"]
@@ -359,7 +422,7 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     ;; Qualify the chosen type layer. Clang checks the emitted declarators.
-    (let [emit #(compiler/emit :cpp (reader/read-forms %) {})
+    (let [emit #(compiler/emit :cpp (read-forms %) {})
           code (emit "(typedef Count :- unsigned)
                       (var :static limit :- (const Count) 7)
                       (var :extern samples :- (const [Count 2]))
@@ -378,7 +441,7 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
         (assert (str/includes? locals "const int a[3];"))
         (assert (str/includes? locals "const int i;")))
       (doseq [target [:glsl :metal]]
-        (let [forms (reader/read-forms "(defn f :- float [x :- float] (var y :- (const float) x) y)")]
+        (let [forms (read-forms "(defn f :- float [x :- float] (var y :- (const float) x) y)")]
           (assert (str/includes? (compiler/emit target forms {}) "const float y = x;"))))
       (spit client (str "#include <type_traits>
 #include <vector>
@@ -394,7 +457,7 @@ int main() { return copy({limit}) != 7; }"))
       (run {} exe))
     ;; The Win64 code has no SDK headers. Clang checks the import and
     ;; wide literal while the preprocessor chooses the active header.
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "#(include :<> \"stdint.h\")
                    (declare ^:dllimport loadData :- int [name :- (* (const uint16_t))])
                    #(if SKIP
@@ -409,7 +472,7 @@ int main() { return copy({limit}) != 7; }"))
       (run {} "clang" "-target" "x86_64-pc-windows-msvc" "-DACTIVE=1" "-ffreestanding"
            "-Werror" "-fsyntax-only" (str client)))
     ;; The Unity interface ID spans the full unsigned range.
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(defn main :- int []
                      (var high 0x992C8EAEA95811E5ULL)
                      (verify high 18446744073709551615ULL))")
@@ -423,7 +486,7 @@ static int verify(uint64_t high, uint64_t mask) {
       (run {} "clang" "-std=c99" "-Werror" (str client) "-o" exe)
       (run {} exe))
     ;; Source stores the camera for the current render thread.
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(var :static :_Thread_local current :- int)
                    (defn advance :- int []
                      (set! current (+ current 1))
@@ -444,7 +507,7 @@ int main(void) {
       (run {} exe))
     ;; Local and search-path headers can have the same basename.
     (let [headers (fs/create-dirs (fs/path dir "headers"))
-          forms (reader/read-forms
+          forms (read-forms
                   "#(include \"choice.h\")
                    #(include :<> \"choice.h\" :refer [SYSTEM_VALUE])
                    (defn main :- int []
@@ -457,7 +520,7 @@ int main(void) {
       (run {} "clang" "-I" (str headers) (str client) "-o" exe)
       (run {} exe))
     ;; Repeated imports must work even for headers without guards.
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "#(import \"choice.h\")
                    #(import \"choice.h\")
                    #(import :<> \"once.h\" :refer [Once])
@@ -514,7 +577,7 @@ static int argument(void) { ++arguments; return 16; }")
   (call (fetch) ->update 32)
   (var before :- int (options.hooks->read-count))
   (+ before (call-in items [0 .read-count]) (call (fetch) ->read-count)))")
-    (run {} "bb" (str (file "compile.clj")) (str source) dir)
+    (run {} "bb" "--config" (str (file "bb.edn")) "compile" (str source) dir)
     (assert (= 1 (count (re-seq #"#include <math\.h>" (slurp (fs/file dir "calls.h"))))))
     (spit client "#include \"calls.h\"
 int main(void) {
@@ -528,7 +591,7 @@ int main(void) {
     (doseq [lang ["c" "c++" "objective-c" "objective-c++"]]
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(using Rows :- (std/array Row 2))
                    (using Samples :- (std/vector (* (const Sample))))
                    (using Item :- Samples/value_type)
@@ -590,7 +653,7 @@ struct Row {
 }"))
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(var :static total :- int)
                    (defn probe :- int [offset :- int]
                      (run-now
@@ -610,7 +673,7 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
         (run {} exe)))
     ;; The header calls an earlier function. Its C++ object must be ready
     ;; before the later initializer runs, even with optimizations enabled.
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(defn backendReady :- int [] 7)
                    #(include \"worker.h\")
                    (var :static installed :- int (install))
@@ -641,7 +704,7 @@ int main() {
       (run {} exe))
     ;; A C caller can reach a C++ export. Assigning through an ARC slot
     ;; keeps the object alive until the last strong owner clears it.
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(using ObjectSlot :- (* (objc/strong id)))
                    (defn store :- void [slot :- ObjectSlot, value :- id]
                      (set! *slot value))
@@ -670,7 +733,7 @@ static int checkSlot() {
            "-Wall" "-Werror" (str client) "-x" "none" (str object) "-o" exe)
       (run {} exe))
     ;; A worker borrows its encoder and sees only its own command state.
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(defstruct Pass [encoder :- (objc/unsafe-unretained id), serial :- unsigned])
                    (var :static :thread_local state :- Pass)
                    (var :static :thread_local writer :- (objc/unsafe-unretained id))
@@ -712,7 +775,7 @@ int main() {
            "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     ;; Combined and split class declarations share the same instance methods.
-    (let [emit #(compiler/emit :m (reader/read-forms %) {})
+    (let [emit #(compiler/emit :m (read-forms % :m) {})
           methods "(setNumber :- void [n :- int] (set! self->number n))
                    (number :- int [] number)"
           proxy (emit (str "(objc/deftype Counter :- NSObject [number :- int] " methods ")"))
@@ -735,7 +798,7 @@ int main(void) {
            "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     ;; A saved block must not extend the lifetime of the window or layer.
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(var :static observed :- (objc/weak id))
                    (defn watch :- void [owner :- NSObject*]
                      (objc/synchronized (lockFor owner)
@@ -766,7 +829,7 @@ int main(void) {
         (run {} compiler "-x" lang "-fobjc-arc" "-framework" "Foundation"
              "-Wall" "-Werror" (str client) "-o" exe)
         (run {} exe)))
-    (let [forms (reader/read-forms
+    (let [forms (read-forms
                   "(defn countMethod :- SEL [] #[:count])
                    (defn setCountMethod :- SEL [] #[:count _])
                    (defn bindMethod :- SEL [] #[:bind _ :atIndex _])
@@ -774,7 +837,7 @@ int main(void) {
                      #[encoder :bind #[encoder :source] :atIndex 2]
                      #[encoder :bind @\"name; #[]\" :atIndex 3]
                      #[encoder :count 1]
-                     #[encoder :count])")
+                     #[encoder :count])" :m)
           code (compiler/emit :m forms {})]
       (assert (str/includes? code "@selector(count)"))
       (assert (str/includes? code "@selector(count:)"))
@@ -791,7 +854,7 @@ int main(void) {
 @end\n" code))
       (doseq [lang ["objective-c" "objective-c++"]]
         (run {} "clang" "-x" lang "-fsyntax-only" "-Wall" "-Werror" (str client))))
-    (let [forms (reader/read-forms "(defn f :- int [] (compare \"plain\" @\"object\"))")]
+    (let [forms (read-forms "(defn f :- int [] (compare \"plain\" @\"object\"))" :m)]
       (assert (str/includes? (compiler/emit :m forms {}) "compare(\"plain\", @\"object\")")))
     (let [source "(ns demo.m {:outputs [:m]})
                   #(define SILENT)
@@ -802,7 +865,7 @@ int main(void) {
                   (defn main :- int [argc :- int, argv :- (** char)]
                     (show (lookup (get argv 0)))
                     0)"
-          code (:code (first (compiler/compile-module (syntax/read-module source)
+          code (:code (first (compiler/compile-module (compiler/read-module source)
                                                      "demo.m.clo" {:standalone true})))]
       (doseq [part ["#define SILENT\n" "static void show" "@autoreleasepool {"
                     "((__bridge void *)obj)" "[Logger write:@\"pair\", 3, 4]"
@@ -816,7 +879,7 @@ int main(void) {
                   (var :static ready :- int)
                   (defn :static ^:constructor start :- void [] (set! ready 1))
                   (defn main :- int [] (- 1 ready))"
-          module (syntax/read-module source)]
+          module (compiler/read-module source)]
       (spit client (:code (first (compiler/compile-module module "startup.c.clo" {:standalone true}))))
       (doseq [lang ["c" "c++"]]
         (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
@@ -828,7 +891,7 @@ int main(void) {
                   (defstruct (typedef Pair) [a :- int, b :- int])
                   (_Static_assert (= (offsetof Pair b) (sizeof int)) \"pair layout\")
                   (defn sample :- float [] ratio)"
-          module (syntax/read-module source)
+          module (compiler/read-module source)
           code (:code (first (compiler/compile-module module "sample.h.clo" {:standalone true})))
           writer (fs/file dir "writer.c")]
       (assert (str/includes? code "static const float ratio"))
@@ -844,7 +907,7 @@ int main(void) {
                   (static_assert (= (sizeof float) 4))
                   (static_assert (= bytes 48))
                   (defn main :- int [] (strcmp label \"VHF\"))"
-          code (compiler/emit :c (reader/read-forms source) {})]
+          code (compiler/emit :c (read-forms source) {})]
       (spit client code)
       (run {} "clang++" "-x" "c++" "-std=c++17" "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe)
@@ -854,7 +917,7 @@ int main(void) {
         (assert (and (pos? exit) (str/includes? err "static assertion failed")) err)))
     ;; math.h owns the signatures of direct native calls.
     (doseq [bad ["(fabsf 1f 2f)" "(fminf 1f)" "(atan2 1f)" "(call handlers 0 1 2)"]]
-      (let [forms (reader/read-forms (str "(defn f :- float [] " bad ")"))
+      (let [forms (read-forms (str "(defn f :- float [] " bad ")"))
             code (compiler/emit :c forms {})]
         (spit client (str "#include <math.h>\n#include \"native.h\"\n" code))
         (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
@@ -866,16 +929,16 @@ int main(void) {
                            ["(atan2 x)" "atan2(x)"]
                            ["(atan x x)" "atan(x, x)"]
                            ["(min x (max x x))" "min(x, max(x, x))"]]]
-      (let [forms (reader/read-forms (str "(defn f :- float [x :- float] " expr ")"))
+      (let [forms (read-forms (str "(defn f :- float [x :- float] " expr ")"))
             code (compiler/emit target forms {})]
         (assert (str/includes? code (str "return " output ";")) code)))
-    (let [module (syntax/read-module
+    (let [module (compiler/read-module
                    "(ns calls {:outputs [:h :glsl]}) (defn f :- double [] (unknown))")]
       (doseq [{:keys [code]} (compiler/compile-module module "calls.clo" {:standalone true})]
         (assert (str/includes? code "return unknown();") code)))))
 
 (defn host-tests [dir]
-  (let [emit #(-> (syntax/read-module (str "(ns host.h {:outputs [:h] " %1 "})\n" %2))
+  (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:h] " %1 "})\n" %2))
                   (compiler/compile-module "host.h.clo" {:standalone true}) first :code)
         code (emit ""
                    "(defn :static :inline make-pair :- Pair [x :- int] (init :- Pair x 2))
@@ -900,7 +963,7 @@ int main(void) {
     (let [code (emit "" "(var :static enabled :- bool true) (defn disable :- void [] (set! enabled false))")]
       (assert (str/includes? code "static bool enabled = true;"))
       (assert (str/includes? code "enabled = false;")))
-    (let [forms (reader/read-forms "(defn enabled :- bool [x :- bool] x)")]
+    (let [forms (read-forms "(defn enabled :- bool [x :- bool] x)")]
       (assert (str/includes? (compiler/emit :c forms {}) "bool enabled(bool x)"))
       (assert (str/includes? (compiler/emit :c forms {}) "bool enabled(bool x)"))
       (assert (str/includes? (compiler/emit :glsl forms {}) "bool enabled(bool x)")))
@@ -1019,7 +1082,7 @@ int main(void) {
                  "(ns f.h {:outputs [:h]}) (declare :extern ^:export f :- int [])"
                  "(ns f.c {:outputs [:c]}) (defn ^:export f :- int [] 1)"
                  "(ns f {:outputs [:h :glsl]}) (defn ^:export f :- double [] 1.0)"]]
-      (assert (try (syntax/read-module bad) false
+      (assert (try (compiler/read-module bad) false
                    (catch clojure.lang.ExceptionInfo _ true)) bad))
     ;; A pointer to const data can be rebound without allowing stores through it.
     (spit source (str (emit "" "(var :static saved :- (* (const float)))
@@ -1062,7 +1125,7 @@ int main(void) {
       (doseq [[expect defs] [[0 []] [1 ["-DMODE=0"]] [1 ["-DMODE=1"]]]]
         (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
         (run {} exe))
-      (assert (try (compiler/emit :glsl (reader/read-forms choice) {}) false
+      (assert (try (compiler/emit :glsl (read-forms choice) {}) false
                    (catch clojure.lang.ExceptionInfo _ true))))
     (let [pointer "(defn identity-ptr :- (* (const char)) [p :- (* (const char))] p)"]
       (spit source (str (emit "" (str "(declare :extern label :- (* (const char)) []) " pointer))
@@ -1191,34 +1254,57 @@ int main(void) {
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
 
 (defn reader-tests []
-  (let [[p address & more] (reader/read-forms "  *p &view->eye.x (* x y) (* float) (& Frame)")]
+  (let [source "#?(:c (get-width window) :m #[window :width])"]
+    (assert (= '[(get-width window)] (read-forms source :c)))
+    (assert (= '[(objc/send window :width)] (read-forms source :m))))
+  (assert (= '[(objc/selector :width) (objc/send window :width)]
+             (read-forms "#?@(:m [#[:width] #?(:m #[window :width] :c fallback)])" :m)))
+  (doseq [[kind source] [[:c "#[window :width]"] [:cpp "#[:width]"] [:c "@\"name\""]
+                         [:swift "#(include \"x.h\")"] [:glsl "L\"x\""]
+                         [:metal "#(version 300 es)"] [:c "#(extension GL_EXT_example :enable)"]
+                         [:glsl "#(import \"x.h\")"] [:glsl "(pp/version 300 es)"]
+                         [:m "#?@(:c [#[window :width]] :m [ok])"]
+                         [:m "#?(:m (f #?(:m ok :c #[x :width])))"]
+                         [:c "#?(:m #[x :width]) #[y :width]"]]]
+    (assert (fails? #(read-forms source kind)) source))
+  (let [header "(ns demo {:outputs [:m :c]})\n"
+        shared "(defn width :- int [] #[window :width])"
+        error (try (compiler/read-module (str header shared)) nil
+                   (catch clojure.lang.ExceptionInfo e e))]
+    (assert (= [2 23] ((juxt :row :col) (ex-data error))))
+    (assert (str/includes? (ex-message error) ":c")))
+  (let [source "(ns demo {:outputs [:m :c]})\n(defn width :- int [] #?(:m #[w :width] :c (width-of w)))"
+        {:keys [forms]} (compiler/read-module source)]
+    (assert (= '(objc/send w :width) (last (first (:m forms)))))
+    (assert (= '(width-of w) (last (first (:c forms))))))
+  (let [[p address & more] (read-forms "  *p &view->eye.x (* x y) (* float) (& Frame)")]
     (assert (= '(deref p) p))
     (assert (= '(addr view->eye.x) address))
     (assert (= '((* x y) (* float) (& Frame)) more))
     (assert (= [3 4 5] [(:col (meta p)) (:col (meta (second p))) (:end-col (meta p))])))
   (assert (= '["*p &x" (set! (deref out) (addr frame))]
-             (reader/read-forms "\"*p &x\" ; *ignored\n(set! *out &frame)")))
-  (let [[form] (reader/read-forms
+             (read-forms "\"*p &x\" ; *ignored\n(set! *out &frame)")))
+  (let [[form] (read-forms
                  "; skip #(when OFF ...) 2f\r\n  #(when A\n    #(if B (draw) (hide)))")]
     (assert (= '(pp/when A (pp/if B (draw) (hide))) form))
     (assert (= {:row 2 :col 3 :end-row 3 :end-col 27} (meta form)) (meta form))
     (assert (= 5 (:col (meta (last form))))))
-  (let [literal (first (reader/read-forms "  @\"a\\\"b\""))]
+  (let [literal (first (read-forms "  @\"a\\\"b\"" :m))]
     (assert (= "a\"b" (:text literal)))
     (assert (= 3 (:col (meta literal)))))
-  (let [[message] (reader/read-forms "; #[ignored label]\n  #[#[a :device] :bind (get xs i)]")]
+  (let [[message] (read-forms "; #[ignored label]\n  #[#[a :device] :bind (get xs i)]" :m)]
     (assert (= '(objc/send (objc/send a :device) :bind (get xs i)) message))
     (assert (= {:row 2 :col 3} (select-keys (meta message) [:row :col])))
     (assert (= 5 (:col (meta (second message))))))
-  (let [[name arg data] (reader/read-forms "^:constructor run, cam->view.x {:values [0x1f +1 -2 1e3 true false 012 -0x20]}")]
+  (let [[name arg data] (read-forms "^:constructor run, cam->view.x {:values [0x1f +1 -2 1e3 true false 012 -0x20]}")]
     (assert (and (= name 'run) (:constructor (meta name)) (= 1 (:col (meta name)))))
     (assert (= 'cam->view.x arg))
     (assert (= ["0x1f" "+1" "-2" "1e3" "true" "false" "012" "-0x20"]
                (mapv #(or (:text %) (str %)) (:values data)))))
   (assert (= ["a\n\";#(when X)\\\t" 'std/move '/]
-             (reader/read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
+             (read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
   (assert (= ["-0.0f" "1.234567890123456789F" "1e-05f"]
-             (mapv :text (reader/read-forms "-0f,1.234567890123456789F 1e-05f"))))
+             (mapv :text (read-forms "-0f,1.234567890123456789F 1e-05f"))))
   (doseq [[source col] [["@foo" 1] ["@\"open" 1] ["*1" 1] ["&nil" 1] ["&&View" 1]
                         ["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2]
                         ["(objc/selector count)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
@@ -1226,21 +1312,21 @@ int main(void) {
                         ["#pp (when A (draw))" 1] ["#=(eval 1)" 1] ["^:export" 1]
                         ["0x10000000000000000ULL" 1] ["18446744073709551616ULL" 1]
                         ["09ULL" 1] ["1.0ULL" 1] ["0x" 1] ["09" 1] ["-1e" 1] ["1.0ff" 1] ["1e999" 1] ["1/2" 1]]]
-    (assert (try (reader/read-forms (str "; comment\r\n" source)) false
+    (assert (try (read-forms (str "; comment\r\n" source)) false
                  (catch clojure.lang.ExceptionInfo e
                    (= {:row 2 :col col} (select-keys (ex-data e) [:row :col])))) source)))
 
 (defn float-tests []
-  (let [forms (reader/read-forms
+  (let [forms (read-forms
                 "(defn sample :- float [x :- float]\n  (fminf 1 (/ (fabsf x) 0.5f)))")
         code (compiler/emit :c forms {})]
     (assert (str/includes? code "return fminf(1, (fabsf(x) / 0.5f));"))
-    (let [[s name x y z after] (reader/read-forms
+    (let [[s name x y z after] (read-forms
                                  "\" 0.25f \" gain-1f -0.0f 1f 1.25e-3F after ; 2f\n")]
       (assert (= [" 0.25f " 'gain-1f "-0.0f" "1.0f" "1.25e-3F"]
                  [s name (:text x) (:text y) (:text z)]))
       (assert (= 37 (:col (meta after))) (meta after)))
-    (assert (try (reader/read-forms "(defn f :- float [] 0.5M)") false
+    (assert (try (read-forms "(defn f :- float [] 0.5M)") false
                  (catch clojure.lang.ExceptionInfo _ true)))))
 
 (defn literal-binding-tests []
@@ -1251,20 +1337,20 @@ int main(void) {
            [:c "int" "(loop [x 1] (let [y 2] (+ x y)))"
                      "(loop [x :- int, 1] (let [y :- int, 2] (+ x y)))"]
            [:c "double" "(let [x 1e-5] x)" "(let [x :- double, 1e-5] x)"]]]
-    (let [emit #(compiler/emit target (reader/read-forms (str "(defn f :- " result " [] " % ")")) {})]
+    (let [emit #(compiler/emit target (read-forms (str "(defn f :- " result " [] " % ")")) {})]
       (assert (= (emit explicit) (emit short)) short)))
   (doseq [[token type] [["0xFF" "int"] ["077u" "unsigned"] ["1L" "long"] ["2ul" "unsigned long"]
                         ["3ll" "long long"] ["4LLU" "unsigned long long"] ["1.25L" "long double"]
                         ["1e-5" "double"] [".5F" "float"]]]
-    (let [code (compiler/emit :c (reader/read-forms (str "(var x " token ")")) {})]
+    (let [code (compiler/emit :c (read-forms (str "(var x " token ")")) {})]
       (assert (str/includes? code (str type " x = " token ";")) code)))
-  (let [forms (reader/read-forms "(defn f :- double [] (let [x 0.5] x))")]
+  (let [forms (read-forms "(defn f :- double [] (let [x 0.5] x))")]
     (doseq [[target type] [[:c "double"] [:glsl "float"]]]
       (assert (str/includes? (compiler/emit target forms {}) (str type " x = 0.5;")))))
   (doseq [target [:glsl :metal]]
-    (let [forms (reader/read-forms "(defn f :- float [] (var x 0.5) x)")]
+    (let [forms (read-forms "(defn f :- float [] (var x 0.5) x)")]
       (assert (str/includes? (compiler/emit target forms {}) "float x = 0.5;"))))
-  (let [code (compiler/emit :c (reader/read-forms
+  (let [code (compiler/emit :c (read-forms
                                 "(defn f :- void [count :- size_t] (var x :- auto (compute))
                                    (dotimes [i 8U j 4 k count] (use x i j k)))") {})]
     (doseq [fragment ["auto x = compute();" "unsigned i = 0; i < 8U" "int j = 0; j < 4" "int k = 0; k < count"]]
@@ -1272,11 +1358,11 @@ int main(void) {
 
 (defn dependency-tests []
   (assert (= "#define ENTRY fn_12\n\n#define OFFSET 0x00a0u\n\n#define ENABLED 1\n\n#define OPTION \"NAME\"\n"
-             (compiler/emit :c (reader/read-forms
+             (compiler/emit :c (read-forms
                                  "#(define ENTRY fn-12) #(define OFFSET 0x00a0u)
                                   #(define ENABLED 1) #(define OPTION \"NAME\")") {})))
   (let [emit #(compiler/compile-module
-                (syntax/read-module
+                (compiler/read-module
                   (str "(ns test.h {:outputs [:h]} " % ")\n"
                        "(defn f :- void [] (set! out (+ counter unlisted)))"))
                 "test.h.clo" {:standalone true})]
@@ -1290,7 +1376,7 @@ int main(void) {
                  "(:globals [\"a.h\" :reads [x] :reads [y]])" "(:globals [\"a.h\" :uses [x]])"
                  "(:globals [\"a.h\" :reads [x]]) (:globals [\"b.h\" :writes [y]])"]]
       (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
-  (let [emit #(compiler/emit :c (reader/read-forms
+  (let [emit #(compiler/emit :c (read-forms
                                  (str "#(include \"host.h\"" % ")\n"
                                       "(defn f :- int [] (unlisted (lookup)))"))
                              {:include-paths {"host.h" "../host.h"}})
@@ -1300,11 +1386,11 @@ int main(void) {
   (doseq [form ["#(include :system \"old.h\")" "#(include :<>)" "#(include :<> \"../other.h\")"
                 "#(include :<> \"bad.h\" :unknown [])" "#(include :other \"host.h\")"
                 "#(define FOO 1 2)" "#(define FOO (+ 1 2))" "#[include \"host.h\"]" "#(include \"host.h\" :refer [1])"]]
-    (assert (try (compiler/emit :c (reader/read-forms (str "\n  " form " (defn f :- int [] 0)")) {}) false
+    (assert (try (compiler/emit :c (read-forms (str "\n  " form " (defn f :- int [] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo e
                    (= {:row 2 :col 3} (select-keys (merge (meta (:form (ex-data e))) (ex-data e)) [:row :col])))) form))
   (doseq [bad ["(pp/when X (f))" "(include \"host.h\")"]]
-    (assert (try (compiler/emit :c (reader/read-forms (str bad " (defn f :- int [] 0)")) {}) false
+    (assert (try (compiler/emit :c (read-forms (str bad " (defn f :- int [] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo _ true)) bad)))
 
 (defn negative-tests []
@@ -1314,7 +1400,7 @@ int main(void) {
                          [:c "(loop [x (sin 1.0)] x)"]
                          [:c "(loop [x 1.0] (let [y x] y))"]
                          [:glsl "(let [x (sin 1.0)] x)"]]]
-    (let [forms (reader/read-forms (str "(defn f :- double [] " body ")"))]
+    (let [forms (read-forms (str "(defn f :- double [] " body ")"))]
       (assert (try (compiler/emit target forms {}) false
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
@@ -1465,7 +1551,7 @@ int main(void) {
                "(defstruct (typedef int) [x :- int])"
                "#(include \"../other.h\") (defn f :- int [] 1)"]]
     (let [input (str "(ns test.h {:outputs [:h]}) #(include \"table.h\") " bad)]
-      (assert (try (compiler/compile-module (syntax/read-module input) "test.h.clo" {:standalone true})
+      (assert (try (compiler/compile-module (compiler/read-module input) "test.h.clo" {:standalone true})
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(if (< 1 2) (return 1)) 0"
@@ -1475,7 +1561,7 @@ int main(void) {
                 "(var i :- int 0) (var i :- int 2) i"
                 "(while 1) 0" "(if 1 2) 0"
                 "(var i :- int 0) (when (< i 1) (break)) i"]]
-    (assert (try (compiler/emit :c (reader/read-forms (str "(defn f :- int [] " body ")")) {})
+    (assert (try (compiler/emit :c (read-forms (str "(defn f :- int [] " body ")")) {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
   (doseq [[target input] [[:c "(defn f :- int [] (recur 1))"]
@@ -1501,7 +1587,7 @@ int main(void) {
                           [:glsl "(defn f :- double [state :- (* flex-endpoint)] state->progress)"]
                           [:c "(defn f :- double [x :- double] (let [a-b :- double, x a_b :- double, x] x))"]
                           [:c "(defn f :- double [x :- double] (set! x) x)"]]]
-    (assert (try (compiler/emit target (reader/read-forms input) {})
+    (assert (try (compiler/emit target (read-forms input target) {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true))
             (str "Accepted invalid source " input))))
@@ -1511,10 +1597,9 @@ int main(void) {
   (let [root (fs/create-dirs (fs/path dir "sample project"))
         src (fs/create-dirs (fs/path root "lib"))
         config (fs/file root "clothe.edn")
-        script (str (file "generate.clj"))
         invoke (fn [cwd & args]
                  (apply p/shell {:dir cwd :shutdown p/destroy :out :string :err :string :continue true}
-                        "bb" script args))]
+                        "bb" "--config" (str (file "bb.edn")) "generate" args))]
     (spit config "{:demo {:roots [\"lib\"]
                          :modules {\"lib/count.h.clo\" {:guard \"DEMO_COUNT\" :previous-section \"lib/old.h.clo\"}}}}")
     (fs/create-dirs (fs/path src "_clothe"))
@@ -1562,7 +1647,7 @@ int main(void) {
                 y)"
         compile-outputs (fn [outputs]
                           (let [source (str "(ns example {:outputs " outputs "}) " body)]
-                            (compiler/compile-module (syntax/read-module source) "example.clo" {})))]
+                            (compiler/compile-module (compiler/read-module source) "example.clo" {})))]
     (doseq [{:keys [kind code]} (compile-outputs [:h :glsl :metal])]
       (assert (= code (:code (first (compile-outputs [kind])))) kind)
       (assert (str/includes? code (if (= kind :h)
@@ -1573,7 +1658,7 @@ int main(void) {
   (let [source "(ns shader {:outputs [:glsl :metal]})
                 (var #?(:glsl :const :metal :constant) k :- float 1.0)
                 (defn f :- float [x :- float] (#?(:glsl atan :metal atan2) x k))"
-        [glsl metal] (compiler/compile-module (syntax/read-module source) "shader.clo" {:standalone true})]
+        [glsl metal] (compiler/compile-module (compiler/read-module source) "shader.clo" {:standalone true})]
     (assert (= "shader.glsl" (:filename glsl)))
     (assert (= "shader.metal" (:filename metal)))
     (assert (str/includes? (:code glsl) "const float k = 1.0;"))
@@ -1581,7 +1666,7 @@ int main(void) {
     (assert (str/includes? (:code glsl) "return atan(x, k);"))
     (assert (str/includes? (:code metal) "return atan2(x, k);")))
   (let [compile-one (fn [source]
-                      (first (compiler/compile-module (syntax/read-module source) "shader.clo" {})))
+                      (first (compiler/compile-module (compiler/read-module source) "shader.clo" {})))
         metal "(ns shader {:outputs [:metal]}) "
         {:keys [filename code]}
         (compile-one (str metal
@@ -1611,7 +1696,7 @@ int main(void) {
       (assert (try (compile-one source) false (catch clojure.lang.ExceptionInfo _ true))))))
 
 (defn cond-tests []
-  (let [emit #(compiler/emit :c (reader/read-forms %) {})]
+  (let [emit #(compiler/emit :c (read-forms %) {})]
     (assert (= (emit "(defn f :- int [x :- int] (cond (< x 0) -1 (> x 0) 1 :else 0))")
                (emit "(defn f :- int [x :- int] (if (< x 0) -1 (if (> x 0) 1 0)))")))
     (assert (= (emit "(defn f :- void [x :- int] (cond (< x 0) (a) (> x 0) (b)))")
@@ -1624,7 +1709,7 @@ int main(void) {
   (let [failure (fn [f] (try (f) nil (catch clojure.lang.ExceptionInfo e e)))
         compile-one (fn [kind body]
                       (let [source (str "(ns example {:outputs [" kind "]}) (defn f :- void [] " body ")")]
-                        (:code (first (compiler/compile-module (syntax/read-module source) "example.clo" {})))))]
+                        (:code (first (compiler/compile-module (compiler/read-module source) "example.clo" {})))))]
     (assert (= syntax/formats (set (keys compiler/dialects))))
     (doseq [kind [:m :mm :h]]
       (assert (str/includes? (compile-one kind "#[obj :draw]") "[obj draw];")))
@@ -1651,12 +1736,12 @@ int main(void) {
 
 (defn conversion-tests [dir]
   ;; A host may define these names itself. The compiler never chooses a vector helper.
-  (let [forms (reader/read-forms "(defn f :- vec2 [p :- vec2, x :- double] (mix (* p x) p x))")]
+  (let [forms (read-forms "(defn f :- vec2 [p :- vec2, x :- double] (mix (* p x) p x))")]
     (doseq [target [:c :glsl]]
       (assert (str/includes? (compiler/emit target forms {}) "mix((p * x), p, x)"))))
-  (let [forms (reader/read-forms "(defn f :- double [x :- double] (mix (sin x) 1.0 x))")]
+  (let [forms (read-forms "(defn f :- double [x :- double] (mix (sin x) 1.0 x))")]
     (assert (str/includes? (compiler/emit :c forms {:standalone true}) "mix(sin(x), 1.0, x)")))
-  (let [forms (reader/read-forms "(defn f :- double [p :- Rotation] p.x)")]
+  (let [forms (read-forms "(defn f :- double [p :- Rotation] p.x)")]
     (doseq [target [:c :glsl]]
       (assert (str/includes? (compiler/emit target forms {}) "return p.x;"))))
   ;; These forms all have a native spelling. Some require a diagnostic from the host.
@@ -1682,8 +1767,8 @@ int main(void) {
                 "(defn f :- void [n :- int] (dotimes [i :- size_t, n] (break)))"
                 "(defn f :- int [n :- int] (var :static x :- int n) x)"
                 "(defn f :- int [] (var :static x :- int (next-value)) x)"]]
-    (assert (seq (compiler/emit :m (reader/read-forms body) {})) body))
-  (let [emit #(compiler/emit :c (reader/read-forms %) {})
+    (assert (seq (compiler/emit :m (read-forms body) {})) body))
+  (let [emit #(compiler/emit :c (read-forms %) {})
         code (emit "(var :static initial :- unsigned 0)
                     (defn next-count :- unsigned [x :- unsigned] (+ x 1))
                     (defn probe :- double []
@@ -1747,8 +1832,8 @@ int main(void) {
                 "(defn f :- void [state :- (& (const Status))] (set! state.value 2))"
                 "(defn f :- void [rows :- (& (const Rows))] (set-in! rows [0 .count] 7))"
                 "(defn f :- void [] (doseq [x :- int, items] (set! x 1)))"]]
-    (assert (str/includes? (compiler/emit :mm (reader/read-forms body) {}) " = ") body))
-  (let [emit #(compiler/emit :c (reader/read-forms %) {})
+    (assert (str/includes? (compiler/emit :mm (read-forms body) {}) " = ") body))
+  (let [emit #(compiler/emit :c (read-forms %) {})
         source (fs/file dir "assign.c")
         exe (fs/file dir "assign")
         code (emit "(defn advance :- int [n :- int]
@@ -1783,7 +1868,7 @@ int main(void) {
                   (set! n (+ n step))
                   n)
                 (defn plain :- int [] 0)"
-        module (syntax/read-module source)
+        module (compiler/read-module source)
         emit #(:code (first (compiler/compile-module module "test.h.clo" %)))
         code (emit {:standalone true})]
     (assert (= code (emit {})))
@@ -1799,16 +1884,16 @@ int main(void) {
                 #?@(:h [#(include :<> \"math.h\") #(include :<> \"stdbool.h\")])
                 (defn #?@(:h [:static :inline]) half :- double [x :- double]
                   (* x #?(:h 0.5 :glsl 0.25)))"
-        [header shader] (map :code (compiler/compile-module (syntax/read-module source) "shared.clo" {}))]
+        [header shader] (map :code (compiler/compile-module (compiler/read-module source) "shared.clo" {}))]
     (assert (str/includes? header "#include <math.h>\n\n#include <stdbool.h>") header)
     (assert (str/includes? header "static inline double half(double x)") header)
     (assert (str/includes? header "0.5"))
     (assert (str/starts-with? shader "double half(double x)") shader)
     (assert (str/includes? shader "0.25")))
-  (assert (= '[[x y] z] (reader/read-forms "#?(:c [x y]) #?@(:c [z] :h [ignored])" :c)))
-  (assert (= [:glsl] (reader/read-forms "#?(:c :glsl :glsl :c)" :c)))
+  (assert (= '[[x y] z] (read-forms "#?(:c [x y]) #?@(:c [z] :h [ignored])" :c)))
+  (assert (= [:glsl] (read-forms "#?(:c :glsl :glsl :c)" :c)))
   (doseq [bad ["#?()" "#?(:c)" "#?(:c a :c b)" "#?(:c a :glsl)" "#?(:c x y)" "#?@(c [a])" "#?@(:c :static)"]]
-    (assert (try (reader/read-forms bad :c) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
+    (assert (try (read-forms bad :c) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
 
 (defn alias-tests []
   (let [source "(ns example {:outputs [:h :glsl]})
@@ -1817,7 +1902,7 @@ int main(void) {
                 (defn f :- real [x :- real] (blend x 2.0))
                 #(undef blend)
                 #(undef real)"
-        [header shader] (map :code (compiler/compile-module (syntax/read-module source) "example.clo" {}))]
+        [header shader] (map :code (compiler/compile-module (compiler/read-module source) "example.clo" {}))]
     (assert (str/starts-with? header "#define real double\n") header)
     (assert (str/starts-with? shader "#define real float\n") shader)
     (assert (str/includes? header "#define blend fmax") header)
@@ -1829,6 +1914,7 @@ int main(void) {
       (assert (str/includes? output "#undef blend") output))))
 
 (defn check! [dir]
+  (spec-tests dir)
   (fragment-tests)
   (host-tests-fragments dir)
   (alias-tests)
@@ -1851,5 +1937,5 @@ int main(void) {
   (native-block-tests (str dir))
   (module-tests (str dir)))
 
-(when (= *file* (System/getProperty "babashka.file"))
+(defn main []
   (fs/with-temp-dir [dir {}] (check! dir)))

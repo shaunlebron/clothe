@@ -1,13 +1,10 @@
 (ns clothe.compile
-  "Each parent chooses how to print its children."
   (:require [babashka.fs :as fs]
-            [clojure.string :as str]))
-
-(def here (fs/parent (fs/canonicalize *file*)))
-(load-file (str (fs/path here "output.clj")))
-(require '[clothe.reader :as reader]
-         '[clothe.output :as output]
-         '[clothe.syntax :as syntax])
+            [clojure.string :as str]
+            [clothe.output :as output]
+            [clothe.reader :as reader]
+            [clothe.spec :as spec]
+            [clothe.syntax :as syntax]))
 
 (def ^:dynamic *dialect* nil)
 (def ^:dynamic *form* nil)
@@ -65,18 +62,26 @@
       (fragment forms)
       (str (str/join "\n\n" (map definition forms)) "\n"))))
 
-(defn compile-source [dialect text]
-  (compile-forms dialect (reader/read-forms text (:id dialect))))
-
 ;; Dialects are trusted compiler code. Only the source goes through the data reader.
-(load-file (str (fs/path here "common.clj")))
+(defn language-file [name] (fs/file spec/root "languages" name))
+(spec/load-spec (language-file "_common.md"))
+
+(def native-specs ["c.md" "cpp.md" "objc.md" "objcpp.md" "glsl.md" "metal.md"])
 
 (def dialects
-  (let [load-dialect (fn [file] (load-file (str (fs/path here file))))
-        native (mapv load-dialect ["c.clj" "cpp.clj" "objc.clj" "objcpp.clj" "glsl.clj" "metal.clj"])
+  (let [native (mapv #(spec/load-spec (language-file %)) native-specs)
         by-id (into {} (map (juxt :id identity) native))]
     ;; Headers can be included from any native language.
     (assoc by-id :h (assoc (:mm by-id) :id :h))))
+
+(defn read-forms [source kind]
+  (reader/read-forms dialects source kind))
+
+(def read-module (partial syntax/read-module read-forms))
+
+(defn compile-source [dialect text]
+  (let [id (:id dialect)]
+    (compile-forms dialect (reader/read-forms (assoc dialects id dialect) text id))))
 
 ;; A form missing from this dialect must not silently turn into a native call.
 (def reserved
@@ -94,23 +99,23 @@
     (syntax/emit *dialect* forms options)))
 
 (def compile-module (partial syntax/compile-module emit))
-(def compile! (partial output/compile! compile-module))
+(def compile! (partial output/compile! read-module compile-module))
 
 (defn fragment! [config source]
-  (let [dialect (if (= "clj" (fs/extension config))
-                  (load-file config)
+  (let [dialect (case (fs/extension config)
+                  "md" (spec/load-spec config)
                   (dialect (keyword config)))
         text (slurp source)]
     (try (print (compile-source dialect text))
          (catch clojure.lang.ExceptionInfo e
            (throw (ex-info (output/diagnostic source text e) (ex-data e) e))))))
 
-(when (= *file* (System/getProperty "babashka.file"))
+(defn main []
   (output/run-cli
     (fn []
       (let [[flags [input dest & extra]] (split-with #{"--debug" "--check"} *command-line-args*)]
         (require-form (and dest (not extra))
-                      "Usage: bb tools/clothe/compile.clj DIALECT SOURCE | [--debug] [--check] MODULE DIR" nil)
+                      "Usage: bb compile DIALECT SOURCE | [--debug] [--check] MODULE DIR" nil)
         (if (= "clo" (fs/extension input))
           (compile! input dest (set flags))
           (do (require-form (empty? flags) "Flags require a module and output directory" input)

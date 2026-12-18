@@ -1,0 +1,93 @@
+# C++
+
+Start with [C](c.md) and extend its handler maps.
+
+```clojure implementation
+;; implementation
+(ns clothe.cpp
+  (:require [clothe.c :as c]
+            [clothe.compile :refer [*dialect* *form*]]
+            [clothe.syntax :as s :refer [check identifier]]))
+```
+
+## Table of Contents
+
+- [Namespaces](#namespaces)
+- [Allocation, lambdas and ranges](#allocation-lambdas-and-ranges)
+
+## Namespaces
+
+Compile the enclosed declarations in the current module settings.
+
+```clojure input
+;; input
+(cpp/namespace parts #(include "mesh.h"))
+```
+
+```cpp output
+// output
+namespace parts {
+#include "mesh.h"
+}
+```
+
+```clojure implementation
+;; implementation
+(defn cpp-namespace [scope & members]
+  (check (and (simple-symbol? scope) (seq members))
+         "Expected (cpp/namespace name declarations...)" *form*)
+  (str "namespace " (identifier scope) " {\n"
+       (s/emit-forms *dialect* members (:options c/*ctx*)) "}\n"))
+```
+
+## Allocation, lambdas and ranges
+
+Capture by value and put the result type after the parameter list.
+
+```clojure input expression
+;; input expression
+(cpp/new Point x y)
+```
+
+```cpp output
+// output
+new Point(x, y)
+```
+
+```clojure input expression
+;; input expression
+(cpp/lambda :- int [x :- int] (+ x 1))
+```
+
+```cpp output
+// output
+[=](int x) -> int {
+    return (x + 1);
+}
+```
+
+```clojure input statement
+;; input statement
+(doseq [x :- int, values] (draw x))
+```
+
+```cpp output
+// output
+for (int x : values) {
+    draw(x);
+}
+```
+
+```clojure implementation
+;; implementation
+(def dialect
+  (-> c/dialect
+      (assoc :id :cpp)
+      (assoc-in [:module 'cpp/namespace] cpp-namespace)
+      (assoc-in [:statements 'doseq] c/iteration)
+      (update :expressions merge
+              {'cpp/lambda (c/closure (fn [result args] (str "[=](" args ") -> " result)))
+               'cpp/new (fn [t & args] (c/invoke (str "new " (identifier t)) args))})))
+
+dialect
+```

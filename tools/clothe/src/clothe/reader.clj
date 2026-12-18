@@ -75,8 +75,6 @@
     "nil" nil
     ":<>" :<>
     (cond
-      (re-find #"^[@L]\"" text)
-      (with-meta (->NativeString (subs text 0 1) (string-value (subs text 1) loc)) loc)
       (str/starts-with? text "\"") (string-value text loc)
       (re-find #"^[+-]?\.?\d" text) (number-value text loc)
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
@@ -93,7 +91,7 @@
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/"))
       (do
-        (when (#{"pp/undef" "pp/define" "pp/if" "pp/when" "pp/include" "pp/_include" "pp/import"} text)
+        (when (str/starts-with? text "pp/")
           (fail loc "Write a preprocessor directive as #(...)"))
         (when (#{"objc/send" "objc/selector"} text)
           (fail loc "Write an Objective-C message or selector as #[...]"))
@@ -101,22 +99,23 @@
       :else (fail loc (str "Unexpected token " text)))))
 
 (def closing {"#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
-(def directives '{undef pp/undef extension pp/extension version pp/version define pp/define include pp/include _include pp/_include import pp/import when pp/when if pp/if})
 
-(defn collection-value [open items loc]
+(defn read-extension [language open value loc]
+  (if-let [handler (get-in language [:readers open])]
+    (with-meta (handler language value loc) loc)
+    (fail loc (str "Reader form " open " is unavailable in " (:id language)))))
+
+(defn collection-value [language open items loc]
   (case open
     ("#?(" "#?@(") items
     "(" (with-meta (apply list items) loc)
     "[" (with-meta items loc)
-    "#[" (with-meta (cons (if (keyword? (first items)) 'objc/selector 'objc/send) items) loc)
     "{" (do
           (when (odd? (count items)) (fail loc "Expected a value for each map key"))
           (let [result (apply array-map items)]
             (when-not (= (count items) (* 2 (count result))) (fail loc "Duplicate map key"))
             (with-meta result loc)))
-    "#(" (let [op (directives (first items))]
-           (when-not op (fail loc "Expected #(undef ...), #(extension ...), #(version ...), #(define ...), #(include ...), #(_include ...), #(import ...), #(when ...) or #(if ...)"))
-           (with-meta (cons op (next items)) loc))))
+    (read-extension language open items loc)))
 
 (defn span [start end]
   (assoc start :end-row (:end-row end) :end-col (:end-col end)))
@@ -132,15 +131,18 @@
       (if splice? body [body])
       [])))
 
-(defn read-forms [source & [output]]
+(defn read-forms [languages source output]
   (let [next-token (scanner source)]
-    (letfn [(form [[text loc]]
+    (letfn [(language [kind] (or (languages kind) {:id kind}))
+            (form [kind [text loc]]
               (cond
-                (closing text) (group text loc)
+                (closing text) (group kind text loc)
+                (re-find #"^[@L]\"" text)
+                (read-extension (language kind) (subs text 0 2) (string-value (subs text 1) loc) loc)
                 (= text "^")
                 (let [[annotation :as token] (next-token)
                       attrs (if (= "{" annotation)
-                              (form token)
+                              (form kind token)
                               (do
                                 (when-not (#{":dllimport" ":constructor"} annotation)
                                   (fail loc "Expected declaration metadata"))
@@ -155,20 +157,24 @@
                   (when-not (simple-symbol? x) (fail loc "Expected a name after metadata"))
                   (with-meta x (merge (span loc end) attrs)))
                 :else (atom-value text loc)))
-            (append-form [items [text loc :as token]]
+            (append-form [kind items [text loc :as token]]
               (if (#{"#?(" "#?@("} text)
-                (into items (select-branch output text (group text loc) loc))
-                (conj items (form token))))
-            (group [open start]
+                (into items (select-branch kind text (group kind text loc) loc))
+                (conj items (form kind token))))
+            (group [kind open start]
               (let [close (closing open)]
                 (loop [items []]
                   (let [[text loc :as token] (next-token)]
                     (cond
                       (nil? token) (fail start (str "Unclosed " open ", expected " close))
-                      (= text close) (collection-value open items (span start loc))
+                      (= text close) (collection-value (language kind) open items (span start loc))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))
-                      :else (recur (append-form items token)))))))]
+                      :else
+                      ;; Each branch value belongs to the immediately preceding output key.
+                      (let [branch? (and (#{"#?(" "#?@("} open) (odd? (count items)))
+                            child (if branch? (peek items) kind)]
+                        (recur (append-form child items token))))))))]
       (loop [forms []]
         (if-let [token (next-token)]
-          (if (= output ::header) [(form token)] (recur (append-form forms token)))
+          (if (= output ::header) [(form output token)] (recur (append-form output forms token)))
           forms)))))

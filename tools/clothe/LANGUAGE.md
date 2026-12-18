@@ -364,7 +364,7 @@ Mirror's Edge uses the same signed axis table to aim each capture and to
 recover player rays in the [sun material](../../src/mirror/flex/views.h.clo).
 Clothe accepted its nested initializer inside a function but rejected it at
 file scope. Both scopes now use the same array shape checks and initializer
-emitter for fixed native tables. See the [grid test](check.clj).
+emitter for fixed native tables. See the [grid test](src/clothe/check.clj).
 
 ## Native selectors
 
@@ -520,7 +520,7 @@ independently. Keep separate declarations and function signatures
 inside each alternative. The native preprocessor still selects the
 implementation, so one generated header serves both builds.
 
-The [Clothe reader](reader.clj) reserves `#(...)` for preprocessor directives.
+The [Clothe reader](src/clothe/reader.clj) reserves `#(...)` for preprocessor directives.
 Clojure uses this spelling for anonymous functions, and Edamame rejects
 nested anonymous functions. Clothe needs nested directives for build modes.
 The earlier `#pp (...)` tag added four columns at each level. Use the
