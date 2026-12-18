@@ -361,7 +361,7 @@ its local tables. A host typedef can express a pointer to an array if a
 future module needs one.
 
 Mirror's Edge uses the same signed axis table to aim each capture and to
-recover player rays in the [sun material](../../src/mirrorsedge/flex/views.h.cjc).
+recover player rays in the [sun material](../../src/mirror/flex/views.h.cjc).
 CJC accepted its nested initializer inside a function but rejected it at
 file scope. Both scopes now use the same array shape checks and initializer
 emitter for fixed native tables. See the [grid test](check.clj).
