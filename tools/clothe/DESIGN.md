@@ -17,10 +17,40 @@ bb tools/clothe/compile.clj tools/clothe/swift.clj tools/clothe/example.clo
 bb tools/clothe/check.clj
 ```
 
-The CLI prints a fragment for an enclosing host. A dialect file runs as
-Babashka code, so use a trusted file. The source goes through the
-[CJC reader](../cjc/reader.clj) as data. The reader is the only part of CJC
-that Clothe loads.
+These commands print fragments for an enclosing host. A dialect file runs as
+Babashka code, so use a trusted file. Clothe reads the source as data.
+You can also select a C-family fragment by output name, such as
+`bb tools/clothe/compile.clj c tools/clothe/example.clo`.
+
+## Compile a module or project
+
+Use [Clothe module syntax](README.md) in a `.clo` file.
+The namespace chooses one or more of `:h`, `:c`, `:cpp`, `:m`, `:mm`,
+`:glsl` and `:metal`. Reader conditionals select each output separately.
+For example, save this module as `scale.clo`.
+
+```clojure
+(ns scale {:outputs [:h :glsl]})
+(defn #?@(:h [:static :inline]) twice :- float [x :- float]
+  (+ x x))
+```
+
+```sh
+bb tools/clothe/compile.clj scale.clo build
+bb tools/clothe/compile.clj --check scale.clo build
+bb tools/clothe/generate.clj --check
+```
+
+The first command writes `build/scale.h` and `build/scale.glsl`. Use
+`--debug` to include native source locations. The project command reads
+`clothe.edn`, expands `#include_clothe` and checks files in `_clothe/`. It accepts
+`--config` and target names. Omit `--check` to publish changes.
+
+[syntax.clj](syntax.clj) handles the type grammar, declarations
+and module layout. [c.clj](c.clj) prints expressions and function bodies
+directly from source forms. It tracks names, loop scope and return types
+as it visits a block. [output.clj](output.clj) handles diagnostics
+and publishes files after all outputs pass validation.
 
 ## Follow one form
 
@@ -65,19 +95,33 @@ The last one supplies the result of the function.
   (if (< y 0) (- y) y))
 ```
 
-The function body calls `statement` on intermediate forms and `expr` on
-the final value. A `void` function uses statements throughout. A trailing
-`let` or `do` passes the result requirement to its body.
+Here is the C output. The [checks](check.clj) compare it with the source above.
 
-The C statement handler requests a value for the test and a block for
-each branch.
+```c
+int choose(int x) {
+    int y;
+    if (x > 0) {
+        y = (x * x);
+    } else {
+        y = x;
+    }
+    return ((y < 0) ? (-y) : y);
+}
+```
+
+The parent chooses the handler by calling `statement` or `expr`.
+In [c.clj](c.clj), the first `if` needs a test and two blocks.
+`condition` asks for an expression and supplies parentheses if needed.
+Each block asks for statements.
 
 ```clojure
 'if (fn [test yes no]
-      (str "if (" (expr test) ") " (block [yes]) " else " (block [no])))
+      (str "if " (condition test) " " (block [yes]) " else " (block [no])))
 ```
 
-The expression handler requests three values.
+The final `if` supplies the return value. Its handler in
+[common.clj](common.clj) asks for three expressions. If a branch
+contains another `if`, that call to `expr` selects this same handler.
 
 ```clojure
 'if (fn [test yes no]
@@ -104,19 +148,17 @@ helpers in the enclosing host. Write the type of a calculated local
 explicitly. The shorthand `(var total 0)` gets its declaration type from
 the literal token.
 
-## Scope of the experiment
+## Checks
 
 The [checks](check.clj) compile and run C and Swift with Clang and
 Swift. They test both uses of `if`, a computed index evaluated once,
 loops, reader conditionals and the actual `flex-latitude` definition from
-[projection_shared.cjc](../../src/_common/projection_shared.cjc).
+[projection_shared.clo](../../src/_common/projection_shared.clo).
 The harness supplies `real`, `mix` and the math imports.
 
-Clothe accepts bare functions with plain types. It does not yet cover CJC
-modules, native declarators, preprocessing, Objective-C messages or
-shader interfaces. Swift uses immutable `let` bindings and reads a
-`stride` bound once. C reads the loop bound on each iteration. Use
-`var` for mutation and keep shared loop bounds stable.
+Run `bb tools/checks/clothe/check.clj` for a clean project rebuild,
+native comparisons and headless shader tests.
 
-CJC still builds the repository. Before replacing any production path,
-compare its generated files byte for byte and test the actual callers.
+Swift remains a fragment dialect with plain types. Swift uses immutable
+`let` bindings and reads a `stride` bound once. C reads the loop bound on
+each iteration. Use `var` for mutation and keep shared loop bounds stable.

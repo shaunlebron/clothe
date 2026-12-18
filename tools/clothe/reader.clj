@@ -1,5 +1,5 @@
-(ns cjc.reader
-  "Read CJC source as data. No evaluation or user-defined reader macros."
+(ns clothe.reader
+  "Read Clothe source as data. No evaluation or user-defined reader macros."
   (:require [clojure.string :as str]))
 
 (defrecord NativeString [prefix text])

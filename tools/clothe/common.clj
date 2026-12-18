@@ -1,6 +1,6 @@
 (ns clothe.common
   "Translations shared by the C and Swift examples."
-  (:require [cjc.reader :as reader]
+  (:require [clothe.reader :as reader]
             [clothe.compile :refer [*dialect* expr statement require-form]]
             [clojure.string :as str]))
 

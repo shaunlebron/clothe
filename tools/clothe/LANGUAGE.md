@@ -1,6 +1,6 @@
-# CJC design
+# Clothe design
 
-CJC is a small Clojure dialect for writing C-family code and shared shader
+Clothe is a small Clojure dialect for writing C-family code and shared shader
 math. We want the expressions we write to read naturally to a Clojure
 programmer and the result to look ordinary to someone debugging the game.
 
@@ -11,7 +11,7 @@ and evidence in [goals](../../goals), and rendering behavior in the
 
 ## Philosophy
 
-Beautiful Clojure source is a project goal. Prefer CJC as a general-purpose
+Beautiful Clojure source is a project goal. Prefer Clothe as a general-purpose
 syntax layer for native code we own. This includes graphics API calls,
 buffer management, callbacks and imperative engine integration. Keep a
 whole operation readable in one place. A conversion can
@@ -21,18 +21,18 @@ connection to native operations so a reader can predict the emitted code.
 See the [adoption plan and progress table](../../goals/_done/broaden-cjc-adoption.md).
 
 If a native operation has no clear spelling, prototype it in the native
-language first. Check whether existing CJC forms can express the working
+language first. Check whether existing Clothe forms can express the working
 example. Bring the smallest missing operation and a proposed translation
 back for discussion before adding syntax. Use the prototype as a reference
 when verifying the translation. Document the decision here and any deferred
-migration in the [survey](../../goals/survey-cjc-native-coverage.md).
+migration in the [survey](../../goals/survey-clothe-native-coverage.md).
 
 1. **Choose the form by what it does.** A loop that fills four output
    slots is `dotimes`. Calling it `for` would suggest a sequence of results.
    A group of names with a lexical body is `let`. Use `var` when the
    name should simply live to the end of the current block.
 2. **Make departures from Clojure easy to see.** `(var size 64)` introduces
-   mutable storage in CJC. In Clojure, `var` refers to a Var. We accept
+   mutable storage in Clothe. In Clojure, `var` refers to a Var. We accept
    that difference because the declaration and every subsequent `set!`
    are easy to spot in a loop. A `let` binding lasts for its lexical body.
 3. **Extend a pattern before inventing another one.** Keywords are grammar.
@@ -56,21 +56,21 @@ migration in the [survey](../../goals/survey-cjc-native-coverage.md).
 The first three principles come from the questions in
 [Sqwift's philosophy](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/README.md#philosophy).
 The sibling dialects can answer them differently. Sqwift uses `^:var` in
-a binding group. In [resolution](../../src/_common/resolution.h.cjc)
+a binding group. In [resolution](../../src/_common/resolution.h.clo)
 standalone `var` declarations make it clear that the two accumulators reset
 once per face group and survive all eight samples.
 
 ## Where the syntax comes from
 
 When adding or changing syntax, update this section in the same commit.
-Name the source, show a CJC example and say what changed here. If we
+Name the source, show a Clothe example and say what changed here. If we
 arrived at a choice locally, say so. A resemblance alone is weak evidence
 of borrowing. Keep usage details in the [language guide](README.md) and
 layout conventions in [Formatting](../../FORMATTING.md).
 
 Metal uses its native stages and binding attributes. We chose
 `^{:metal "texture(0)"} image :- "texture2d<float>"` locally, following
-CJC's existing use of Clojure metadata for declaration attributes.
+Clothe's existing use of Clojure metadata for declaration attributes.
 The type describes the resource. The name carries the binding because
 another parameter of that type can occupy a different slot. Metal spells
 it `texture2d<float> image [[texture(0)]]`. Use `:vertex`, `:fragment` or
@@ -80,15 +80,15 @@ motivated `(using-namespace metal)` and reusing `filter/linear` for
 snippet, following Clojure's sequencing form. It emits no function wrapper.
 
 Clojure’s `cond` gives each alternative a test and a result. Quake III and
-Mario use it to pick a cube face. CJC expands `(cond front a :else b)`
-to `(if front a b)`. A value requires a final `:else` because CJC has no
+Mario use it to pick a cube face. Clothe expands `(cond front a :else b)`
+to `(if front a b)`. A value requires a final `:else` because Clothe has no
 implicit nil result. A statement can fall through.
 
 Take `(defn read-value :- float [p :- (> float const *)] *p)`. Sqwift supplies
 the parameter syntax. Shaun proposed a shorter spelling, `>`, inspired by Clojure’s `->`,
 to read jank-style type constructors from the inside out. In type
 position, `(> float const *)` expands to `(* (const float))`.
-CJC adds a vector step to wrap an array, so `(> float const * [2])`
+Clothe adds a vector step to wrap an array, so `(> float const * [2])`
 holds two pointers to read-only floats. Moving `const` after the star
 makes the pointers themselves read-only. In expressions, `>` compares values
 and `->` uses Clojure’s ordinary macro.
@@ -101,57 +101,57 @@ nested constructors explicit so the grouping remains visible. In aliases, Shaun�
 of the type DSL even when the name denotes a type.
 
 We borrowed jank’s rule that a type constructor wraps another type.
-For example, jank’s `(:* (:* char))` becomes `(* (* char))` in CJC.
-Shaun suggested combining adjacent stars as in C. CJC accepts `(** char)`
+For example, jank’s `(:* (:* char))` becomes `(* (* char))` in Clothe.
+Shaun suggested combining adjacent stars as in C. Clothe accepts `(** char)`
 for the same type. We tried keyword constructors and preferred the lighter
 symbol spelling in signatures with several nested types.
-CJC implements a subset of [jank’s DSL][jank-types]. For function pointers,
+Clothe implements a subset of [jank’s DSL][jank-types]. For function pointers,
 `(* (fn int [int]))` follows jank’s pointer around a function type.
-Unity’s [Metal interface](../../src/_common/unity/metal/FlexNative.mm.cjc) keeps
+Unity’s [Metal interface](../../src/_common/unity/metal/FlexNative.mm.clo) keeps
 the slots in ABI order, including callbacks we never call. The return type
 and unnamed parameter types describe each slot without a separate typedef.
 Unity passes the Metal interface ID as two unsigned 64-bit words.
-CJC preserves C’s `ULL` suffix and original digits. Both halves exceed
+Clothe preserves C’s `ULL` suffix and original digits. Both halves exceed
 the largest signed 64-bit integer the reader previously accepted.
 The Unity patcher already embeds the shader. It now supplies the complete
 `world.h` declaration so each plug-in uses an ordinary include. There is
 no special syntax for a directive in the middle of an initializer.
 
 Rvalue references and member pointers still need native declarations.
-The CJC emitter leaves name lookup and overload resolution to the host compiler.
+The Clothe emitter leaves name lookup and overload resolution to the host compiler.
 
-| CJC spelling | Where it came from | How we use it |
+| Clothe spelling | Where it came from | How we use it |
 | --- | --- | --- |
 | `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
 | `(defn sample :- float [x :- float] ...)` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Shaun proposed moving the result beside the function name to match `var`. Only parameters go in the vector. |
-| `(cast table.contents :- (> char const *))` | Shaun’s extension of Sqwift’s annotation order to CJC casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
-| `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. CJC uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
+| `(cast table.contents :- (> char const *))` | Shaun’s extension of Sqwift’s annotation order to Clothe casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
+| `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. Clothe uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(var x 1)` | Fennel’s [var][native-trial] | A standalone declaration lasts to the end of the block. Use `let` for a binding with a lexical body. |
-| `#(when ...)`, `#(if ...)` | CJC uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
+| `#(when ...)`, `#(if ...)` | Clothe uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
-| `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | CJC extends the counted loop to nested indices in binding order. |
+| `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | Clothe extends the counted loop to nested indices in binding order. |
 | `(doseq [wall :- HWWall*, walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
-| `(get polygon i)` on `(> Polygon const &)` | CJC’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
-| `state :- FRenderState&` | C++ references expressed in CJC’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
+| `(get polygon i)` on `(> Polygon const &)` | Clothe’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
+| `state :- FRenderState&` | C++ references expressed in Clothe’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
 | `#[NSString :stringWithFormat @"%@" & value]` | Objective-C variadic messages and Clojure’s `&` rest marker | Keep the selector labels distinct from the trailing arguments. |
-| `(objc/bridge value :- Type)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. CJC adds no memory manager. |
+| `(objc/bridge value :- Type)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. Clothe adds no memory manager. |
 | `#(define FLAG)`, `#(define OFFSET 0x90u)` | C object-like macros | Preserve presence flags and single-token replacements, including unsigned hexadecimal constants. |
 | `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
-| `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with CJC reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
-| `(std/clamp columns 2 64)` | CJC maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
+| `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with Clothe reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
+| `(std/clamp columns 2 64)` | Clothe maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. Type positions use suffixes. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
-| `[float 4 2]`, `[[float 2] 4]` | Shaun’s vector syntax for CJC | Prefer dimensions in C order. Nesting lets a row type compose like any other element type. Both spellings lower to the same array before type checks. |
-| `(> Gfx* [7])` | CJC composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
-| `[GLboolean 4]` | CJC extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
-| `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | CJC applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
-| `#(_include "guide.glsl")` | Shaun’s convention for project build directives | CJC emits `#_include`. The host expands it using explicitly supplied shader files. Native `#include` stays intact. |
+| `[float 4 2]`, `[[float 2] 4]` | Shaun’s vector syntax for Clothe | Prefer dimensions in C order. Nesting lets a row type compose like any other element type. Both spellings lower to the same array before type checks. |
+| `(> Gfx* [7])` | Clothe composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
+| `[GLboolean 4]` | Clothe extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
+| `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | Clothe applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
+| `#(_include "guide.glsl")` | Shaun’s convention for project build directives | Clothe emits `#_include`. The host expands it using explicitly supplied shader files. Native `#include` stays intact. |
 | `#(include :<> "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `(defn :static :inline f ...)` | Native declaration specifiers | Preserve order and keep linkage beside the definition. |
-| `(defn ^:constructor f ...)` | CJC function metadata and the native `__attribute__((constructor))` extension | Run a parameterless `void` function when the library loads. Keep it out of headers so inclusion cannot register it twice. |
-| `:globals`, `:reads`, `:writes`, `:outputs` | CJC’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
+| `(defn ^:constructor f ...)` | Clothe function metadata and the native `__attribute__((constructor))` extension | Run a parameterless `void` function when the library loads. Keep it out of headers so inclusion cannot register it twice. |
+| `:globals`, `:reads`, `:writes`, `:outputs` | Clothe’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
 
 The [language audit][audit] also records compiler influences. Fennel
 guided readable source emission, Hy informed evaluation order, and jank
@@ -167,7 +167,7 @@ passes over data. We have no syntax attributed to Jolt so far.
 
 ## Type markers
 
-Shaun’s rule is to show `:-` when switching from ordinary CJC to the type
+Shaun’s rule is to show `:-` when switching from ordinary Clothe to the type
 DSL. Apply it to names, aliases, casts, bridges and initializers. In
 `(init :- (struct flex-range) lo hi)`, the marker introduces one type.
 The remaining forms are expressions. Nested constructors, callback
@@ -191,17 +191,17 @@ them made the emitted order hard to predict. Preserve the native order in
 one string. Array dimensions still wrap the type as in `["uniform vec4" 8]`.
 The same escape hatch works for C-family declarations.
 
-A string is an opaque declaration prefix. CJC keeps the name and bounds
+A string is an opaque declaration prefix. Clothe keeps the name and bounds
 structural and leaves type compatibility and qualifier legality to the
 target compiler. When a type spelling varies by target, select it
 with a reader conditional.
 
-## Which native spellings CJC normalizes
+## Which native spellings Clothe normalizes
 
-| Native source | CJC choice | What to review |
+| Native source | Clothe choice | What to review |
 | --- | --- | --- |
 | `#ifdef X` and `#if defined(X)` | `#(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
-| Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `cjc.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
+| Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `clothe.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
 | Initialized locals | Use `var` for a block declaration or `let` for a lexical body. | Both accept the same leading specifiers. The target compiler checks assignments. |
 | Floating types | Explicit types keep their spelling. The projection module defines `real` per target. | Check precision before migrating. |
 
@@ -211,13 +211,13 @@ machine code identical.
 
 ## Target-specific lowering
 
-CJC wraps the syntax of the selected language. A shader targeting GLSL
+Clothe wraps the syntax of the selected language. A shader targeting GLSL
 alone uses GLSL call names, constructors and operators directly. Apply
 the same principle to Metal. Do not infer another language's API from
 a familiar function name. Preserve special translations only where the
 source explicitly shares math or a documented existing rule requires it.
 
-[Shared projection](../../src/_common/projection_shared.cjc) uses `#define` and
+[Shared projection](../../src/_common/projection_shared.clo) uses `#define` and
 `#undef` around its formulas. The preprocessor resolves type names and
 function names. A reader conditional selects `scale2` or `*` at the call
 site because both shader languages support vector multiplication.
@@ -236,10 +236,10 @@ site because both shader languages support vector multiplication.
 Keep long expressions out of reader conditionals. The C branch aliases `mix` to
 `flex_mix`. This preserves the original rounding order while all three
 targets use the same latitude formula. The [GLSL template](../../src/_common/projection.glsl.in)
-includes [`sinh`](../../src/_common/sinh.glsl.cjc) for WebGL 1 and desktop
+includes [`sinh`](../../src/_common/sinh.glsl.clo) for WebGL 1 and desktop
 GLSL before 1.30. Metal and newer GLSL use their built-in `sinh`.
 
-Five Metal programs include the [adapter](../../src/_common/adapter.metal.cjc).
+Five Metal programs include the [adapter](../../src/_common/adapter.metal.clo).
 It supplies vector aliases and `radians`, then includes the
 [Metal projection](../../src/_common/projection.metal.in) and Metal guide.
 The shader sources select `:constant` and vector comparisons with `all`
@@ -261,9 +261,9 @@ existing meaning before choosing syntax.
 
 | Question | Decision |
 | --- | --- |
-| What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. CJC adds no runtime, allocator or collection model. |
-| What should CJC know? | Lexical scope, source positions, declaration syntax and function arity. The target compilers resolve expression types. |
-| Who understands a host header? | Its native compiler. CJC accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
+| What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. Clothe adds no runtime, allocator or collection model. |
+| What should Clothe know? | Lexical scope, source positions, declaration syntax and function arity. The target compilers resolve expression types. |
+| Who understands a host header? | Its native compiler. Clothe accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
 | Where do declaration types come from? | Only direct literals supply a type in `var`, `let` and `loop`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | Does `let` imply `const`? | No. Write `:const` explicitly when the native declaration needs it. |
@@ -271,20 +271,20 @@ existing meaning before choosing syntax.
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
 Preserve the original operation order where rounding matters. The
-[CPU vector blend](../../src/_common/projection_math.h.cjc) uses
+[CPU vector blend](../../src/_common/projection_math.h.clo) uses
 `(1-t)*a + t*b`. The latitude function writes `a + t*(b-a)` explicitly
 in its C branch and calls `mix` in GLSL. The C branch reuses a local
 latitude so it computes the expensive expression once.
 
 Keep native data layouts beside their operations. The CPU vector helpers
 use anonymous typedefs while the inverse mapping takes a pointer to a
-tagged `struct flex_hud_projection`. The [public header](../../src/_common/projection.h.cjc)
+tagged `struct flex_hud_projection`. The [public header](../../src/_common/projection.h.clo)
 includes `projection_math.h` before `projection_shared.h` so the C compiler
 sees vector types and helpers before their uses. Templates consume one
 output kind at a time. The same forms compile identically for a given output
 whether the module lists that output alone or alongside others.
 
-[Marathon’s sprite mesh](../../src/marathon/flex/mesh.h.cjc) stores two
+[Marathon’s sprite mesh](../../src/marathon/flex/mesh.h.clo) stores two
 `std::vector<GLfloat>` fields using one `VertexData` alias. A free function
 borrows the view and position and fills the caller’s `Arcboard`. The engine
 keeps the vectors alive through the draw and glow passes. Leave the C++17
@@ -296,18 +296,18 @@ same lens settings.
 Keep related behavior together. Try the whole native file first, including
 its side effects. Keep resource acquisition, failure paths and cleanup in
 execution order. If a native construct needs a handwritten boundary, name
-the construct and keep the boundary small. [Marathon’s browser calls](../../src/marathon/flex/capture.h.cjc)
+the construct and keep the boundary small. [Marathon’s browser calls](../../src/marathon/flex/capture.h.clo)
 use Emscripten’s existing `EM_ASM` and `EM_ASM_DOUBLE` macros with quoted
 JavaScript. Each string calls a browser function or reads one property.
 Keep the browser behavior in ClojureScript. The generated JavaScript and
 Wasm matched the original build byte for byte.
 Avoid a wrapper per API call. Revisit missing language features when they
 would make a real file easier to maintain.
-In [Manifold Garden](../../src/manifold/Aim.h.cjc), keeping the quaternion
+In [Manifold Garden](../../src/manifold/Aim.h.clo), keeping the quaternion
 helpers, turn selection and landing spring together justified a migration
 that a single dot product could not.
 
-Keep graphics state changes in order. [Halo](../../src/halo/port/linux/src/flexfov_gl.h.cjc)
+Keep graphics state changes in order. [Halo](../../src/halo/port/linux/src/flexfov_gl.h.clo)
 calls GL directly and restores the engine's vertex array before invalidating
 its cache. A small helper groups the four repeated sampling parameters.
 The generator maps local include names to paths in the engine overlay.
@@ -320,28 +320,28 @@ their own declarations or calls.
 
 Keep standard library includes explicit. A reusable native header can
 include `math.h` directly. A host that embeds shared math supplies it
-before the shared code, as [projection.h.cjc](../../src/_common/projection.h.cjc)
+before the shared code, as [projection.h.clo](../../src/_common/projection.h.clo)
 does for C. This also keeps system headers outside C++ namespaces.
-Manifold Garden builds its [face rotations](../../src/manifold/Face.h.cjc)
+Manifold Garden builds its [face rotations](../../src/manifold/Face.h.clo)
 without a Windows SDK. Its freestanding host supplies the declarations
 it needs, so the generator has no reason to test `__STDC_HOSTED__`.
 
 Keep upstream edits in the host language in patch documents. A small hook
 can include a generated header and call a function. A larger self-contained
-addition can live under `src/<game>/`. Keep CJC out of diff hunks and leave
+addition can live under `src/<game>/`. Keep Clothe out of diff hunks and leave
 installer and debugger directives to the patcher. This preserves the exact
-edits reviewers see and keeps patch replay independent of the CJC reader.
+edits reviewers see and keeps patch replay independent of the Clothe reader.
 
-Use `foo.h.cjc` and a namespace ending in `.h` for a single header output.
-Use `foo.cjc` for multiple outputs. Track CJC inputs and handwritten
+Use `foo.h.clo` and a namespace ending in `.h` for a single header output.
+Use `foo.clo` for multiple outputs. Track Clothe inputs and handwritten
 `.in` templates. Write generated headers and shaders into the ignored
-`_cjc/` subdirectory of the module or template directory. Prefer one self-contained module. Use a template only when combining
-handwritten code and generated functions. Each `#include_cjc "src/_common/projection_shared.cjc"`
+`_clothe/` subdirectory of the module or template directory. Prefer one self-contained module. Use a template only when combining
+handwritten code and generated functions. Each `#include_clothe "src/_common/projection_shared.clo"`
 names a registered input from the repository root. Expand it once during generation.
 
 ## How a proposal becomes a decision
 
-- Show a real source example, the proposed CJC spelling and the desired
+- Show a real source example, the proposed Clothe spelling and the desired
   native output. Include one case where the spelling could mislead.
 - Check the smaller alternative first. A local declaration or native helper
   may solve the problem without a new language feature.
@@ -352,7 +352,7 @@ names a registered input from the repository root. Expand it once during generat
 - Record the choice here, document supported syntax in the guide and link
   the experiment. Keep unimplemented proposals in the goal.
 
-See the [native source survey](../../goals/survey-cjc-native-coverage.md)
+See the [native source survey](../../goals/survey-clothe-native-coverage.md)
 for the file-by-file assessment and proposed experiments. The
 [native trials](../../goals/_done/cjc-native-boundaries.md) illustrate the boundary.
 Marathon's lens and mesh share a scale factor and can use the same
@@ -361,14 +361,14 @@ its local tables. A host typedef can express a pointer to an array if a
 future module needs one.
 
 Mirror's Edge uses the same signed axis table to aim each capture and to
-recover player rays in the [sun material](../../src/mirror/flex/views.h.cjc).
-CJC accepted its nested initializer inside a function but rejected it at
+recover player rays in the [sun material](../../src/mirror/flex/views.h.clo).
+Clothe accepted its nested initializer inside a function but rejected it at
 file scope. Both scopes now use the same array shape checks and initializer
 emitter for fixed native tables. See the [grid test](check.clj).
 
 ## Native selectors
 
-Prefer [direct member access](../../FORMATTING.md#cjc-member-access) when
+Prefer [direct member access](../../FORMATTING.md#clothe-member-access) when
 one symbol can express the whole chain. For indexing and computed receivers,
 follow Sqwift's single-step and path forms. Use `get`, `set!` or `call` for one
 index or field and `get-in`, `set-in!` or `call-in` for a literal path. For example,
@@ -376,8 +376,8 @@ index or field and `get-in`, `set-in!` or `call-in` for a literal path. For exam
 when the receiver is a pointer. The target compiler checks indexing,
 argument conversions and assignments to elements. For a native table, include its header
 once and use its name directly. Repeating a rank and an approximate element
-type in CJC let the two declarations drift. For example, the resolution
-table stores `unsigned short` values and CJC used to describe them as `int`.
+type in Clothe let the two declarations drift. For example, the resolution
+table stores `unsigned short` values and Clothe used to describe them as `int`.
 See the [selector examples](README.md#native-selectors).
 
 ## Documenting native dependencies
@@ -392,19 +392,19 @@ Use [`:refer` on an include](README.md#native-includes) when it helps a reader
 connect a name to its header. Prefer it for project headers. Familiar standard
 library calls rarely need the extra explanation.
 
-The spelling borrows Clojure's convention for listing names. In CJC the list
+The spelling borrows Clojure's convention for listing names. In Clothe the list
 is documentation only. It leaves name resolution and generated code unchanged.
 Keep types and signatures in the header so there is only one declaration to
-maintain. CJC neither scans headers nor restricts calls to the listed names.
+maintain. Clothe neither scans headers nor restricts calls to the listed names.
 If stale lists become a problem, consider a separate lint for unused entries.
 
 The optional [`:globals` clause](README.md#embedding-functions-in-a-native-host)
 groups `:reads` and `:writes` by defining filename. Like `:refer`, it documents
 dependencies without importing anything. The filename helps readers find
-the storage even when a separate header declares it. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc)
-reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h.cjc).
-[Manifold aim](../../src/manifold/Aim.h.cjc) owns `flexActive` alongside
-the turn and spring state. [Camera](../../src/manifold/Camera.h.cjc)
+the storage even when a separate header declares it. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.clo)
+reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h.clo).
+[Manifold aim](../../src/manifold/Aim.h.clo) owns `flexActive` alongside
+the turn and spring state. [Camera](../../src/manifold/Camera.h.clo)
 documents its writes to that flag and to the channel and slot in Grade.
 The Win64 assembly comparison caught a change in inlining when the
 last template fragment became a standalone header. Use `(defn :static ...)`
@@ -416,7 +416,7 @@ old generated section only if its banner names that exact source.
 ## Compiler audit
 
 Use this test when reviewing a special case. Does it change emitted code,
-protect a CJC guarantee, or repeat something the host already checks?
+protect a Clothe guarantee, or repeat something the host already checks?
 
 - **Boolean ABI.** Native modules preserve `bool` in values, arrays, pointers
   and callbacks. Keep `true` and `false` in expressions too. Emitting `1`
@@ -431,7 +431,7 @@ protect a CJC guarantee, or repeat something the host already checks?
   code, so the shared module needs no target conditional.
 - **Native math calls.** Pass float functions and native `atan2` through
   together. The billboard nests `cosf` and `sinf` inside `atan2`. Checking just
-  the outer call would require CJC to know the signatures of the inner
+  the outer call would require Clothe to know the signatures of the inner
   calls. Clang checks arity against `math.h`.
 - **One syntax for each declaration.** Use `:-` for result and parameter types,
   `[int n]` for typed arrays and `v.x` or `v.y` for vector components.
@@ -459,7 +459,7 @@ protect a CJC guarantee, or repeat something the host already checks?
   a named mask. Only the host knows which aliases support bit operations
   and contextual conversion to Boolean. Preserve short-circuit evaluation
   and use the same truth rules in a ternary, statement or loop.
-- **Host variables.** Resolve CJC bindings first. In native outputs,
+- **Host variables.** Resolve Clothe bindings first. In native outputs,
   pass remaining identifiers through for reads and writes just as we do
   for external calls. Quake can assign to `sprite-width` and Manifold to
   `wallTurn` without duplicating a list of globals in the generator.
@@ -470,7 +470,7 @@ protect a CJC guarantee, or repeat something the host already checks?
 ## Reading source
 
 Like [Fennel](https://github.com/bakpakin/Fennel/blob/main/CONTRIBUTING.md)
-and [Hy](https://hylang.org/hy/doc/v1.1.0/api#readers), CJC owns the step
+and [Hy](https://hylang.org/hy/doc/v1.1.0/api#readers), Clothe owns the step
 that turns source text into forms. The implementation is original Babashka.
 It returns ordinary lists, vectors, maps and symbols, with a small record
 for float tokens. This keeps signed zero and decimal precision intact
@@ -486,21 +486,21 @@ The host preprocessor still selects `#(if ...)` branches.
 ## Build targets
 
 Keep output formats with the module and insertion points with the native
-host. [cjc.edn](../../cjc.edn) describes source roots, dependencies and
+host. [clothe.edn](../../clothe.edn) describes source roots, dependencies and
 exceptions imposed by consumers, such as GNU89, header paths and film’s
 subset of the shared projection functions. A game name should never
 change how the compiler interprets an expression.
 
 Treat the tool directory as independently installable. The calling project
 supplies the configuration path and owns the names of C vector types,
-constructors, normalization, scaling and interpolation helpers. CJC owns
+constructors, normalization, scaling and interpolation helpers. Clothe owns
 the operations and emits GLSL built-ins directly. The adoption survey and
-game comparisons belong with the [project checks](../checks/cjc/).
+game comparisons belong with the [project checks](../checks/clothe/).
 
 The generator discovers modules and templates together. It checks for
 conflicting outputs before publishing and passes the same paths to the
 patcher so existing checkouts can pick up new modules. The port still
-owns native compilation, linking and launch. Keep those steps out of CJC.
+owns native compilation, linking and launch. Keep those steps out of Clothe.
 
 ## Native build conditions
 
@@ -508,31 +508,31 @@ Keep presence tests composable. Use `(defined X)` and `(not (defined X))`
 inside either conditional. The number of branches determines the outer form.
 
 Use `#(when ...)` or `#(if ...)` when a statement depends on symbols that only exist
-in particular builds. The [Manifold camera](../../src/manifold/Camera.h.cjc)
-can call `trackAim` only in the play and gravity builds. CJC checks both
+in particular builds. The [Manifold camera](../../src/manifold/Camera.h.clo)
+can call `trackAim` only in the play and gravity builds. Clothe checks both
 branches and emits scoped blocks. Clang evaluates the flags. Use ordinary
 `when` and `if` for decisions made during play.
 
-[Freeze](../../src/_common/freeze.h.cjc) needs either two browser
+[Freeze](../../src/_common/freeze.h.clo) needs either two browser
 prototypes or two desktop definitions with the same names. A single
 `#(if ...)` around the module body lets the compiler check each side
 independently. Keep separate declarations and function signatures
 inside each alternative. The native preprocessor still selects the
 implementation, so one generated header serves both builds.
 
-The [CJC reader](reader.clj) reserves `#(...)` for preprocessor directives.
+The [Clothe reader](reader.clj) reserves `#(...)` for preprocessor directives.
 Clojure uses this spelling for anonymous functions, and Edamame rejects
-nested anonymous functions. CJC needs nested directives for build modes.
+nested anonymous functions. Clothe needs nested directives for build modes.
 The earlier `#pp (...)` tag added four columns at each level. Use the
 compact spelling for `define`, `include`, `import`, `when` and `if`.
 Keep Objective-C’s `#import` distinct from `#include`. Even an unguarded
 header is read once with `#import`. Search order is an independent choice. The template marker
-`#include_cjc` belongs to the generator and disappears during assembly.
+`#include_clothe` belongs to the generator and disappears during assembly.
 
-[Manifold Garden’s Win64 player](../../src/manifold/camera.c.cjc) uses
+[Manifold Garden’s Win64 player](../../src/manifold/camera.c.clo) uses
 file-scope `#(when …)` and `#(if …)` around header directives. Clang
 selects the mode after the Unity declarations and before the render
-callbacks. Header branches introduce no CJC bindings. `^:dllimport` on
+callbacks. Header branches introduce no Clothe bindings. `^:dllimport` on
 an external function preserves the Windows `__declspec(dllimport)`
 attribute. C’s `L"…"` prefix distinguishes wide strings from byte strings.
 Keep the gameplay frame counter inside the branch that decides
@@ -543,7 +543,7 @@ orders, and a common early return changed the optimized code.
 
 Write a function-like C macro as a native call. The host preprocessor
 expands it in the translation unit that includes the generated header.
-[Quake particles](../../src/q1/WinQuake/flex/particle.h.cjc) uses
+[Quake particles](../../src/q1/WinQuake/flex/particle.h.clo) uses
 `VectorSubtract` as a statement and `DotProduct` as an expression.
 Neither requires a compiler entry. A macro can use an argument more than
 once. Bind any side effect that should run once to a local first.
@@ -551,49 +551,49 @@ once. Bind any side effect that should run once to a local first.
 ## Calling a selected function
 
 [Sqwift](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md)
-uses `call` and `call-in` to invoke the last selection in a path. CJC uses
+uses `call` and `call-in` to invoke the last selection in a path. Clothe uses
 the same distinction for native calls. Write `(p->update dt)` for
 `p->update(dt)` and `(call handlers i x)` for
 an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
 appears once in the emitted call. Native evaluation order applies.
 
-The [Doom sprite mesh](../../src/doom/flex/sprite_mesh.h.cjc) uses
+The [Doom sprite mesh](../../src/doom/flex/sprite_mesh.h.clo) uses
 `(call-in buffer.first [index .Set] x y z u v)` to emit
 `buffer.first[index].Set(x, y, z, u, v)`. The same binding holds the
 allocation’s pointer and starting vertex index.
 
 ## C++ constants and layout checks
 
-[VHOLUME](../../src/vholume/Flex.mm.cjc) needs its port label before the
+[VHOLUME](../../src/vholume/Flex.mm.clo) needs its port label before the
 shared headers and checks the packet size immediately after including
 Options.h. Keep the C++ spellings `constexpr` and `static_assert` and the
-same declaration order. The former uses CJC binding syntax with internal
+same declaration order. The former uses Clothe binding syntax with internal
 linkage. The latter uses an ordinary expression. Clang evaluates both,
-so CJC needs no model of alignment or constant evaluation. Extensionless
+so Clothe needs no model of alignment or constant evaluation. Extensionless
 headers such as `mutex` use the usual include form.
 
 ## C++ range loops
 
-[Doom sprite masks](../../src/doom/flex/sprite_mask.h.cjc) visit the
+[Doom sprite masks](../../src/doom/flex/sprite_mask.h.clo) visit the
 engine’s existing draw lists. Keep the element type explicit and use
 `(> Row const &)` to borrow an element without copying it. The host
 evaluates each range once on entry to its loop, including when an inner
-range depends on an outer binding. CJC adds no sequence abstraction.
+range depends on an outer binding. Clothe adds no sequence abstraction.
 
 ## C++ references
 
 Both Unreal plug-ins declare their own `Options` before including the
-same generated [camera update](../../src/_common/unreal/Prepare.h.cjc).
+same generated [camera update](../../src/_common/unreal/Prepare.h.clo).
 One concrete type per translation unit makes a template unnecessary.
-[ABZÛ](../../src/abzu/Options.h.cjc) and [VHOLUME](../../src/vholume/Options.h.cjc)
+[ABZÛ](../../src/abzu/Options.h.clo) and [VHOLUME](../../src/vholume/Options.h.clo)
 each define `calibrate` and `complete-view` as free functions taking an
 explicit `Options&`. The native hosts assert the Metal packet sizes.
 Preparation takes a pointer because it can replace the entire packet with
 `(set! *options previous)`. A native alias preserves the ARC ownership
 of the optional texture slot.
 
-[Doom’s scene](../../src/doom/flex/scene.h.cjc) passes `FRenderState &state`
+[Doom’s scene](../../src/doom/flex/scene.h.clo) passes `FRenderState &state`
 through several methods. Write `state :- FRenderState&` on the parameter
 and call `(state.SetViewport ...)`. The standalone `&` is a C++ reference
 constructor in the jank-inspired type grammar. An attached `&state` in
@@ -601,19 +601,19 @@ an expression takes an address. The name `addr` keeps this operation
 distinct from a reference binding. Likewise `float*` declares a pointer,
 `*p` dereferences one and `(* x y)` multiplies. None requires type inference.
 
-[Manifold Garden](../../src/manifold/Composite.h.cjc) uses
+[Manifold Garden](../../src/manifold/Composite.h.clo) uses
 `(var batch :- Captures& (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The C++ spelling
 `[=]` inspired `(cpp/lambda :- bool [] …)`. It copies the serial while
 each invocation reads the shared capture array again. An Objective-C
-block installs the hook once. Both forms reuse CJC function signatures.
+block installs the hook once. Both forms reuse Clothe function signatures.
 Emit headers and functions in source order so Unity sees `backendReady`
 and the view map exists before `(var :static installed :- bool (start))` runs.
 
 ## C++ qualified calls
 
-The [Marathon capture loop](../../src/marathon/flex/passes.h.cjc) uses
+The [Marathon capture loop](../../src/marathon/flex/passes.h.clo) uses
 `(std/move saved-flags)` when restoring the player’s flags. An unqualified
 `move` triggered Clang’s warning about C++ cast functions. Retain the
 qualification at the call site. Dotted Clojure namespaces give nested C++ scopes, as in
@@ -623,13 +623,13 @@ author chooses a translation unit compiled as C++ or Objective-C++.
 ## C++ template types
 
 Follow [jank's C++ DSL][jank-types] for template application. The enclosing
-form tells us when to read a type. Keep the CJC constructors `*`, `&`,
+form tells us when to read a type. Keep the Clothe constructors `*`, `&`,
 `const`, `fn`, `struct` and `typedef` reserved there. A different list
 head names a template, including unqualified names such as `TArray`.
-The slash follows CJC's existing namespace convention. Leave name lookup,
+The slash follows Clothe's existing namespace convention. Leave name lookup,
 specialization and overload resolution to the C++ compiler.
 
-[Marathon](../../src/marathon/flex/passes.h.cjc) owns seven framebuffers
+[Marathon](../../src/marathon/flex/passes.h.clo) owns seven framebuffers
 with `[(std/unique_ptr FBO) 7]`. Borrow each slot by reference.
 The engine's destructor releases the framebuffer and depth buffer only,
 so delete the old GL texture explicitly before resetting the owner.
@@ -652,9 +652,9 @@ to a nested type.
 
 ## Forced includes
 
-Source’s [Portal](../../src/portal/flex/portal1.h.cjc),
-[Half-Life 2](../../src/portal/flex/hl2.h.cjc) and
-[Portal 2](../../src/portal/flex/portal2.h.cjc) builds select one header
+Source’s [Portal](../../src/portal/flex/portal1.h.clo),
+[Half-Life 2](../../src/portal/flex/hl2.h.clo) and
+[Portal 2](../../src/portal/flex/portal2.h.clo) builds select one header
 with Clang’s `-include`. Keep the depot-specific constants together.
 The reader preserves integer tokens in a define so a reviewer can compare
 a hexadecimal offset directly with the engine layout. Do not convert the
@@ -662,21 +662,21 @@ numeric flag `1` into an empty macro. The former also works in `#if`.
 
 ## Browser callbacks
 
-Doom’s [view](../../src/doom/flex/view.h.cjc) uses typed functions and
+Doom’s [view](../../src/doom/flex/view.h.clo) uses typed functions and
 `EM_ASM_INT`, `EM_ASM_DOUBLE` or `EM_ASM` according to the result.
 The original `EM_JS` imports were local to their translation units.
 Inline browser calls change the Wasm import mechanism, so check actual
 callbacks as well as compilation. Preserve the conversion to float at
 the C++ boundary when the browser returns a double.
 
-The [sprite header](../../src/doom/flex/screen_sprite.h.cjc) passes a
+The [sprite header](../../src/doom/flex/screen_sprite.h.clo) passes a
 pointer to the browser. Convert byte offsets to float indices before
 slicing the heap. Consume that view synchronously while the vector lives.
 
 ## C++ namespace and shared state
 
 `cpp/namespace` follows the C++ namespace block, including its placement
-relative to headers. CJC’s `ns` controls output naming separately. Marathon
+relative to headers. Clothe’s `ns` controls output naming separately. Marathon
 opens the same native namespace in two translation units. Its C++17
 `inline` variables keep the renderer’s scale and endpoint visible to the
 mesh in the other unit. The compiler test writes in one file and checks
@@ -684,13 +684,13 @@ the result in another. Header-local `static` storage would fail that test.
 
 ## C++ vector ownership
 
-[Marathon’s mesh](../../src/marathon/flex/mesh.h.cjc) calls
-`(arc->points.push_back x)` directly. The generated [header](../../src/marathon/flex/arcboard.h.cjc)
+[Marathon’s mesh](../../src/marathon/flex/mesh.h.clo) calls
+`(arc->points.push_back x)` directly. The generated [header](../../src/marathon/flex/arcboard.h.clo)
 keeps both vectors alive through the draw. The vertex helper takes a pointer
 to the surface parameters that the original lambda captured. No allocation
 or copying of the vectors crosses that call.
 
-Doom’s [wall splitter](../../src/doom/flex/wall_split.h.cjc) passes the
+Doom’s [wall splitter](../../src/doom/flex/wall_split.h.clo) passes the
 wall geometry by const reference to the distance calculation. Four edge
 labels select the two endpoint rays, floor and ceiling. The original
 C++ lambdas needed the same geometry. The generated code swaps vectors
@@ -699,15 +699,15 @@ caller needs them. The splitter selects the initializer-list overload with
 `(init :- (std/initializer_list FFlatVertex) a b c)`. An explicit template type
 uses C++ list initialization in expression position.
 
-The [Doom outline map](../../src/doom/flex/outline.h.cjc) uses a scoped
-C++ lock guard. CJC names the template specializations with `using`. A local
+The [Doom outline map](../../src/doom/flex/outline.h.clo) uses a scoped
+C++ lock guard. Clothe names the template specializations with `using`. A local
 constructs the guard in place under C++17 and releases it on every return,
 including a duplicate actor. The render thread consumes the map after
 the workers finish.
 
 ## Objective-C messages
 
-In [Unity’s Metal draw](../../src/_common/unity/metal/FlexNative.mm.cjc),
+In [Unity’s Metal draw](../../src/_common/unity/metal/FlexNative.mm.clo),
 `#[enc :endEncoding]` emits `[enc endEncoding]`. A message with
 arguments alternates selector keywords and values. Preserve the spelling
 of each keyword because it names part of a native method. The receiver can
@@ -716,38 +716,38 @@ Shaun chose keywords for every method component so a reader can always
 spot the method after the receiver. A value after a keyword adds the colon
 in Objective-C. A lone keyword sends a zero-argument message.
 [Clozure Common Lisp](https://ccl.clozure.com/manual/chapter14.4.html)
-alternates labels and values. Sqwift uses `:label value` for Swift argument labels. CJC preserves
+alternates labels and values. Sqwift uses `:label value` for Swift argument labels. Clothe preserves
 the first Objective-C selector component even with no arguments. It uses
 `#[...]` to distinguish a send from a vector or a preprocessor directive. Clang checks the selector
 and ARC ownership rules. The Unity texture helper uses `(objc/bridge (get view->textures index) :- Texture)`
 to borrow a Metal object from a plug-in slot without a transfer of ownership.
 
-[VHOLUME](../../src/vholume/Render.h.cjc) also sends class messages to build
-texture descriptors and copies the stock view with a blit encoder. Its [shared Metal helper](../../src/_common/unreal/Shader.h.cjc)
+[VHOLUME](../../src/vholume/Render.h.clo) also sends class messages to build
+texture descriptors and copies the stock view with a blit encoder. Its [shared Metal helper](../../src/_common/unreal/Shader.h.clo)
 asks a live queue for the command buffer class and saves the method before
 the first draw. Both VHOLUME and ABZÛ pass the original selector to that
 saved implementation. Sending the same message to the command buffer
 would enter the capture callback again.
 
-[ABZÛ](../../src/abzu/Capture.h.cjc) uses a named `var` lock guard so
+[ABZÛ](../../src/abzu/Capture.h.clo) uses a named `var` lock guard so
 the C++ destructor releases the lock at block exit. Metal fences still
 order the GPU work. To replace a texture, read the selected slot and write
 back only on allocation. This keeps ARC ownership on the original slots
 without adding a type form for references to strong Objective-C pointers.
 
-[ABZÛ’s draw](../../src/abzu/Composite.h.cjc) uses separate helpers for
+[ABZÛ’s draw](../../src/abzu/Composite.h.clo) uses separate helpers for
 each Metal pass. Pass the same Options packet by reference so `sizeof`
 and `addr` describe the uniforms. Keep asynchronous readback in the host
 where a completion block captures its own copy for the submitted frame.
 
-[Source focus](../../src/portal/flex/focus.m.cjc) keeps the weak window,
+[Source focus](../../src/portal/flex/focus.m.clo) keeps the weak window,
 observer blocks and SDL transitions together. Four calls to one observer
 helper list the notifications in registration order. This avoids creating
 an Objective-C array solely to iterate over it.
 
 ## OpenGL buffers and strings
 
-The [Portal still renderer](../../src/portal/flex/still.m.cjc) calls
+The [Portal still renderer](../../src/portal/flex/still.m.clo) calls
 `fscanf`, allocates NSMutableData with a class message and passes its
 bytes to OpenGL. Keep the owning object in scope through the upload.
 Keep a fixed set of suffixes in a local array of NSString pointers.
@@ -755,37 +755,37 @@ Keep a fixed set of suffixes in a local array of NSString pointers.
 The autorelease pool encloses the work of the command-line tool. Its
 `argv :- char**` argument uses two explicit pointer layers.
 
-[Unreal shader setup](../../src/_common/unreal/Shader.h.cjc) uses NSString
+[Unreal shader setup](../../src/_common/unreal/Shader.h.clo) uses NSString
 literals directly for function names and log formats. In Objective-C++ the
 same angle brackets used for C++ template types express protocol qualification.
 `(id MTLLibrary)` emits `id<MTLLibrary>`. Clang interprets the type.
-[ABZÛ water](../../src/abzu/Water.h.cjc) uses the same grammar for
+[ABZÛ water](../../src/abzu/Water.h.clo) uses the same grammar for
 `NSMapTable<NSNumber *, Buffer>`. Objective-C's `@synchronized` maps
 directly to `(objc/synchronized lock body ...)`. The native statement
 evaluates the lock once and handles cleanup when the scope exits. Keep
 the address conversion as an explicit NSNumber message. The map holds
 weak values because the renderer reuses addresses across chapters.
 
-In [Source](../../src/portal/flex/targets.h.cjc), keep `GLint` for queried
+In [Source](../../src/portal/flex/targets.h.clo), keep `GLint` for queried
 bindings and `GLuint` for allocated object names. Cast the saved binding
 when choosing between them. The color copy restores separate read and
 draw targets. Pair each scalar uniform name directly with its value so
 adding a uniform does not require editing parallel arrays.
 
-The Source build passes `PORTAL_FLEX_PATH` to [live.m.cjc](../../src/portal/flex/live.m.cjc).
-The shader stays beside its source when `__FILE__` moves into `_cjc/`.
-CJC appends projection, guide and compositor in that order.
+The Source build passes `PORTAL_FLEX_PATH` to [live.m.clo](../../src/portal/flex/live.m.clo).
+The shader stays beside its source when `__FILE__` moves into `_clothe/`.
+Clothe appends projection, guide and compositor in that order.
 Pass UTF-8 to the linker so the aperture shader can use a plain C string.
 
-[Portal clipping](../../src/portal/flex/portal_views.h.cjc) uses an explicit
+[Portal clipping](../../src/portal/flex/portal_views.h.clo) uses an explicit
 `V3` type supplied by Clang. Native operators retain vector arithmetic.
-[Source camera axes](../../src/portal/flex/camera.h.cjc) use `(- f)` to
+[Source camera axes](../../src/portal/flex/camera.h.clo) use `(- f)` to
 reverse a named vector. As with binary arithmetic on host types, pass
 unary minus through to the native compiler. Shared math keeps its own
 operator checks. Preserve the yaw at a cubeface pole, while an aperture
 uses its own heading. Both use the same roll calculation.
 
-The [portal views header](../../src/portal/flex/portal_views.h.cjc) keeps the
+The [portal views header](../../src/portal/flex/portal_views.h.clo) keeps the
 thread-local current view separate from the per-face matrix history.
 Use C11’s `_Thread_local` spelling in C and Objective-C and C++’s
 `thread_local` in C++ and Objective-C++. Header filenames cannot tell
@@ -794,18 +794,18 @@ linkage. Include the camera basis after defining the projection type.
 Prepare the viewport in the world module after loading aperture state.
 This order eliminates both forward declarations.
 
-The [Source world draw](../../src/portal/flex/world.h.cjc) keeps guest
+The [Source world draw](../../src/portal/flex/world.h.clo) keeps guest
 addresses in `uint32_t` and uses `GPTR` at host access sites. Keep the
 argument words beside each guest call. A named view stack carries the
 Portal 2 material context through push and pop. The template-free
-[host](../../src/portal/flex/live.m.cjc) delegates the camera layout to
-[layout.h.cjc](../../src/portal/flex/layout.h.cjc). C11 `_Static_assert` and
+[host](../../src/portal/flex/live.m.clo) delegates the camera layout to
+[layout.h.clo](../../src/portal/flex/layout.h.clo). C11 `_Static_assert` and
 `offsetof` let Clang check the guest offsets. The two Half-Life 2 words use
-`(var :_Thread_local ...)` so other translation units can reach them. The overscan constants use C’s file-local `static const`. [Controls](../../src/portal/flex/controls.h.cjc)
+`(var :_Thread_local ...)` so other translation units can reach them. The overscan constants use C’s file-local `static const`. [Controls](../../src/portal/flex/controls.h.clo)
 keeps the SDL window reference weak in function-local static storage.
 A saved AppKit block reads that slot each time the monitor receives an event.
 
-The [Unity OpenGL callback](../../src/_common/unity/opengl/FlexNative.mm.cjc)
+The [Unity OpenGL callback](../../src/_common/unity/opengl/FlexNative.mm.clo)
 passes a four-element color mask to `glGetBooleanv`. Keep the API's
 `GLboolean` element type for the correct pointer signature and stride. Shader logs use `char` arrays and Clojure string
 escapes for tabs and line endings. Emit those as C escapes so each call
@@ -813,40 +813,40 @@ still occupies one source line.
 
 ## Objective-C blocks
 
-[Manifold Garden](../../src/manifold/Controls.h.cjc) posts keys to its own
+[Manifold Garden](../../src/manifold/Controls.h.clo) posts keys to its own
 hidden window on the main thread. The camera channel dispatches requests
 on a serial queue. Keep the lifetime and scheduling decisions visible at
 the call site. Following Shaun’s Sqwift closure convention, a block is an
 ordinary argument with its target's label, including `:handler` in an AppKit
-message. CJC reuses the explicit `defn` signature for `objc/block`. The
+message. Clothe reuses the explicit `defn` signature for `objc/block`. The
 function and block share parameter and result checks. A block starts a new
 return and loop scope. Clang emits the native capture and ARC operations.
 
-[Wine](../../src/_common/unreal/Wine.h.cjc) schedules a repeating timer.
+[Wine](../../src/_common/unreal/Wine.h.clo) schedules a repeating timer.
 A strong capture would keep a detached Metal layer alive. The spelling
-`(objc/weak T)` follows CJC's type constructors and maps directly to ARC's
+`(objc/weak T)` follows Clothe's type constructors and maps directly to ARC's
 `__weak` storage qualifier. ARC clears the reference on deallocation.
 A strong local holds the layer only while the callback uses it.
 
 ## Per-thread encoder state
 
-[ABZÛ](../../src/abzu/Flex.mm.cjc) uses `(var :static :thread_local ...)`
+[ABZÛ](../../src/abzu/Flex.mm.clo) uses `(var :static :thread_local ...)`
 for private C++ thread-local state. Each Wine worker can be partway through a
 different command list. The ARC qualifiers follow Clang's native spelling
-and the CJC type constructors. `objc/weak` clears a deallocated command
+and the Clothe type constructors. `objc/weak` clears a deallocated command
 buffer. `objc/unsafe-unretained` preserves a borrowed pipeline or encoder
 identity while its native owner is responsible for the lifetime. A Metal
 completion block holds resources needed after submission.
 
-[Readback](../../src/abzu/Readback.h.cjc) keeps unsigned loop indices for
+[Readback](../../src/abzu/Readback.h.clo) keeps unsigned loop indices for
 image dimensions and uses `PATH_MAX` for uninitialized path storage.
 Both follow native declarations. Clang resolves the named bound.
 
 ## Objective-C selectors
 
-[Hidden.h.cjc](../../src/_common/Hidden.h.cjc) looks up a window method
+[Hidden.h.clo](../../src/_common/Hidden.h.clo) looks up a window method
 before replacing it. Both spellings follow Objective-C's message order
-and CJC's convention of marking literal names. A leading keyword in
+and Clothe's convention of marking literal names. A leading keyword in
 `#[…]` names a selector. A receiver expression starts a send. Replace each
 labeled argument with `_` to preserve the colons in Objective-C's
 `@selector`. This keeps `#[:count]` distinct from `#[:count _]` without
@@ -857,48 +857,48 @@ the cast from `IMP` on the same function pointer type.
 
 ## Native input callbacks
 
-[Walk](../../src/witness/walk.h.cjc) retains a pointer to the game's
+[Walk](../../src/witness/walk.h.clo) retains a pointer to the game's
 previous direction. In `(var :static last-direction :- (> float const *))`,
 `const` qualifies the floats. Rebinding the pointer is legal. Writing
 through it is an error. Keep the calling convention on the function name with
 `^{:attributes [used noinline preserve_all]}`.
 
-The [gesture plane](../../src/witness/cursor.h.cjc) stores three packed
+The [gesture plane](../../src/witness/cursor.h.clo) stores three packed
 floats per direction. Copy the field's size, 12 bytes, when loading
 or storing a 16-byte SIMD vector. Check the struct layout with
 `_Static_assert` beside the fields. Keep the register-preserving entry in the host.
 
-[Witness capture](../../src/witness/capture.h.cjc) copies four packed
+[Witness capture](../../src/witness/capture.h.clo) copies four packed
 quaternion components into SIMD locals for named component access. Keep
 the original arithmetic order when taking the product. Use native
 `bool` at the reflection callback boundary to match the engine.
-The host extracts borrowed Metal objects. CJC owns the textures and
+The host extracts borrowed Metal objects. Clothe owns the textures and
 shares one centered blit between color and compatible depth formats.
 
-[Witness composition](../../src/witness/composite.h.cjc) keeps the
+[Witness composition](../../src/witness/composite.h.clo) keeps the
 strong slot type, shader loading and texture bindings together. The host
-retains the calling convention of the sun callbacks. [Display](../../src/witness/display.h.cjc) takes
+retains the calling convention of the sun callbacks. [Display](../../src/witness/display.h.clo) takes
 the forwarding object explicitly so its first-draw scissor and restoration
 are visible together. Class declarations and selector forwarding methods
 belong in the Objective-C implementation file. The generated headers
 inherit that file’s language mode.
 
-[Bindings](../../src/witness/bindings.h.cjc) names each callback signature
+[Bindings](../../src/witness/bindings.h.clo) names each callback signature
 once and casts the opaque arguments where they enter the renderer.
-[Upload](../../src/witness/upload.h.cjc) reuses matching buffers under
+[Upload](../../src/witness/upload.h.clo) reuses matching buffers under
 `objc/synchronized`. The native completion block uses `objc_precise_lifetime`
-to hold the replaced slot through the GPU read. [Water](../../src/witness/water.h.cjc)
+to hold the replaced slot through the GPU read. [Water](../../src/witness/water.h.clo)
 owns the ordered shader substitutions. The Witness build embeds the
-[shore foam snippet](../../src/witness/shore-foam.metal.cjc) as one line so
+[shore foam snippet](../../src/witness/shore-foam.metal.clo) as one line so
 later Metal diagnostics keep their original line numbers. The runtime method replacement and
-its retained-result declaration stay together in [material.h.cjc](../../src/witness/material.h.cjc).
+its retained-result declaration stay together in [material.h.clo](../../src/witness/material.h.clo).
 
 ## Objective-C classes and native entry points
 
-The method shape in [renderer.m.cjc](../../src/witness/renderer.m.cjc)
+The method shape in [renderer.m.clo](../../src/witness/renderer.m.clo)
 borrows from Clojure's `deftype` and `reify`. A symbol introduces a method,
 just as it introduces a function. Keywords identify selectors in sends.
-CJC takes the superclass and public fields directly from the Objective-C
+Clothe takes the superclass and public fields directly from the Objective-C
 interface. It keeps the implicit receiver and emits ordinary instance
 methods. A single argument adds the selector colon. Defer multi-part
 definitions until a native example needs them.
@@ -912,18 +912,18 @@ with the same signature.
 Clojure metadata carries Clang's parameterless attributes on names.
 The attribute spellings and the optional `volatile` on basic assembly
 come from native C. Assembly remains literal text in the architecture
-adapter. CJC supplies quoting and line breaks. Compare optimized assembly
+adapter. Clothe supplies quoting and line breaks. Compare optimized assembly
 for both translation units whenever changing this boundary.
 
 ## Asynchronous Metal readback
 
-[Film capture](../../film/capture/capture.m.cjc) records one drawable
+[Film capture](../../film/capture/capture.m.clo) records one drawable
 or six cube slices. The native completion block holds the path and buffer
 until the GPU finishes. Check command status, write the rows and publish
 completion with an atomic increment. Keep the output count separate from
 the frame counter.
 
-CJC follows C declarators for a file-level `(typedef Name :- type)`. The name
+Clothe follows C declarators for a file-level `(typedef Name :- type)`. The name
 occupies the same position as a variable in a declaration, including inside
 a function pointer. Refer to an existing alias by name, including in
 pointers and arrays. Reserve `typedef` for declarations. The film camera uses `bool*` at the player boundary
@@ -931,12 +931,12 @@ so each write touches only the active flag.
 
 ## Declaration-only headers
 
-[Mario’s public interface](../../src/sm64/src/game/flexfov.h.cjc) uses
+[Mario’s public interface](../../src/sm64/src/game/flexfov.h.clo) uses
 `declare :extern` for both objects and functions. Preserve each engine typedef.
 For example, `Vec4f*` points to the whole four-element array.
 Replacing that with a pointer to one float would change indexing.
 
-[Manifold Garden’s channel](../../src/manifold/Channel.h.cjc) carries
+[Manifold Garden’s channel](../../src/manifold/Channel.h.clo) carries
 plain C packets between Win64 and macOS. A named `defstruct` emits a
 struct tag. Wrapping the name in `typedef` emits an anonymous struct with
 that alias. Keep explicit enum values as expressions so `GradeOffset`
@@ -945,18 +945,18 @@ Check sizes and field offsets against the independent protocol layout.
 
 ## Display-list addresses
 
-[Mario input](../../src/sm64/src/game/controls.h.cjc) reads a clock in
+[Mario input](../../src/sm64/src/game/controls.h.clo) reads a clock in
 milliseconds. Keep the platform choice inside the function with `#(if ...)`
 so native builds never parse the browser call. Put `:EMSCRIPTEN_KEEPALIVE`
 before the name of each exported function. For the two FOV functions
-compiled on both platforms, [platform.h.cjc](../../src/sm64/src/game/platform.h.cjc)
+compiled on both platforms, [platform.h.clo](../../src/sm64/src/game/platform.h.clo)
 defines FLEX_WEB_EXPORT to expand to that attribute only on the web.
 A single `#(if (defined TARGET_WEB) ... ...)` selects the branch even
 when a macro has an empty replacement. Use typed fallback functions for
 native calls. Keep GLSL in shader files and let the Makefile supply named
 C strings to the generated host.
 
-[Mario’s callbacks](../../src/sm64/src/game/display_list.h.cjc) compare
+[Mario’s callbacks](../../src/sm64/src/game/display_list.h.clo) compare
 command pointers by address. Keep the pointer to each reserved command
 before advancing the display-list head, then pass that address to the
 native macro. This retains the original increment order even if the macro
@@ -964,13 +964,13 @@ expands the argument more than once.
 
 ## Native storage
 
-The [WebGL camera](../../src/_common/webgl/camera.c.cjc) owns the state
+The [WebGL camera](../../src/_common/webgl/camera.c.clo) owns the state
 shared by its frame update and queries. Use file-level `static` in native
 source modules so the state has one owner. Putting it in a header would
 give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
-[Unity’s view map](../../src/_common/unity/FlexNative.h.cjc) uses
+[Unity’s view map](../../src/_common/unity/FlexNative.h.clo) uses
 `(std/map int View)`. Insert a value-initialized `(View)` on open to zero
 the timers and texture slots. Look up delayed render events with `find`
 so they cannot recreate a closed view. Use `at` when the caller owns a
@@ -978,27 +978,27 @@ live view. `FlexOpen` installs one AppKit event monitor for the first view.
 `FlexClose` removes it when the map becomes empty. The block returns the
 original event unless the active player handles it. Clang manages its lifetime.
 
-The [Metal cache](../../src/_common/unity/metal/FlexNative.mm.cjc)
+The [Metal cache](../../src/_common/unity/metal/FlexNative.mm.clo)
 uses the same template with a pixel format key and a protocol-qualified
-value type named with `using` in CJC. Cache a null pipeline on failure to avoid
+value type named with `using` in Clothe. Cache a null pipeline on failure to avoid
 compiling the same broken shader every frame.
 
 Unity looks up five entry points by name. Write `(defn :extern "C" ...)`
 to give them C linkage. The reader accepts a string among the keywords
 before the function name. Private helpers and the view map stay in C++.
 
-[Unreal](../../src/_common/unreal/Camera.h.cjc) uses the same type DSL for
+[Unreal](../../src/_common/unreal/Camera.h.clo) uses the same type DSL for
 Clang ARC qualifiers and pointer layers. In `(> Texture objc/strong *)`,
 the slot owns a texture. Qualifying the slot matters because a store
 must release the old object and retain its replacement.
 
-The [desktop plan](../../src/_common/desktop.h.cjc) is a header shared by both
+The [desktop plan](../../src/_common/desktop.h.clo) is a header shared by both
 camera modules. Put the common six-face decision here. Unity chooses
 the largest visible size for all faces. Unreal tags each visible size
 with the face direction. Neither policy needs a flag in the shared code.
 
 A native header can own private `static` state even when all its functions
-are private. Each translation unit gets its own copy. The [AppKit controls](../../src/_common/controls.h.cjc)
+are private. Each translation unit gets its own copy. The [AppKit controls](../../src/_common/controls.h.clo)
 use one copy per plug-in. Keep locks and event hookup in the host. Choose
 `advance-unity` or `advance-unreal` explicitly when stock FOV changes.
 Native flag typedefs can participate in bit operations. The host compiler
@@ -1011,10 +1011,10 @@ signedness of a variable matters.
 
 File-level `var` defines storage independently of function linkage. A native
 header with such a definition needs a single owning translation unit.
-[Doom’s scene](../../src/doom/flex/scene.h.cjc) keeps its helpers private,
-while [sprite construction](../../src/doom/flex/sprite_mesh.h.cjc) reads
+[Doom’s scene](../../src/doom/flex/scene.h.clo) keeps its helpers private,
+while [sprite construction](../../src/doom/flex/sprite_mesh.h.clo) reads
 the same view state through `extern`. Use `bool` on both sides of that declaration.
-In [Quake II](../../src/q2/flex/software.h.cjc),
+In [Quake II](../../src/q2/flex/software.h.clo),
 `var` defines the basis that other renderer files read. File-level
 `static` keeps menu state private. The upload buffer and capacity are
 function-local statics. Preserve the cast to `size_t` before multiplication
@@ -1030,18 +1030,18 @@ This covers storage, function specifiers, shader stages, language linkage
 and host macros without a list of recognized identifiers.
 
 Use `(defn :EMSCRIPTEN_KEEPALIVE ...)` on each WebGL camera function and
-the two [capture diagnostics](../../src/_common/capture_debug.h.cjc)
+the two [capture diagnostics](../../src/_common/capture_debug.h.clo)
 that JavaScript calls. Use plain `(defn FlexParticle ...)` in the native
 header included by one translation unit. Write `:static` explicitly for
 private helpers and add `:inline` where needed.
 
 Native functions and extern declarations use the same pointer constructors
-for results as for parameters. For example, the [Manifold Garden HUD](../../src/manifold/Hud.h.cjc)
+for results as for parameters. For example, the [Manifold Garden HUD](../../src/manifold/Hud.h.clo)
 uses `:- (> char const *)` for a borrowed class name. Leave callback
 typedefs in the host and call the typed bindings by name.
 
 Keep texture creation, capture and release together. In Manifold Garden’s
-[grading callbacks](../../src/manifold/Grade.h.cjc), the lookup bytes survive
+[grading callbacks](../../src/manifold/Grade.h.clo), the lookup bytes survive
 across frames in a function-local static array. The Unity texture that
 receives them belongs to one frame and is destroyed after the final view.
 
@@ -1060,10 +1060,10 @@ test stays simple and cannot repeat a call expression.
 Native recursion uses the declared function signature and the host call
 stack. Shared shader code stays acyclic. Bit operations preserve the native
 integer width. Keep signedness explicit at the source of a mask, especially
-before a shift or complement. See the [visibility implementation](../../src/_common/visibility.h.cjc).
+before a shift or complement. See the [visibility implementation](../../src/_common/visibility.h.clo).
 
 For a native operation with partial results, document which outputs the
-caller consumes. [Doom's sprite span](../../src/doom/flex/sprite_edge.h.cjc)
+caller consumes. [Doom's sprite span](../../src/doom/flex/sprite_edge.h.clo)
 returns success only when the foot position and head height are available.
 The caller never needs a reconstructed head X coordinate. Keep the search
 and recovery together so a caller only has to test success once.
@@ -1072,10 +1072,10 @@ and recovery together so a caller only has to test success once.
 
 | Decision | Evidence |
 | --- | --- |
-| Keep the inverse search in a native module alongside the shared forward map | [HUD projection](../../src/_common/projection.h.cjc) and [forward projection](../../src/_common/projection_shared.cjc) |
-| Keep the static cache in a small wrapper and pass it explicitly to the update function | [Stock fit](../../src/_common/stock_fit.h.cjc) |
-| Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.cjc) and [visibility](../../src/_common/visibility.h.cjc) |
-| Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.cjc) and [resolution sampler](../../src/_common/bake_sample.h.cjc) |
+| Keep the inverse search in a native module alongside the shared forward map | [HUD projection](../../src/_common/projection.h.clo) and [forward projection](../../src/_common/projection_shared.clo) |
+| Keep the static cache in a small wrapper and pass it explicitly to the update function | [Stock fit](../../src/_common/stock_fit.h.clo) |
+| Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.clo) and [visibility](../../src/_common/visibility.h.clo) |
+| Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.clo) and [resolution sampler](../../src/_common/bake_sample.h.clo) |
 | Build in Babashka and share only the portable core | [Projection experiments](../../goals/_done/replace-c-with-lightweight-clojure.md) |
 | Support explicit mutation and ordinary native control flow | [Resolution adoption](../../goals/_done/adopt-cjc-resolution.md) |
 | Prefer signature vectors, explicit selectors and a small analyzer over Clang introspection | [Language audit](../../goals/_done/audit-cjc-language-design.md) and [Sqwift follow-up](../../goals/_done/simplify-cjc-with-sqwift.md) |
