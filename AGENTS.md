@@ -21,3 +21,13 @@ one enclosing form. Keep modifiers inside the declaration. See
 
 Pair Markdown input and output only for translations emitted by the adjacent
 implementation. Keep validation and composition checks in the compiler tests.
+
+## Source migrations
+
+For a behavior-preserving migration, save the baseline and compare generated
+sources byte for byte with `cmp` for each affected build configuration. If
+the text differs, compare the compiled artifacts built with the same inputs,
+toolchain and flags. When all affected outputs match, skip repeat runtime
+tests in the consuming project. Still run compiler checks and verify any
+changed build integration. If equality cannot be established, investigate
+and test the affected behavior.
