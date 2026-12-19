@@ -978,6 +978,7 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
    :target :c
    :native? true
    :unsigned-type 'unsigned :float-type 'double
+   :previous-section #(str (fs/strip-ext (fs/strip-ext %)) ".h.clo")
    :constructors? true
    :array-initializers? true
    :members vector
@@ -1008,7 +1009,7 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
 
 (defn shader [id callee]
   (assoc dialect
-         :id id :target id :float-type 'float :native? false :constructors? false
+         :id id :target id :previous-section nil :float-type 'float :native? false :constructors? false
          :expressions expressions
          :module {'defn function 'var shader-variable 'pp/include include-file
                   'pp/_include shader-include 'pp/define define 'pp/undef undefine}

@@ -7,6 +7,7 @@ Start with the [C shader subset](c.md#dialect).
 (ns clothe.glsl
   (:require [clothe.c :as c]
             [clothe.compile :refer [*form* expr]]
+            [clothe.output :as output]
             [clothe.reader :as reader]
             [clothe.c-types :as types]
             [clothe.syntax :refer [check identifier]]))
@@ -40,6 +41,17 @@ in vec2 uv;
 
 ```clojure implementation
 ;; implementation
+;; GLSL ES requires #version on the first line, ahead of the generated banner.
+(defn version-line [code]
+  (or (re-find #"^#version [^\n]*\n" code) ""))
+
+(defn standalone [code _]
+  (let [version (version-line code)]
+    (str version output/banner (subs code (count version)))))
+
+(defn previous-output? [code _]
+  (output/generated? (subs code (count (version-line code)))))
+
 (defn version [number & profile]
   (check (and (reader/positive-integer? number) (or (empty? profile) (= '[es] profile)))
          "Expected #(version number [es])" *form*)
@@ -109,6 +121,7 @@ if (alpha < cutoff) {
 (-> (c/shader :glsl identifier)
     (assoc :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'var} (first %))) forms))
            :compact? preamble?
+           :standalone standalone :previous-output? previous-output?
            :unsigned-type 'uint
            :array-initializers? false
            :check-global check-global

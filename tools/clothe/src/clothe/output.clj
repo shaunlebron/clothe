@@ -33,42 +33,34 @@
          (catch clojure.lang.ExceptionInfo e
            (throw (ex-info (diagnostic source text e) (assoc (ex-data e) :source source) e))))))
 
-;; GLSL ES requires #version on the first line, ahead of our banner.
-(defn after-version [code]
-  (str/replace-first code #"^#version [^\n]*\n" ""))
+(defn generated? [text]
+  (some #(str/starts-with? text %) banners))
 
-(defn standalone [read-module compile-module source dir flags {:keys [guard origin section-banners] :as opts}]
-  (let [options (assoc opts :standalone true
-                      :debug-file (when (flags "--debug") (fs/absolutize source)))
+(defn plan-file [{:keys [standalone previous-output?]} file code options]
+  (when (or (fs/sym-link? file) (and (fs/exists? file) (not (fs/regular-file? file))))
+    (throw (ex-info (str "Refusing to replace " file) {})))
+  (let [old (when (fs/exists? file) (slurp file))]
+    (when (and old
+               (not (generated? old))
+               (not (and previous-output? (previous-output? old options)))
+               (not-any? #(str/includes? (str "\n" old) (str "\n" %)) (:section-banners options)))
+      (throw (ex-info (str "Refusing to replace " file) {})))
+    [file old (if standalone (standalone code options) (str banner code))]))
+
+(defn standalone [dialect read-module compile-module source dir flags opts]
+  (let [options (assoc opts :standalone true :source source
+                       :debug-file (when (flags "--debug") (fs/absolutize source)))
         outputs (with-module read-module source
                   (fn [module]
                     (let [embedded (or (:embedded opts) #{})]
                       (when-not (every? embedded (:outputs module))
-                        (remove #(embedded (:kind %)) (compile-module module source options))))))
-        _ (when (and guard (not= [:h] (mapv :kind outputs)))
-            (throw (ex-info "Expected one guarded header" {:source source})))
-        _ (when (and guard (not (and (string? guard) (re-matches #"[A-Za-z_]\w*" guard))))
-            (throw (ex-info "Invalid C header guard" {:source source})))
-        files (for [{:keys [kind filename code]} outputs
-                      :let [file (fs/file dir filename)
-                            old (when (fs/exists? file) (slurp file))
-                            version (when (= kind :glsl) (re-find #"^#version [^\n]*\n" code))
-                            text (str version (if guard
-                                        (str header-banner "#ifndef " guard "\n#define " guard "\n")
-                                        (str banner (when (= kind :h) "#pragma once\n")))
-                                      (if version (after-version code) code)
-                                      (when guard "\n#endif\n"))]]
-                [file old text])]
-    (doseq [[file old] files]
-      (when (or (fs/sym-link? file)
-                (and old
-                     ;; A former template may now be a standalone module.
-                     (not-any? #(str/includes? (str "\n" old) (str "\n" %)) section-banners)
-                     (not (and guard (str/starts-with? old (str "#ifndef " guard "\n"))
-                                   (str/includes? old (str "BEGIN GENERATED from " origin))))
-                     (not-any? #(str/starts-with? (after-version old) %) banners)))
-        (throw (ex-info (str "Refusing to replace " file) {}))))
-    files))
+                        (remove #(embedded (:kind %)) (compile-module module source options))))))]
+    (when (and (:guard opts)
+               (not (and (= 1 (count outputs)) (:guard? (dialect (:kind (first outputs)))))))
+      (throw (ex-info "Expected one guarded header" {:source source})))
+    (mapv (fn [{:keys [kind filename code]}]
+            (plan-file (dialect kind) (fs/file dir filename) code options))
+          outputs)))
 
 (defn publish-outputs! [files check?]
   (let [changes (filter (fn [[_ old text]] (not= old text)) files)]
@@ -80,8 +72,8 @@
       (doseq [[file _ text] changes]
         (publish! file text)))))
 
-(defn compile! [read-module compile-module source dir flags & [opts]]
-  (publish-outputs! (standalone read-module compile-module source dir flags opts) (flags "--check")))
+(defn compile! [standalone source dir flags & [opts]]
+  (publish-outputs! (standalone source dir flags opts) (flags "--check")))
 
 (defn run-cli [f]
   (try (f)

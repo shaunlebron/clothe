@@ -66,7 +66,12 @@ The first command writes `build/scale.h` and `build/scale.glsl`. Use
 prints declarations. [c.md](languages/c.md) prints expressions and function bodies
 directly from source forms. It tracks names, loop scope and return types
 as it visits a block. [output.clj](src/clothe/output.clj) handles diagnostics
-and publishes files after all outputs pass validation.
+and publishes files after all outputs pass validation. A language can
+wrap its output with `:standalone` and recognize older generated files
+with `:previous-output?`. [GLSL](languages/glsl.md#shader-preamble) keeps
+the version above the banner. [Headers](languages/header.md) choose a
+guard or `#pragma once`. The generator uses the language's
+`:previous-section` to recognize a retired template section.
 
 ## How a declaration is compiled
 

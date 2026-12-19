@@ -118,17 +118,19 @@
   (let [include-paths (:include-paths (builds target))
         module (module-options project target input)
         ;; Match the exact marker from a retired template section.
+        kind (section-kind (fs/strip-ext input))
         previous (or (:previous-section module)
-                     (str/replace input #"\.(?:c|cpp|m|mm)\.clo$" ".h.clo"))
+                     (when-let [prior (:previous-section (compiler/dialects kind))]
+                       (prior input)))
         sections (cond-> [input]
-                   (not (fs/exists? (fs/path root previous))) (conj previous))
+                   (and previous (not (fs/exists? (fs/path root previous)))) (conj previous))
         options (cond-> (assoc module
                                :origin input :embedded embedded
                                :section-banners (for [marker section-markers, section sections]
                                                   (str marker section "\n")))
                   include-paths (assoc :include-paths include-paths))
         source (fs/file root input)]
-    (output/standalone compiler/read-module compiler/compile-module source (fs/path (fs/parent source) "_clothe") #{} options)))
+    (compiler/standalone source (fs/path (fs/parent source) "_clothe") #{} options)))
 
 (defn refresh [{:keys [root] :as project} check? targets]
   ;; Plan every output before publishing. Return the exact overlay paths to

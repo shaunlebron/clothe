@@ -101,7 +101,8 @@
 
 (defn compile-module [module filename options]
   (syntax/compile-module (keys dialects) emit module filename options))
-(def compile! (partial output/compile! read-module compile-module))
+(def standalone (partial output/standalone dialect read-module compile-module))
+(def compile! (partial output/compile! standalone))
 
 (defn fragment! [config source]
   (let [dialect (case (fs/extension config)
