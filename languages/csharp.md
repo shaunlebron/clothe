@@ -232,6 +232,21 @@ FlexPrepare(id, out frame)
 
 ## Statements
 
+Use `dotimes` for zero-based loops with a unit increment. C# evaluates
+the bound on each iteration. Use `cs/for` for other starts, tests or steps.
+
+```clojure input statement
+;; input statement
+(dotimes [i 6]
+  (RenderFace i))
+```
+```csharp output
+// output
+for (int i = 0; (i < 6); i++) {
+    RenderFace(i);
+}
+```
+
 ```clojure input statement
 ;; input statement
 (yield :return nil)
@@ -289,6 +304,9 @@ yield return null;
    'if #(str "if (" (expr %1) ") " (branch %2) " else " (branch %3))
    'while (fn [x & xs] (str "while (" (expr x) ") " (body xs)))
    'cs/do-while (fn [x & xs] (str "do " (body xs) " while (" (expr x) ");"))
+   'dotimes (common/counted-loop
+              (fn [i t bound]
+                (str "for (" t " " i " = 0; (" i " < " bound "); " i "++)")))
    'cs/for (fn [[init test step] & xs]
              (str "for (" (statement init) " " (expr test) "; " (expr step) ") " (body xs)))
    'doseq (fn [binding & xs] (str "foreach (" (local binding " in ") ") " (body xs)))

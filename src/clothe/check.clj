@@ -2234,12 +2234,18 @@ int main(void) {
     (assert (str/includes? text "readonly int a, b;"))
     (assert (str/includes? text "[Out] byte[] x, scoped ref Y y"))
     (assert (str/includes? text "yield break;"))
+    (assert (= (emit "(defclass X (F :- void [] (dotimes [y :- long, rows x data.Length] (Visit x y))))")
+               (emit "(defclass X (F :- void []
+                        (cs/for [(var y :- long 0) (< y rows) (cs/inc y)]
+                          (cs/for [(var x :- int 0) (< x data.Length) (cs/inc x)]
+                            (Visit x y)))))")))
     (assert (= (emit "#[A] (defclass X [])") (emit mixed)))
     (assert (= '((objc/send obj :draw)) (read-forms mixed :m)))
     (doseq [bad ["#[]" "#[In]" "#[A] 1"
                  "(defclass X [x :- (out int)])"
                  "(defclass X (F :- void [x :- (ref (out int))]))"
                  "(defclass X (F :- void [:out x :- int]))"
+                 "(defclass X (F :- void [] (dotimes [i :- int] (Visit i))))"
                  "(defclass X (F :- void [] (yield :break 1)))"]]
       (assert (fails? #(emit bad)) bad))))
 

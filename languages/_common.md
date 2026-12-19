@@ -335,7 +335,9 @@ pixels[i].alpha = 1;
     (require-form (and (vector? pairs) (<= 2 (count pairs))) "Expected an index and bound" pairs)
     (let [[i marker t n] pairs
           typed? (= marker :-)
+          bound (if typed? n marker)
           more (vec (drop (if typed? 4 2) pairs))]
-      (str (header (identifier i) (type-name (if typed? t 'int)) (expr (if typed? n marker)))
+      (require-form (some? bound) "Expected a loop bound" pairs)
+      (str (header (identifier i) (type-name (if typed? t 'int)) (expr bound))
            " " (block (if (seq more) [(list* 'dotimes more forms)] forms))))))
 ```
