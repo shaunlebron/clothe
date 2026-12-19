@@ -64,7 +64,8 @@
 
 ;; Dialects are trusted compiler code. Only the source goes through the data reader.
 (defn language-file [name] (fs/file spec/root "languages" name))
-(spec/load-spec (language-file "_common.md"))
+(def shared-specs ["_common.md" "_c_types.md"])
+(doseq [file shared-specs] (spec/load-spec (language-file file)))
 
 (def native-specs ["c.md" "cpp.md" "objc.md" "objcpp.md" "header.md" "glsl.md" "metal.md"])
 

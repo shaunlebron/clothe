@@ -8,7 +8,8 @@ Add messages, classes and blocks to [C](c.md).
   (:require [clothe.c :as c :refer [block callable arguments]]
             [clothe.compile :refer [*form* expr]]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check declaration identifier tag type-name typed-names]]
+            [clothe.syntax :refer [check identifier]]
+            [clothe.c-types :refer [declaration tag type-name typed-names]]
             [clojure.string :as str]))
 ```
 
@@ -144,7 +145,7 @@ A single definition puts the public fields in the interface and the methods in t
   (let [members (typed-names *form* fields)]
     (check (apply distinct? (map identifier members)) "Duplicate instance variable" *form*)
     (str "@interface " (identifier class) " : " (identifier base) " {\n@public\n"
-         (apply str (for [x members] (str "    " (declaration :c x) ";\n")))
+         (apply str (for [x members] (str "    " (declaration x) ";\n")))
          "}\n@end\n")))
 
 (defn implementation [class & methods]
@@ -207,6 +208,9 @@ These handlers also apply to [Objective-C++](objcpp.md).
 ;; implementation
 (defn with-objc [dialect]
   (-> dialect
+      (update :reader-errors merge
+              (zipmap '[objc/send objc/selector]
+                      (repeat "Write an Objective-C message or selector as #[...]")))
       (assoc-in [:readers "#["] read-message)
       (assoc-in [:readers "@\""] (fn [_ text _] (reader/->NativeString "@" text)))
       (update :module merge

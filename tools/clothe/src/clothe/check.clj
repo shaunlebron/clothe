@@ -53,9 +53,9 @@
                  "```c implementation\n42\n```" "```clojure\n42\n```"]]
       (spit path bad)
       (assert (fails? #(spec/load-spec path)) bad)))
-  (doseq [name (concat ["_common.md" "DESIGN.md" "swift.md"] compiler/native-specs)]
+  (doseq [name (concat compiler/shared-specs ["DESIGN.md" "swift.md"] compiler/native-specs)]
     (let [path (if (= name "DESIGN.md") (file name) (compiler/language-file name))
-          dialect (if (#{"_common.md" "DESIGN.md"} name) (compiler/dialect :c) (spec/load-spec path))
+          dialect (if (or (= name "DESIGN.md") (some #{name} compiler/shared-specs)) (compiler/dialect :c) (spec/load-spec path))
           blocks (mapv #(check-label path %) (spec/blocks path))
           examples (remove #(= "implementation" (:role %)) blocks)]
       (assert (seq examples) (str path " needs an example"))
@@ -1259,7 +1259,9 @@ int main(void) {
     (assert (= '[(objc/send window :width)] (read-forms source :m))))
   (assert (= '[(objc/selector :width) (objc/send window :width)]
              (read-forms "#?@(:m [#[:width] #?(:m #[window :width] :c fallback)])" :m)))
-  (doseq [[kind source] [[:c "#[window :width]"] [:cpp "#[:width]"] [:c "@\"name\""]
+  (doseq [[kind source] [[:c "^{:metal \"position\"} x"]
+                         [:metal "#?(:c ^{:metal \"position\"} x :metal y)"]
+                         [:c "#[window :width]"] [:cpp "#[:width]"] [:c "@\"name\""]
                          [:swift "#(include \"x.h\")"] [:glsl "L\"x\""]
                          [:metal "#(version 300 es)"] [:c "#(extension GL_EXT_example :enable)"]
                          [:glsl "#(import \"x.h\")"] [:glsl "(pp/version 300 es)"]

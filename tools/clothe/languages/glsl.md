@@ -8,7 +8,8 @@ Start with the [C shader subset](c.md#dialect).
   (:require [clothe.c :as c]
             [clothe.compile :refer [*form* expr]]
             [clothe.reader :as reader]
-            [clothe.syntax :as s :refer [check identifier]]))
+            [clothe.c-types :as types]
+            [clothe.syntax :refer [check identifier]]))
 ```
 
 ## Table of Contents
@@ -76,8 +77,8 @@ uniform float gain;
 ```clojure implementation
 ;; implementation
 (defn check-global [x]
-  (let [t (s/tag x)]
-    (check (and (or (s/spelled-type? t) (s/type-symbol t)) (not (:arc (meta x))))
+  (let [t (types/tag x)]
+    (check (and (or (types/spelled-type? t) (types/type-symbol t)) (not (:arc (meta x))))
            "Expected a shader interface type" *form*)))
 
 (defn flag-condition [test]
@@ -108,6 +109,7 @@ if (alpha < cutoff) {
 (-> (c/shader :glsl identifier)
     (assoc :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'var} (first %))) forms))
            :compact? preamble?
+           :unsigned-type 'uint
            :array-initializers? false
            :check-global check-global
            :include-pattern #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.glsl"

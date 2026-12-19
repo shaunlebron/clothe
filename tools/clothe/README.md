@@ -32,7 +32,8 @@ function. `#[...]` sends an Objective-C message. Use the Clothe compiler to chec
 
 Each dialect is a Markdown file with [executable examples](DESIGN.md#add-a-dialect)
 and Clojure handlers. [Common forms](languages/_common.md) cover calls, operators and selectors.
-The [compiler](src/clothe/compile.clj) selects one per output. Reader conditionals
+[C-family types](languages/_c_types.md) covers annotations and declaration syntax.
+The [compiler](src/clothe/compile.clj) selects a dialect per output. Reader conditionals
 use the output name, so a header uses `:h` even when included by Objective-C++.
 
 | Output | Dialect | What it adds |

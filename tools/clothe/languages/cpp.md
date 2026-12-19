@@ -7,6 +7,7 @@ Start with [C](c.md) and extend its handler maps.
 (ns clothe.cpp
   (:require [clothe.c :as c]
             [clothe.compile :refer [*dialect* *form*]]
+            [clothe.c-types :as types]
             [clothe.syntax :as s :refer [check identifier]]))
 ```
 
@@ -59,7 +60,7 @@ using Count = unsigned;
 ;; implementation
 (defn using-type [id sep raw]
   (check (and (simple-symbol? id) (= :- sep)) "Expected (using Name :- type)" *form*)
-  (str "using " (identifier id) " = " (s/cpp-type-id (s/expand-type raw)) ";\n"))
+  (str "using " (identifier id) " = " (types/cpp-type-id (types/expand-type raw)) ";\n"))
 
 (defn members [form]
   (if (and (seq? form) (= 'cpp/namespace (first form)))

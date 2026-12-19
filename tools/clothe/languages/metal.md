@@ -7,12 +7,14 @@ Metal extends the [C shader subset](c.md#dialect).
 (ns clothe.metal
   (:require [clothe.c :as c]
             [clothe.compile :refer [*form*]]
-            [clothe.syntax :refer [check identifier scoped-name]]))
+            [clothe.c-types :refer [scoped-name]]
+            [clothe.syntax :refer [check identifier]]))
 ```
 
 ## Table of Contents
 
 - [Aggregates](#aggregates)
+- [Binding attributes](#binding-attributes)
 - [Namespaces and calls](#namespaces-and-calls)
 
 ## Aggregates
@@ -35,6 +37,37 @@ Point{x, y}
   (check (and (= :- sep) (simple-symbol? type) (seq fields))
          "Expected (init :- Type fields...) in Metal" *form*)
   (str (identifier type) "{" (c/arguments fields) "}"))
+```
+
+## Binding attributes
+
+A binding follows the parameter or field name.
+
+```clojure input
+;; input
+(defn sample :- float [^{:metal "stage_in"} x :- float] x)
+```
+
+```cpp output
+// output
+float sample(float x [[stage_in]]) {
+    return x;
+}
+```
+
+```clojure implementation
+;; implementation
+(defn metadata [annotation loc]
+  (if (and (map? annotation) (= #{:metal} (set (keys annotation))))
+    annotation
+    (c/metadata annotation loc)))
+
+(defn binding-suffix [x]
+  (when (contains? (meta x) :metal)
+    (let [attr (:metal (meta x))]
+      (check (and (string? attr) (re-matches #"[A-Za-z_]\w*(?:\(\d+\))?" attr))
+             "Expected a Metal binding such as texture(0)" x)
+      (str " [[" attr "]]"))))
 ```
 
 ## Namespaces and calls
@@ -83,6 +116,8 @@ tex.read(pos)
 
 (-> (c/shader :metal c/variable)
     (assoc :overloads? true
+           :metadata metadata
+           :binding-suffix binding-suffix
            :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'do} (first %))) forms))
            :include-pattern #"(?:metal_stdlib|[a-zA-Z0-9_-]+\.metal)"
            :identifier #(if (qualified-symbol? %) (scoped-name %) (c/variable %)))

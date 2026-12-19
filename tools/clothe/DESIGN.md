@@ -33,6 +33,9 @@ language map, the collected items or decoded string, and the source location.
 It returns a form for the existing compiler. See [C directives](languages/c.md#reader-forms)
 and [Objective-C messages](languages/objc.md#reader-forms). A new delimiter
 also needs recognition in the shared scanner and delimiter table.
+The active language validates `^` annotations with `:metadata`. Languages
+reserve internal reader symbols and namespaces through `:reader-errors`
+so source code cannot bypass the reader by spelling them directly.
 
 ## Compile a module or project
 
@@ -58,13 +61,14 @@ The first command writes `build/scale.h` and `build/scale.glsl`. Use
 `clothe.edn`, expands `#include_clothe` and checks files in `_clothe/`. It accepts
 `--config` and target names. Omit `--check` to publish changes.
 
-[syntax.clj](src/clothe/syntax.clj) handles the type grammar, declarations
-and module layout. [c.md](languages/c.md) prints expressions and function bodies
+[syntax.clj](src/clothe/syntax.clj) tracks names and assembles modules.
+[C-family types](languages/_c_types.md) interprets type expressions and
+prints declarations. [c.md](languages/c.md) prints expressions and function bodies
 directly from source forms. It tracks names, loop scope and return types
 as it visits a block. [output.clj](src/clothe/output.clj) handles diagnostics
 and publishes files after all outputs pass validation.
 
-## What syntax.clj does
+## How a declaration is compiled
 
 Start with a function that takes an array and an index.
 
@@ -81,10 +85,10 @@ float sample_at(const float values[3], int i) {
 }
 ```
 
-Three parts of [syntax.clj](src/clothe/syntax.clj) work together here.
+Follow the function from its name to the module that contains it.
 
 1. **Names and types.** `identifier` turns `sample-at` into `sample_at`.
-   `expand-type` and `array-type` interpret the type vector. `signature`
+   In [C-family types](languages/_c_types.md), `expand-type` and `array-type` interpret the type vector. `signature`
    checks the parameters and attaches their types to their names.
 2. **Declarations.** `prototype` prints the function signature. For the
    first parameter, `array-declaration` puts `const float` before the name

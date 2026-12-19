@@ -68,7 +68,7 @@
       (with-meta (->NumericLiteral (if short? (str digits ".0" suffix) text)
                                   (str/lower-case suffix) nil) loc))))
 
-(defn atom-value [text loc]
+(defn atom-value [reserved text loc]
   (case text
     "true" true
     "false" false
@@ -85,17 +85,15 @@
             op (if (= \* (first text)) 'deref 'addr)]
         (when-not (re-matches #"[A-Za-z_][\w.>-]*" name)
           (fail loc "Expected a name or member path after * or &"))
-        (let [operand (atom-value name (update loc :col inc))]
+        (let [operand (atom-value reserved name (update loc :col inc))]
           (when-not (symbol? operand) (fail loc "Expected a pointer operand"))
           (with-meta (list op operand) (assoc loc ::prefix true))))
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/"))
-      (do
-        (when (str/starts-with? text "pp/")
-          (fail loc "Write a preprocessor directive as #(...)"))
-        (when (#{"objc/send" "objc/selector"} text)
-          (fail loc "Write an Objective-C message or selector as #[...]"))
-        (with-meta (symbol text) loc))
+      (let [x (symbol text)]
+        (when-let [message (or (reserved x) (reserved (namespace x)))]
+          (fail loc message))
+        (with-meta x loc))
       :else (fail loc (str "Unexpected token " text)))))
 
 (def closing {"#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
@@ -132,7 +130,9 @@
       [])))
 
 (defn read-forms [languages source output]
-  (let [next-token (scanner source)]
+  (let [next-token (scanner source)
+        ;; Internal symbols can only be introduced by their reader forms.
+        reserved (into {} (mapcat :reader-errors (vals languages)))]
     (letfn [(language [kind] (or (languages kind) {:id kind}))
             (form [kind [text loc]]
               (cond
@@ -140,23 +140,16 @@
                 (re-find #"^[@L]\"" text)
                 (read-extension (language kind) (subs text 0 2) (string-value (subs text 1) loc) loc)
                 (= text "^")
-                (let [[annotation :as token] (next-token)
-                      attrs (if (= "{" annotation)
-                              (form kind token)
-                              (do
-                                (when-not (#{":dllimport" ":constructor"} annotation)
-                                  (fail loc "Expected declaration metadata"))
-                                {(keyword (subs annotation 1)) true}))
+                (let [token (next-token)
+                      annotation (when token (form kind token))
+                      validate (:metadata (language kind))
+                      attrs (if validate (validate annotation loc)
+                                (fail loc (str "Metadata is unavailable in " kind)))
                       [name end] (next-token)
-                      x (when name (atom-value name end))]
-                  (when (and (= "{" annotation) (not= #{:metal} (set (keys attrs))))
-                    (let [names (:attributes attrs)]
-                      (when-not (and (= #{:attributes} (set (keys attrs))) (vector? names) (seq names)
-                                     (every? simple-symbol? names))
-                        (fail loc "Expected ^{:attributes [name ...]}"))))
+                      x (when name (atom-value reserved name end))]
                   (when-not (simple-symbol? x) (fail loc "Expected a name after metadata"))
                   (with-meta x (merge (span loc end) attrs)))
-                :else (atom-value text loc)))
+                :else (atom-value reserved text loc)))
             (append-form [kind items [text loc :as token]]
               (if (#{"#?(" "#?@("} text)
                 (into items (select-branch kind text (group kind text loc) loc))

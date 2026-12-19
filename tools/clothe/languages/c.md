@@ -1,6 +1,6 @@
 # C
 
-C builds on [common forms](_common.md). Each block tracks its local names and indentation.
+C builds on [common forms](_common.md) and [C-family types](_c_types.md). Each block tracks its local names and indentation.
 
 ```clojure implementation
 ;; implementation
@@ -8,7 +8,8 @@ C builds on [common forms](_common.md). Each block tracks its local names and in
   "Direct C-family translations. Each block carries its own scope and indentation."
   (:require [babashka.fs :as fs]
             [clothe.reader :as reader]
-            [clothe.syntax :as s :refer [check check-fresh declaration identifier specifiers tag type-name]]
+            [clothe.syntax :as s :refer [check check-fresh identifier]]
+            [clothe.c-types :as types :refer [declaration specifiers tag type-name]]
             [clothe.common :as common]
             [clothe.compile :as clothe :refer [*dialect* *form* expr statement]]
             [clojure.string :as str]))
@@ -65,6 +66,17 @@ same spelling with their own allowed declarations and directives.
 
 ```clojure implementation
 ;; implementation
+(defn metadata [annotation loc]
+  (cond
+    (#{:dllimport :constructor} annotation) {annotation true}
+    (map? annotation)
+    (let [names (:attributes annotation)]
+      (when-not (and (= #{:attributes} (set (keys annotation))) (vector? names) (seq names)
+                     (every? simple-symbol? names))
+        (reader/fail loc "Expected ^{:attributes [name ...]}"))
+      annotation)
+    :else (reader/fail loc "Expected declaration metadata")))
+
 (defn read-directive [{:keys [id module]} [head & args] loc]
   (let [op (when (simple-symbol? head) (symbol "pp" (name head)))]
     (when-not (contains? module op)
@@ -102,16 +114,35 @@ camera.update(dt)
     (do (check (and (string? x) (re-matches #"[ -~\n\t\r]*" x)) "Expected printable ASCII" x)
         (str/replace (pr-str x) "?" "\\?"))))
 
+;; Keep reserved forms and forward references out of the host-call fallback.
+(defn external-call? [{:keys [declared]} op]
+  (and (simple-symbol? op)
+       (not (#{'defn 'var 'when 'while 'dotimes 'discard
+                   'ns 'include 'import 'enum 'defstruct 'extern 'cast 'do 'let 'loop 'recur 'return
+                   'doseq 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op))
+       (not (declared (identifier op)))))
+
+(defn valid-call? [{:keys [functions] :as ctx} op n]
+  (case op
+    (and or + * /) (<= 2 n)
+    - (pos? n)
+    (addr deref not bit-not unsigned double int float) (= n 1)
+    (bit-and bit-or bit-xor bit-shift-left bit-shift-right quot rem < > <= >= = not=) (= n 2)
+    if (= n 3)
+    (if-let [arity (get functions op)]
+      (= n arity)
+      (external-call? ctx op))))
+
 (defn call [op args]
   (check (symbol? op) "Expected a function name" *form*)
   (cond
     (namespace op)
     (do (check (not= "pp" (namespace op)) "Invalid preprocessor directive" *form*)
-        (invoke (s/scoped-name op) args))
+        (invoke (types/scoped-name op) args))
 
     (re-find #"->|\." (name op)) (invoke (variable op) args)
     :else
-    (do (check (s/valid-call? *ctx* op (count args))
+    (do (check (valid-call? *ctx* op (count args))
                (str "Invalid call " op " with " (count args) " arguments") *form*)
         (invoke (identifier op) args))))
 ```
@@ -143,14 +174,14 @@ A compound literal includes its type when used as a value.
 ```clojure implementation
 ;; implementation
 (defn cast [prefix x sep raw]
-  (let [t (s/binding-type (s/expand-type raw))]
+  (let [t (types/binding-type (types/expand-type raw))]
     (check (and (= :- sep) t (not (:struct t)) (not (:element (:pointer t))))
            "Invalid cast type" *form*)
     (str "((" prefix (type-name t) ")" (expr x) ")")))
 
 (defn aggregate-text [initializer? sep raw fields]
-  (let [item (s/expand-type raw)
-        t (or (s/struct-type item) (s/template-type item) (when (s/host-name? item) item))]
+  (let [item (types/expand-type raw)
+        t (or (types/struct-type item) (types/template-type item) (when (types/host-name? item) item))]
     (check (and (= :- sep) t (seq fields)) "Expected (init :- Type fields...)" *form*)
     (str (cond
            initializer? ""
@@ -188,7 +219,7 @@ handlers[i].update(dt)
 (declare body)
 
 (defn callable [f result params forms pad file]
-  (let [[f params] (s/signature (native?) *env* f result params *form*)
+  (let [[f params] (types/signature (native?) *env* f result params *form*)
         ctx (cond-> (assoc (dissoc *ctx* :in-loop) :return-type (tag f))
               (and (native?) (= 'defn (first *form*))) (assoc-in [:functions f] (count params)))]
     (binding [*ctx* ctx *env* (into *env* params) *pad* pad *file-path* file]
@@ -198,7 +229,7 @@ handlers[i].update(dt)
   (fn [sep result params & forms]
     (check (and (= :- sep) (vector? params) (seq forms)) "Expected a closure signature and body" *form*)
     (let [[f args code] (callable (first *form*) result params forms (deeper) nil)]
-      (str (signature (type-name (tag f)) (str/join ", " (map #(declaration :c %) args)))
+      (str (signature (type-name (tag f)) (str/join ", " (map #(declaration %) args)))
            " {\n" code *pad* "}"))))
 
 (defn indirect [x path & args]
@@ -263,27 +294,27 @@ int square(int x) {
     (check (or table (native?) (not (or (:arc (meta x)) (:template t) (:pointer t)
                                        (:reference t) (:callback t))))
            "Expected a native-only module" x)
-    (str (specifiers source) (declaration (target) x) " = " (initializer table value source) ";")))
+    (str (specifiers source) (declaration x) " = " (initializer table value source) ";")))
 
 (defn storage [form]
   (let [[_ x sep raw values] form
-        spec (when (= :- sep) (s/expand-type raw))]
+        spec (when (= :- sep) (types/expand-type raw))]
     (cond
       (and (= 5 (count form)) (vector? spec))
-      (let [t (s/array-type spec)]
-        (check (and (#{:c :metal} (target)) (simple-symbol? x) (not (tag x))) "Expected native array" form)
+      (let [t (types/array-type spec)]
+        (check (and (:array-initializers? *dialect*) (simple-symbol? x) (not (tag x))) "Expected native array" form)
         [x (local form (vary-meta x assoc :tag t) values t)])
 
       (and (= 4 (count form)) (= :- sep))
-      (let [[x spec] (s/storage-type x spec)
-            t (if (vector? spec) (s/array-type spec true)
-                (or (when (native?) (s/callback-type spec)) (s/binding-type spec)))]
+      (let [[x spec] (types/storage-type x spec)
+            t (if (vector? spec) (types/array-type spec true)
+                (or (when (native?) (types/callback-type spec)) (types/binding-type spec)))]
         (check (and (simple-symbol? x) t (not= 'void t) (not (tag x))) "Expected a storage declaration" form)
         (check-fresh *env* x)
-        [x (str (specifiers form) (declaration (target) (vary-meta x assoc :tag t)) ";")])
+        [x (str (specifiers form) (declaration (vary-meta x assoc :tag t)) ";")])
 
       :else
-      (let [[x value] (s/single-binding (target) (rest form) form)]
+      (let [[x value] (types/single-binding (rest form) form)]
         [x (local form x value nil)]))))
 ```
 
@@ -343,9 +374,9 @@ for (int i = 0; i < 3; ++i) {
                               (let [[x sep spec bound & more] items]
                                 (check (and (native?) (= sep :-) bound (zero? (mod (count items) 4)))
                                        "Expected [item :- type, collection]" *form*)
-                                [x (s/expand-type spec) bound more])
-                              (s/take-binding (target) items *form*))
-        t (if range? (or (s/reference-type spec) (s/binding-type spec)) (or (s/type-spelling spec) spec))
+                                [x (types/expand-type spec) bound more])
+                              (types/take-binding items *form*))
+        t (if range? (or (types/reference-type spec) (types/binding-type spec)) (or (types/type-spelling spec) spec))
         _ (check (and (simple-symbol? x)
                       (if range? (and t (not= 'void t) (not (tag x)))
                         (and (or (simple-symbol? t) (:spelling t))
@@ -355,7 +386,7 @@ for (int i = 0; i < 3; ++i) {
         i (identifier x)
         old? (and (not range?) (:gnu89? *ctx*))
         header (if range?
-                 (str (declaration :c (vary-meta x assoc :tag t)) " : " (expr bound))
+                 (str (declaration (vary-meta x assoc :tag t)) " : " (expr bound))
                  (str (when-not old? (str (type-name t) " ")) i " = 0; " i " < "
                       (if (symbol? bound) (identifier bound) (:text bound)) "; ++" i))
         pad (if old? (deeper) *pad*)]
@@ -517,7 +548,7 @@ int down(int n) {
 ;; implementation
 (defn loop-binding [[_ items _ :as form]]
   (check (and (native?) (= 3 (count form)) (vector? items)) "Expected one loop binding and body" form)
-  (let [[x value] (s/single-binding :c items form)]
+  (let [[x value] (types/single-binding items form)]
     (check-fresh *env* x)
     [x value]))
 
@@ -589,7 +620,7 @@ int choose(int visible) {
 (defn scoped [form returning? wrap?]
   (let [[items & forms] (if (= 'do (first form)) (cons [] (rest form)) (rest form))]
     (check (and (vector? items) (seq forms)) "Invalid let" form)
-    (let [pairs (s/bindings (target) items form)
+    (let [pairs (types/bindings items form)
           code (binding [*pad* (if wrap? (deeper) *pad*)]
                  (loop [env *env*, [[x value] & more] pairs, text ""]
                    (if x
@@ -601,7 +632,7 @@ int choose(int visible) {
   (loop [env *env*, [raw & more :as remaining] forms, lines []]
     (if-not (seq remaining)
       (apply str lines)
-      (let [form (s/declaration-form raw)
+      (let [form (types/declaration-form raw)
             op (when (seq? form) (first form))
             returning (when-not more result-name)
             [x code]
@@ -628,14 +659,14 @@ int choose(int visible) {
     {:function f :arity (count args)
      :code (str (line-directive *file-path* *form*)
                 (when (:constructor (meta id)) "__attribute__((constructor)) ")
-                (specifiers *form*) (s/prototype (target) id args) " {\n" code "}\n")}))
+                (specifiers *form*) (types/prototype id args) " {\n" code "}\n")}))
 
 (defn check-call [[op :as form]]
   (when (native?)
     (check (and (symbol? op)
                 (not (#{'objc/block 'cpp/lambda 'objc/bridge 'get 'get-in 'init} op))
                 (or (namespace op) (re-find #"->|\." (name op)) (#{'call 'call-in} op)
-                    ((:functions *ctx*) op) (s/external-call? *ctx* op)))
+                    ((:functions *ctx*) op) (external-call? *ctx* op)))
            "Expected a function call" form)))
 ```
 
@@ -761,16 +792,16 @@ Count size(void);
 ;; implementation
 (defn type-alias [id sep raw]
   (check (and (simple-symbol? id) (= :- sep)) "Expected (typedef Name :- type)" *form*)
-  (str "typedef " (declaration (target) (first (s/typed-names *form* [id sep raw]))) ";\n"))
+  (str "typedef " (declaration (first (types/typed-names *form* [id sep raw]))) ";\n"))
 
 (defn forward [arg sep type & args]
   (check (and (= :- sep) (or (empty? args) (and (= 1 (count args)) (vector? (first args)))))
          "Expected (declare name :- type) with an optional parameter vector" *form*)
   (let [decl (if-let [params (first args)]
-               (let [[f params] (s/callable-signature arg type params)]
+               (let [[f params] (types/callable-signature arg type params)]
                  (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" *form*)
-                 (s/prototype (target) f params))
-               (declaration (target) (first (s/typed-names *form* (rest *form*) true))))]
+                 (types/prototype f params))
+               (declaration (first (types/typed-names *form* (rest *form*) true))))]
     (str (specifiers *form*) (when (:dllimport (meta arg)) "__declspec(dllimport) ") decl ";\n")))
 
 (defn assertion [test & args]
@@ -800,18 +831,18 @@ static int count = 0;
 (defn global-variable [arg & more]
   (let [initialized? (not= 2 (count more))
         table? (and (:array-initializers? *dialect*) (= 3 (count more)) (= :- (first more))
-                    (vector? (s/expand-type (second more))))
+                    (vector? (types/expand-type (second more))))
         [x value] (cond
-                    table? [(first (s/typed-names *form* (take 3 (rest *form*)))) (last more)]
-                    initialized? (s/single-binding (target) (rest *form*) *form*)
-                    :else [(first (s/typed-names *form* (rest *form*) true)) nil])
+                    table? [(first (types/typed-names *form* (take 3 (rest *form*)))) (last more)]
+                    initialized? (types/single-binding (rest *form*) *form*)
+                    :else [(first (types/typed-names *form* (rest *form*) true)) nil])
         t (tag x)]
     (check (and (= arg x) (not= t 'void)) "Expected a native storage declaration" *form*)
     (when-let [validate (:check-global *dialect*)] (validate x))
     (when (some #{:constexpr} (:specifiers (meta *form*)))
       (check initialized? "Expected a constexpr initializer" *form*))
     {:globals [arg]
-     :code (str (specifiers *form*) (declaration (target) x)
+     :code (str (specifiers *form*) (declaration x)
                 (when initialized? (str " = " (initializer (when table? t) value *form*)))
                 ";\n")}))
 ```
@@ -839,15 +870,15 @@ enum { Left, Right = 2 };
 ```clojure implementation
 ;; implementation
 (defn structure [arg fields]
-  (let [spec (s/expand-type arg)
-        alias (s/typedef-name spec)
+  (let [spec (types/expand-type arg)
+        alias (types/typedef-name spec)
         tag (or alias spec)]
     (check (and (simple-symbol? tag) (vector? fields) (seq fields))
            "Expected (defstruct name [field :- type ...])" *form*)
-    (let [members (s/typed-names *form* fields)]
+    (let [members (types/typed-names *form* fields)]
       (check (apply distinct? (map identifier members)) "Duplicate struct field" *form*)
       (str (if alias "typedef struct" (str "struct " (identifier tag))) " {\n"
-           (apply str (for [x members] (str "    " (declaration (target) x) ";\n")))
+           (apply str (for [x members] (str "    " (declaration x) ";\n")))
            "}" (when alias (str " " (identifier alias))) ";\n"))))
 
 (defn enum-entry [entry]
@@ -882,7 +913,7 @@ __declspec(dllimport) int load(void);
 ;; implementation
 (defn check-metadata [{:keys [members constructors? native?]} forms]
   (doseq [raw (mapcat members forms)
-          :let [form (s/declaration-form raw)]
+          :let [form (types/declaration-form raw)]
           x (tree-seq coll? seq form)
           :when (or (:dllimport (meta x)) (:constructor (meta x)))]
     (if (:dllimport (meta x))
@@ -901,6 +932,10 @@ __declspec(dllimport) int load(void);
       (flag-condition test)
       (check-metadata language (concat (branch-forms yes) (branch-forms no))))
     (check-metadata language forms)))
+
+(defn prepare [forms options]
+  (check (not (contains? options :native-types)) "Use Name* for a native pointer or (> Name struct *) for a struct tag" :native-types)
+  (map types/declaration-form forms))
 
 (defn native-module? [forms]
   (or (and (= 1 (count forms)) (seq? (first forms)) (= 'pp/if (ffirst forms)))
@@ -942,10 +977,13 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
   {:id :c
    :target :c
    :native? true
+   :unsigned-type 'unsigned :float-type 'double
    :constructors? true
    :array-initializers? true
    :members vector
-   :prepare s/declaration-form
+   :prepare prepare
+   :metadata metadata
+   :reader-errors {"pp" "Write a preprocessor directive as #(...)"}
    :check-module check-module
    :valid-module? native-module?
    :include-pattern #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.(?:h|inc))?"
@@ -970,7 +1008,7 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
 
 (defn shader [id callee]
   (assoc dialect
-         :id id :target id :native? false :constructors? false
+         :id id :target id :float-type 'float :native? false :constructors? false
          :expressions expressions
          :module {'defn function 'var shader-variable 'pp/include include-file
                   'pp/_include shader-include 'pp/define define 'pp/undef undefine}
