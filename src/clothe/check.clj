@@ -1919,11 +1919,25 @@ int main(void) {
                             "(defn using-namespace :- int [] 1)
                              (defn f :- int [] (using-namespace))")
                            "return using_namespace();"))
+    (doseq [kind [:c :m :metal :glsl], op '[yield await]]
+      (let [error (failure #(compile-one kind (str "(" op " x)")))]
+        (assert (= op (first (:form (ex-data error)))) [kind op])))
+    (doseq [kind [:cpp :mm :h]]
+      (let [emit #(compiler/compile-source (compiler/dialect kind) %)]
+        (assert (str/includes? (emit "(defn f :- Stream [] (await (ready)) (yield 1))")
+                               "co_await ready();\n    co_yield 1;"))
+        (assert (str/includes? (emit "(defn f :- Task [] (await (load)))") "co_return (co_await load());"))
+        (assert (str/includes? (emit "(defn f :- Stream [] (yield 1) (return))") "co_return;"))
+        (assert (str/includes? (emit "(defn f :- int [] (run (cpp/lambda :- Stream [] (yield 1))) 2)")
+                               "return 2;"))))
     (assert (= common/core-forms (set (filter simple-symbol? compiler/reserved))))
     (let [swift (spec/load-spec (compiler/language-file "swift.md"))
           custom (update swift :statements dissoc 'when)
           source "(defn f :- void [] (when ready (draw)))"
           error (failure #(compiler/compile-source custom source))]
+      (assert (= "(await load())\n" (compiler/compile-source swift "(await (load))")))
+      (assert (= "yield is unavailable in swift"
+                 (ex-message (failure #(compiler/compile-source swift "(yield x)")))))
       (assert (= "when is unavailable in swift" (ex-message error)))
       (assert (= '(when ready (draw)) (:form (ex-data error))))
       (assert (str/includes? (compiler/compile-source custom "(defn f :- void [] (draw))") "draw()")))

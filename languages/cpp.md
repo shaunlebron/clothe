@@ -9,7 +9,7 @@ Start with [C](c.md) and extend its handler maps.
             [clothe.common :as common]
             [clothe.reader :as reader]
             [clojure.string :as str]
-            [clothe.compile :refer [*dialect* *form*]]
+            [clothe.compile :refer [*dialect* *form* expr]]
             [clothe.c-types :as types]
             [clothe.syntax :as s :refer [check identifier]]))
 ```
@@ -20,6 +20,7 @@ Start with [C](c.md) and extend its handler maps.
 - [Scoped names and templates](#scoped-names-and-templates)
 - [References](#references)
 - [Type aliases](#type-aliases)
+- [Coroutines](#coroutines)
 - [Allocation, lambdas and ranges](#allocation-lambdas-and-ranges)
 
 ## Namespaces
@@ -156,6 +157,44 @@ using Count = unsigned;
     [form]))
 ```
 
+## Coroutines
+
+In C++20 a coroutine returns through its promise. A final `yield` suspends
+and then falls through. A final value produces `co_return`. Nested lambdas
+and Objective-C blocks have their own return rules.
+
+```clojure input
+;; input
+(defn events :- Stream []
+  (await (ready))
+  (yield 42))
+```
+
+```cpp output
+// output
+Stream events(void) {
+    co_await ready();
+    co_yield 42;
+}
+```
+
+```clojure implementation
+;; implementation
+(defn coroutine-returns [forms]
+  (letfn [(suspends? [x]
+            (cond
+              (vector? x) (some suspends? x)
+              (seq? x) (case (first x)
+                         (yield await) true
+                         (cpp/lambda objc/block) false
+                         (some suspends? (rest x)))))]
+    (when (some suspends? forms)
+      {:keyword "co_return" :tail-statements '#{yield return}})))
+
+(defn suspend [op]
+  (fn [value] (str op " " (expr value) ";")))
+```
+
 ## Allocation, lambdas and ranges
 
 Capture by value and put the result type after the parameter list.
@@ -189,14 +228,17 @@ new Point<float>(x, y)
   (-> c/dialect
       with-generics
       (assoc :check-call (fn [[op :as form]] (when-not (common/generic? op) (c/check-call form))))
-      (assoc :id :cpp :members members
+      (assoc :id :cpp :members members :returns coroutine-returns
              :scoped-name scoped-name :type-application template-type
              :binding-ops {'& reference-type})
       (assoc-in [:module 'using] using-type)
       (assoc-in [:module 'cpp/namespace] cpp-namespace)
-      (assoc-in [:statements 'doseq] c/iteration)
+      (update :statements merge {'doseq c/iteration
+                                 'yield (suspend "co_yield")
+                                 'await (suspend "co_await")})
       (update :expressions merge
-              {'cpp/lambda (c/closure (fn [result args] (str "[=](" args ") -> " result)))
+              {'await (fn [x] (str "(co_await " (expr x) ")"))
+               'cpp/lambda (c/closure (fn [result args] (str "[=](" args ") -> " result)))
                'cpp/new (fn [t & args] (c/invoke (str "new " (cpp-type-id t)) args))})))
 
 dialect

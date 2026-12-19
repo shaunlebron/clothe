@@ -249,8 +249,10 @@ in their Metal branches. Hosts expand includes without rewriting shader code.
 
 The [core vocabulary](languages/_common.md#core-vocabulary) lists the
 unqualified names reserved across languages. Languages supply their own
-handlers. A missing core form is an error, since treating a control form
-as a call could evaluate a branch that should have been skipped.
+handlers. A language can omit any core form. Only using an unsupported
+form is an error. For example, Swift supports `(await (load))` while
+`(yield value)` is unavailable in its current grammar. C++20 coroutines
+use both forms. Neither form requires a language prefix.
 
 Prefer qualified names for language-specific extensions such as
 `objc/bridge` and `cpp/namespace`. These names stay reserved when another

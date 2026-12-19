@@ -27,8 +27,8 @@ These unqualified names belong to Clothe in every language. Each language
 chooses its own syntax and implementation. If a form is unavailable, report
 an error instead of calling a host function with the same name.
 
-For example, `(when ready (draw))` controls whether `draw` runs. An ordinary
-call would evaluate its arguments first.
+The set reserves names only. A language can implement either, both or
+neither of `yield` and `await`. Check support when the form is used.
 
 ```clojure implementation
 ;; implementation
@@ -36,6 +36,7 @@ call would evaluate its arguments first.
   '#{ns defn let var do
      if when cond
      while dotimes loop recur break continue return
+     yield await
      get get-in set! set-in!
      + - * / rem
      = not= < <= > >=

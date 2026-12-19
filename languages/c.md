@@ -271,9 +271,13 @@ handlers[i].update(dt)
 ;; implementation
 (declare body)
 
+(defn return-keyword []
+  (get-in *ctx* [:returns :keyword] "return"))
+
 (defn callable [f result params forms pad file]
   (let [[f params] (types/signature (native?) *env* f result params *form*)
-        ctx (cond-> (assoc (dissoc *ctx* :in-loop) :return-type (tag f))
+        ctx (cond-> (assoc (dissoc *ctx* :in-loop) :return-type (tag f)
+                           :returns (when-let [select (:returns *dialect*)] (select forms)))
               (and (native?) (= 'defn (first *form*))) (assoc-in [:functions f] (count params)))]
     (binding [*ctx* ctx *env* (into *env* params) *pad* pad *file-path* file]
       [f params (body forms (when-not (= 'void (tag f)) f))])))
@@ -557,8 +561,10 @@ while (ready) {
    'break loop-control
    'continue loop-control
    'return (fn [& args]
-             (check (= (if (= 'void (:return-type *ctx*)) 0 1) (count args)) "Invalid return" *form*)
-             (str "return" (when (seq args) (str " " (expr (first args)))) ";"))
+             (check (if (:returns *ctx*) (<= (count args) 1)
+                      (= (if (= 'void (:return-type *ctx*)) 0 1) (count args)))
+                    "Invalid return" *form*)
+             (str (return-keyword) (when (seq args) (str " " (expr (first args)))) ";"))
    'asm (fn [& args]
           (let [volatile? (= :volatile (first args))
                 lines (if volatile? (rest args) args)]
@@ -604,7 +610,7 @@ int down(int n) {
 
 ;; Keep a pure tail as an expression until a recur or declaration needs statements.
 (defn returning [result]
-  (if (string? result) result (str *pad* "return " (expr (:value result)) ";\n")))
+  (if (string? result) result (str *pad* (return-keyword) " " (expr (:value result)) ";\n")))
 
 (defn loop-tail [x form]
   (case (when (seq? form) (first form))
@@ -632,7 +638,7 @@ int down(int n) {
            (binding [*env* (conj *env* x) *pad* (deeper)]
              (returning (loop-tail x (last form))))
            *pad* "}"))
-    (str "return " (expr form) ";")))
+    (str (return-keyword) " " (expr form) ";")))
 ```
 
 ## Functions and scope
@@ -683,7 +689,7 @@ int choose(int visible) {
     (if-not (seq remaining)
       (apply str lines)
       (let [op (when (seq? form) (first form))
-            returning (when-not more result-name)
+            returning (when-not (or more (contains? (:tail-statements (:returns *ctx*)) op)) result-name)
             [x code]
             (binding [*env* env]
               (cond
