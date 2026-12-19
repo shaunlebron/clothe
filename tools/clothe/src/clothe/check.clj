@@ -17,6 +17,10 @@
 (defn fails? [f]
   (try (f) false (catch clojure.lang.ExceptionInfo _ true)))
 
+;;——————————————————————————————————————————————————————————————————————————————
+;; Markdown examples and fragment emission
+;;——————————————————————————————————————————————————————————————————————————————
+
 (defn example-output [dialect {:keys [context text]}]
   (if-not context
     (compiler/compile-source dialect text)
@@ -90,6 +94,10 @@
                  "(get-in x i)" "(var x (lookup)) x" "(if ready x)"]]
       (assert (fails? #(emit custom (str "(defn f :- int [] " bad ")"))) bad))))
 
+;;——————————————————————————————————————————————————————————————————————————————
+;; Fragments in native hosts
+;;——————————————————————————————————————————————————————————————————————————————
+
 (defn host-test [dir id prelude main command]
   (let [config (compiler/language-file (str (name id) ".md"))
         d (spec/load-spec config)
@@ -152,6 +160,10 @@
      precondition(sum_squares(4) == 14 && sum_squares(-1) == 0 && positive_root(-1) == 0)
      precondition(abs(flex_latitude(1, 0.5) - (atan(sinh(1.0)) + 1)/2) < 1e-12)"
     ["swiftc" "-warnings-as-errors" "-module-cache-path" (str (fs/path dir "cache"))]))
+
+;;——————————————————————————————————————————————————————————————————————————————
+;; File formats and modules
+;;——————————————————————————————————————————————————————————————————————————————
 
 (defn run [env & args]
   (apply p/shell {:shutdown p/destroy :extra-env env :out :string} (map str args)))
@@ -242,6 +254,10 @@
     (let [result (invoke)]
       (assert (and (zero? (:exit result)) (empty? (:out result)))))
     (println "Verified module output selection, native compilation and unchanged rebuilds")))
+
+;;——————————————————————————————————————————————————————————————————————————————
+;; Native blocks and member access
+;;——————————————————————————————————————————————————————————————————————————————
 
 (defn native-block-tests [dir]
   (let [src (fs/file dir "blocks.h.clo")
@@ -364,6 +380,10 @@
         (let [{:keys [exit err]} (p/shell {:continue true :err :string :shutdown p/destroy}
                                          "clang" "-x" lang "-fsyntax-only" (str client))]
           (assert (and (pos? exit) (str/includes? err "fields.h.clo:3:")) err))))))
+
+;;——————————————————————————————————————————————————————————————————————————————
+;; Native calls and declarations
+;;——————————————————————————————————————————————————————————————————————————————
 
 (defn native-call-tests [dir]
   (let [source (fs/file dir "calls.h.clo")
@@ -961,6 +981,10 @@ int main(void) {
       (doseq [{:keys [code]} (compiler/compile-module module "calls.clo" {:standalone true})]
         (assert (str/includes? code "return unknown();") code)))))
 
+;;——————————————————————————————————————————————————————————————————————————————
+;; Host integration
+;;——————————————————————————————————————————————————————————————————————————————
+
 (defn host-tests [dir]
   (let [emit #(-> (compiler/read-module (str "(ns host.h {:outputs [:h] " %1 "})\n" %2))
                   (compiler/compile-module "host.h.clo" {:standalone true}) first :code)
@@ -1277,6 +1301,10 @@ int main(void) {
                  "(defn f :- Pair [] (init :- Pair))"]]
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
 
+;;——————————————————————————————————————————————————————————————————————————————
+;; Reader and literals
+;;——————————————————————————————————————————————————————————————————————————————
+
 (defn reader-tests []
   (doseq [kind [:c :cpp :m :mm :h]]
     (assert (= '[(deref p) (addr row) **] (read-forms "*p &row **" kind))))
@@ -1401,6 +1429,10 @@ int main(void) {
     (doseq [fragment ["auto x = compute();" "unsigned i = 0; i < 8U" "int j = 0; j < 4" "int k = 0; k < count"]]
       (assert (str/includes? code fragment) code))))
 
+;;——————————————————————————————————————————————————————————————————————————————
+;; Dependencies and directives
+;;——————————————————————————————————————————————————————————————————————————————
+
 (defn dependency-tests []
   (assert (= "#define ENTRY fn_12\n\n#define OFFSET 0x00a0u\n\n#define ENABLED 1\n\n#define OPTION \"NAME\"\n"
              (compiler/emit :c (read-forms
@@ -1437,6 +1469,10 @@ int main(void) {
   (doseq [bad ["(pp/when X (f))" "(include \"host.h\")"]]
     (assert (try (compiler/emit :c (read-forms (str bad " (defn f :- int [] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo _ true)) bad)))
+
+;;——————————————————————————————————————————————————————————————————————————————
+;; Invalid programs
+;;——————————————————————————————————————————————————————————————————————————————
 
 (defn negative-tests []
   (doseq [[target body] [[:c "(var x (sin 1.0)) x"]
@@ -1637,6 +1673,10 @@ int main(void) {
                  (catch clojure.lang.ExceptionInfo _ true))
             (str "Accepted invalid source " input))))
 
+;;——————————————————————————————————————————————————————————————————————————————
+;; Projects and independent outputs
+;;——————————————————————————————————————————————————————————————————————————————
+
 (defn project-tests [dir]
   ;; The tool and the project can be installed in unrelated directories.
   (let [root (fs/create-dirs (fs/path dir "sample project"))
@@ -1698,6 +1738,10 @@ int main(void) {
       (assert (str/includes? code (if (= kind :h)
                                     "offset(scale(x, count), 2.0)"
                                     "offset(scale(x, gain), 2.0)")) code))))
+
+;;——————————————————————————————————————————————————————————————————————————————
+;; Shader composition and targets
+;;——————————————————————————————————————————————————————————————————————————————
 
 (defn shader-composition-tests []
   (let [glsl (compiler/dialect :glsl)
@@ -1776,6 +1820,10 @@ int main(void) {
                     "(ns shader {:outputs [:metal :glsl]}) (defn f :- float [] (discard))"]]
       (assert (try (compile-one source) false (catch clojure.lang.ExceptionInfo _ true))))))
 
+;;——————————————————————————————————————————————————————————————————————————————
+;; Conditionals and member access
+;;——————————————————————————————————————————————————————————————————————————————
+
 (defn cond-tests []
   (let [emit #(compiler/emit :c (read-forms %) {})]
     (assert (= (emit "(defn f :- int [x :- int] (cond (< x 0) -1 (> x 0) 1 :else 0))")
@@ -1798,6 +1846,10 @@ int main(void) {
         (let [error (try (emit d body) nil (catch clojure.lang.ExceptionInfo e e))]
           (assert (= (str "Pointer member access is unavailable in " (:id d)) (ex-message error)) body)
           (assert (:col (meta (:form (ex-data error)))) body))))))
+
+;;——————————————————————————————————————————————————————————————————————————————
+;; Language boundaries
+;;——————————————————————————————————————————————————————————————————————————————
 
 (defn type-boundary-tests []
   (let [emit (fn [kind source] (compiler/emit kind (read-forms source kind) {}))
@@ -1883,6 +1935,10 @@ int main(void) {
       (with-redefs [compiler/dialects (update-in compiler/dialects [:cpp :statements] dissoc 'when)]
         (assert (= expected (compile-one :c body)))
         (assert (= 'when (first (:form (ex-data (failure #(compile-one :cpp body)))))))))))
+
+;;——————————————————————————————————————————————————————————————————————————————
+;; Conversions and assignments
+;;——————————————————————————————————————————————————————————————————————————————
 
 (defn conversion-tests [dir]
   ;; A host may define these names itself. The compiler never chooses a vector helper.
@@ -2007,6 +2063,10 @@ int main(void) {
                                         "clang" "-std=c99" "-fsyntax-only" (str source))]
         (assert (and (pos? exit) (re-find #"const|assignable" err)) err)))))
 
+;;——————————————————————————————————————————————————————————————————————————————
+;; Declaration specifiers and aliases
+;;——————————————————————————————————————————————————————————————————————————————
+
 (defn specifier-tests []
   (let [source "(ns test.h {:outputs [:h]})
                 (declare :extern \"C\" :API read-count :- int [])
@@ -2062,6 +2122,10 @@ int main(void) {
       (assert (str/includes? output "real f(real x)") output)
       (assert (str/includes? output "return blend(x, 2.0);") output)
       (assert (str/includes? output "#undef blend") output))))
+
+;;——————————————————————————————————————————————————————————————————————————————
+;; Test runner
+;;——————————————————————————————————————————————————————————————————————————————
 
 (defn check! [dir]
   (spec-tests dir)
