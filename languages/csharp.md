@@ -148,6 +148,18 @@ class Sample {
 
 ## Expressions
 
+Repeated addition folds left, preserving the order of numeric operations and
+string concatenation.
+
+```clojure input expression
+;; input expression
+(+ "frame " id " ready")
+```
+```csharp output
+// output
+(("frame " + id) + " ready")
+```
+
 ```clojure input expression
 ;; input expression
 (FlexPrepare id (out frame))
@@ -181,13 +193,16 @@ FlexPrepare(id, out frame)
 
 (def expressions
   (merge
-    (into {} (for [[op token] '{+ "+" * "*" / "/" rem "%" = "==" not= "!="
+    (into {} (for [[op token] '{* "*" / "/" rem "%" = "==" not= "!="
                                < "<" > ">" <= "<=" >= ">=" and "&&" or "||"
                                bit-or "|" bit-and "&" bit-shift-left "<<"}]
                [op (partial binary token)]))
     (into {} (for [[op token] '{set! "=" += "+=" -= "-=" *= "*=" div! "/=" bit-and! "&="}]
                [op (partial infix token)]))
-    {'- (fn ([x] (str "(-" (expr x) ")")) ([a b] (binary "-" a b)))
+    {'+ (fn [a b & more]
+          (reduce (fn [left x] (str "(" left " + " (expr x) ")"))
+                  (binary "+" a b) more))
+     '- (fn ([x] (str "(-" (expr x) ")")) ([a b] (binary "-" a b)))
      'not #(str "(!" (expr %) ")")
      'bit-not #(str "(~" (expr %) ")")
      'cs/inc #(str (expr %) "++")
