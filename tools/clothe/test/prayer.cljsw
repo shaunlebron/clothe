@@ -1,0 +1,57 @@
+;; Headless AppKit acceptance example adapted from Sqwift's examples/prayer.swift.
+(import AppKit)
+
+(defstruct Cross
+  [^:var titleHalf :- CGFloat, ^:var titleY :- CGFloat
+   ^:var beamHalf :- CGFloat, ^:var beamY :- CGFloat
+   ^:var footHalf :- CGFloat, ^:var footLeftY :- CGFloat
+   ^:var footRightY :- CGFloat, ^:var footThick :- CGFloat]
+  (swift* "static let height: CGFloat = 10")
+  (swift* "static let large = Cross(titleHalf: 1.5, titleY: 8, beamHalf: 2.5, beamY: 6,
+                          footHalf: 1.5, footLeftY: 3, footRightY: 1.5, footThick: 1)")
+  (swift* "static let small = Cross(titleHalf: 1.875, titleY: 7.9375, beamHalf: 3.75, beamY: 5.75,
+                          footHalf: 1.875, footLeftY: 3.53125, footRightY: 2.21875, footThick: 1.06)")
+
+  (^:static at [height :- CGFloat :-> Cross]
+    (let [x (min (max (/ (log (/ height 16)) (log (/ 96 16))) 0) 1)
+          t (* x x (- 3 (* 2 x)))
+          s small l large]
+      (defn mix [_ a :- CGFloat, _ b :- CGFloat :-> CGFloat]
+        (+ a (* (- b a) t)))
+      (Cross :titleHalf (mix s.titleHalf l.titleHalf) :titleY (mix s.titleY l.titleY)
+             :beamHalf (mix s.beamHalf l.beamHalf) :beamY (mix s.beamY l.beamY)
+             :footHalf (mix s.footHalf l.footHalf) :footLeftY (mix s.footLeftY l.footLeftY)
+             :footRightY (mix s.footRightY l.footRightY) :footThick (mix s.footThick l.footThick))))
+
+  (prop width :- CGFloat (* 2 beamHalf))
+
+  (path [:-> NSBezierPath]
+    (let [mid beamHalf h (/ footThick 2) path (NSBezierPath)]
+      (path.appendRect (NSRect :x (- mid 0.5) :y 0 :width 1 :height Cross.height))
+      (path.appendRect (NSRect :x (- mid titleHalf) :y titleY :width (* 2 titleHalf) :height 1))
+      (path.appendRect (NSRect :x 0 :y beamY :width width :height 1))
+      (path.move :to (NSPoint :x (- mid footHalf) :y (- footLeftY h)))
+      (path.line :to (NSPoint :x (+ mid footHalf) :y (- footRightY h)))
+      (path.line :to (NSPoint :x (+ mid footHalf) :y (+ footRightY h)))
+      (path.line :to (NSPoint :x (- mid footHalf) :y (+ footLeftY h)))
+      (path.close)
+      path)))
+
+(defclass Backdrop :- NSView []
+  (swift* "var drawContent: (CGContext) -> Void = { _ in }")
+  (^:override draw [_ dirtyRect :- NSRect]
+    (guard :let [ctx NSGraphicsContext.current?.cgContext] :else (return))
+    (drawContent ctx)))
+
+^@MainActor
+(defclass StatusTarget :- NSObject []
+  ^@objc (choosePrayer [_ sender :- NSMenuItem] (print sender.title)))
+
+(def action (selector StatusTarget/choosePrayer [_]))
+(precondition (= (NSStringFromSelector action) "choosePrayer:"))
+(precondition (= (get (Cross.at :height 16) .width) 7.5))
+(precondition (= (get (Cross.at :height 96) .width) 5))
+(def middle (Cross.at :height (sqrt (* 16 96))))
+(precondition (< (abs (- middle.width 6.25)) 1e-10))
+(def bounds (get (middle.path) .bounds))
+(precondition (and (= bounds.width middle.width) (= bounds.height Cross.height)))

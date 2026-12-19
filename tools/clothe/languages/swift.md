@@ -7,7 +7,7 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 (ns clothe.swift
   (:require [clojure.string :as str]
             [clothe.common :as common :refer [block braces identifier type-name]]
-            [clothe.compile :refer [expr require-form statement *form* *dialect*]]
+            [clothe.compile :refer [expr require-form statement definition *form* *dialect*]]
             [clothe.reader :as reader]))
 ```
 
@@ -20,7 +20,8 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 - [Structs, classes and enums](#structs-classes-and-enums)
 - [Patterns and iteration](#patterns-and-iteration)
 - [Conditional queries](#conditional-queries)
-- [Control flow](#control-flow)
+- [Fragment emission](#fragment-emission)
+  - [Control flow](#control-flow)
 
 ## Types, values and bindings
 
@@ -435,12 +436,16 @@ struct Cross: Equatable {
   (cond
     (#{:static :var :override :required :convenience :mutating} annotation) {annotation true}
     (and (symbol? annotation) (str/starts-with? (str annotation) "@")) {:attribute (str annotation)}
-    (and (map? annotation) (every? #{:captures :objc :static :override :var} (keys annotation))) annotation
+    (and (map? annotation) (every? #{:swift-attributes :captures :objc :static :override :var} (keys annotation))
+         (or (not (contains? annotation :swift-attributes))
+             (and (vector? (:swift-attributes annotation))
+                  (every? string? (:swift-attributes annotation))))) annotation
     :else (reader/fail loc "Expected Swift modifiers, captures or an attribute")))
 
 (defn modifiers [form id]
   (let [attrs (merge (meta form) (meta id))]
-    (str (when (:objc attrs) "@objc ")
+    (str (apply str (map #(str % " ") (:swift-attributes attrs)))
+         (when (:objc attrs) "@objc ")
          (when-let [attr (:attribute attrs)] (str attr " "))
          (apply str (for [k [:override :required :convenience :static :mutating] :when (attrs k)]
                       (str (name k) " "))))))
@@ -680,7 +685,14 @@ if case let text as String = item, (!text.isEmpty) {
                            (block no)))))))
 ```
 
-## Control flow
+## Fragment emission
+
+Top-level Swift code may mix declarations and statements. Compile a file with
+`bb compile languages/swift.md file.cljsw` from the Clothe directory.
+Use `^@objc` on a method or the equivalent `^{:swift-attributes ["@objc"]}`.
+The target Swift compiler checks availability, types and overloads.
+
+### Control flow
 
 ```clojure input statement
 ;; input statement
@@ -698,6 +710,15 @@ if ready {
 
 ```clojure implementation
 ;; implementation
+(defn fragment [forms]
+  (str (str/join "\n\n"
+         (for [form forms]
+           (cond
+             (not (seq? form)) (expr form)
+             (get-in *dialect* [:module (first form)]) (definition form)
+             :else (statement form))))
+       "\n"))
+
 {:id :swift
  :identifier variable
  :literal literal
@@ -709,9 +730,12 @@ if ready {
  :scope "do "
  :types '{void "Void" int "Int" double "Double" float "Float" bool "Bool"}
  :metadata metadata
- :module {'import (fn [id] (str "import " (variable id))) 'def global 'swift* raw
+ :fragment fragment
+ :module {'import (fn [id] (str "import " (variable id)))
+          'def (fn [x & more] (str (modifiers *form* x) (apply global x more)))
+          'swift* raw
           'deftypealias alias-decl
-          'defn functions
+          'defn (fn [f & more] (str (modifiers *form* f) (apply functions f more)))
           'defstruct (declaration 'struct)
           'defclass (declaration 'class)
           'defenum (declaration 'enum)
@@ -726,6 +750,7 @@ if ready {
  :statements
  (merge common/statements
         {'let let-block
+         'defn functions
          'if conditional
          'when (fn [test & forms] (str "if " (conditions test) " " (block forms)))
          'while (fn [test & forms] (str "while " (conditions test) " " (block forms)))

@@ -82,14 +82,20 @@
            values.isEmpty (return 0)
            :else (return 1)))")
 
+(defn compile-and-run! [dir id code]
+  (let [source (fs/file dir (str id ".swift"))
+        exe (fs/file dir id)]
+    (spit source code)
+    (p/shell {:shutdown p/destroy} "swiftc" "-warnings-as-errors" "-module-cache-path"
+             (str (fs/path dir "cache")) (str source) "-o" (str exe))
+    (p/shell {:shutdown p/destroy} (str exe))))
+
 (defn check! [dir]
   (let [path (compiler/language-file "swift.md")
         swift (spec/load-spec path)
         cross (some (fn [{:keys [role text]}]
                       (when (and (= role "input") (str/includes? text "(defstruct Cross ")) text))
-                    (spec/blocks path))
-        source (fs/file dir "cross.swift")
-        exe (fs/file dir "cross")]
+                    (spec/blocks path))]
     (assert cross)
     (doseq [invalid ["(def f #(+ % #(* % 2)))" "(def f #(print %&))"
                      "(defenum Bad [:case invalid :other x])" "(defclass A [] (init [:-> Int] 1))"
@@ -105,7 +111,7 @@
                      "(defn f [] (draw :at))" "(defstruct X [^:static x :- Int])"]]
       (assert (try (compiler/compile-source swift invalid) false
                    (catch clojure.lang.ExceptionInfo _ true)) invalid))
-    (spit source
+    (compile-and-run! dir "cross"
           (str (compiler/compile-source swift breathing)
                (compiler/compile-source swift values)
                (compiler/compile-source swift
@@ -136,6 +142,6 @@
                 var counter = Counter(value: 0)
                 counter.value = 1
                 precondition(counter.value == 1)"))
-    (p/shell {:shutdown p/destroy} "swiftc" "-warnings-as-errors" "-module-cache-path"
-             (str (fs/path dir "cache")) (str source) "-o" (str exe))
-    (p/shell {:shutdown p/destroy} (str exe))))
+    (when (= "Mac OS X" (System/getProperty "os.name"))
+      (compile-and-run! dir "prayer"
+        (compiler/compile-source swift (slurp (fs/file spec/root "test/prayer.cljsw")))))))
