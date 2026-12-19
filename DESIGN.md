@@ -216,7 +216,7 @@ even when another Clothe target spells it differently. Share a spelling
 when the languages agree on its meaning.
 
 Reader forms are local to a language. In Objective-C, `#[obj :draw]` is a
-message. In the proposed C# syntax, `#[Serializable]` attaches an attribute
+message. In [C#](languages/csharp.md), `#[Serializable]` attaches an attribute
 to the following declaration. Both can use the same bracket reader because
 the active language supplies the interpretation. Within a reader conditional,
 use the language of that branch. A plain vector retains its usual meaning.
@@ -233,7 +233,7 @@ accept C++ templates only for languages that select that syntax.
 
 **Use special reader forms to group annotations with their target.**
 Prefer a dedicated reader form that preserves the native marker, such
-as Swift's `@objc` or the proposed C# `#[In]`. It consumes the annotation
+as Swift's `@objc` or C# `#[In]`. It consumes the annotation
 and attaches it as metadata to the next target, producing one form.
 When a prefix would be ambiguous, use one enclosing form for
 the annotation and its target. Proximity or indentation alone is ambiguous.
@@ -244,6 +244,12 @@ order and reject dangling prefixes. In [Swift](languages/swift.md#fragment-emiss
 `@objc (:override draw [_ rect :- NSRect] ...)` keeps the attribute on the
 method and the modifier inside it. A type attribute such as `@escaping`
 belongs to the following function type.
+
+Distinguish declaration modifiers, passing modes and attributes. In C#,
+`:readonly` comes before a field name. Keep a parameter's passing mode
+with its type, as in `frame :- (ref-readonly Frame)`. Attributes such as
+`#[Obsolete]` and `#[Out]` carry metadata. The latter describes marshaling
+and does not turn the argument into an `out` parameter.
 
 Add a symbol to the [core vocabulary](languages/_common.md#core-vocabulary)
 only when every language should reserve it. A language can implement a

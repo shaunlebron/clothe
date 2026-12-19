@@ -66,7 +66,7 @@
 (defn language-file [name] (fs/file spec/root "languages" name))
 ;; Load helpers before the language specs that require them.
 (def spec-files ["_common.md" "_c_types.md" "c.md" "cpp.md" "objc.md"
-                 "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md"])
+                 "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md" "csharp.md"])
 
 (def dialects
   (into {} (for [file spec-files

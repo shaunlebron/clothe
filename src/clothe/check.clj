@@ -243,7 +243,11 @@
     (doseq [kind (keys compiler/dialects) :let [suffix (syntax/suffix kind)]]
       (let [single (fs/file dir (str "camera" suffix ".clo"))]
         (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
-                          function))
+                          (if (= kind :cs)
+                            "(defclass Camera (HalfAngle :- float [x :- float] (return (* x 0.5f))))"
+                            function)))
+        ;; The multi-output fixture above already generated the C-family files.
+        (when (= kind :cs) (assert (zero? (:exit (compile-file single)))))
         (let [result (compile-file single)]
           (assert (and (zero? (:exit result)) (empty? (:out result))) (select-keys result [:out :err])))))
     (doseq [ext ["c" "cpp" "m" "mm"]]
@@ -1884,7 +1888,7 @@ int main(void) {
         compile-one (fn [kind body]
                       (let [source (str "(ns example {:outputs [" kind "]}) (defn f :- void [] " body ")")]
                         (:code (first (compiler/compile-module (compiler/read-module source) "example.clo" {})))))]
-    (assert (= #{:c :cpp :m :mm :h :metal :glsl} (set (keys compiler/dialects))))
+    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs} (set (keys compiler/dialects))))
     ;; A new output gets its extension and directive syntax from the same language map.
     (let [extra (-> (compiler/dialect :c)
                     (assoc :id :extra)
@@ -2219,8 +2223,29 @@ int main(void) {
 ;; Test runner
 ;;——————————————————————————————————————————————————————————————————————————————
 
+(defn csharp-tests []
+  (let [emit #(compiler/compile-source (compiler/dialect :cs) %)
+        text (emit "#[A] #[B C] (defclass X
+                      [:readonly a b :- int]
+                      (:static F :- void [#[Out] x :- [byte], :scoped y :- (ref Y)]
+                        (yield :break)))")
+        mixed "#?@(:cs [#[A] (defclass X [])] :m [#[obj :draw]])"]
+    (assert (str/includes? text "[A]\n[B, C]\nclass X"))
+    (assert (str/includes? text "readonly int a, b;"))
+    (assert (str/includes? text "[Out] byte[] x, scoped ref Y y"))
+    (assert (str/includes? text "yield break;"))
+    (assert (= (emit "#[A] (defclass X [])") (emit mixed)))
+    (assert (= '((objc/send obj :draw)) (read-forms mixed :m)))
+    (doseq [bad ["#[]" "#[In]" "#[A] 1"
+                 "(defclass X [x :- (out int)])"
+                 "(defclass X (F :- void [x :- (ref (out int))]))"
+                 "(defclass X (F :- void [:out x :- int]))"
+                 "(defclass X (F :- void [] (yield :break 1)))"]]
+      (assert (fails? #(emit bad)) bad))))
+
 (defn check! [dir]
   (spec-tests dir)
+  (csharp-tests)
   (fragment-tests)
   (host-tests-fragments dir)
   (swift/check! dir)

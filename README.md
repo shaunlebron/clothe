@@ -44,6 +44,7 @@ use the output name, so a header uses `:h` even when included by Objective-C++.
 | Output | Dialect | What it adds |
 |---|---|---|
 | `:c` | [C](languages/c.md) | Functions, control flow, storage and pointer expressions |
+| `:cs` | [C#](languages/csharp.md) | Classes, structs, attributes, properties, iterators and parameter modes |
 | `:cpp` | [C++](languages/cpp.md) | Namespaces, lambdas, allocation and range loops |
 | `:m` | [Objective-C](languages/objc.md) | Messages, classes, blocks and ownership bridges |
 | `:mm` | [Objective-C++](languages/objcpp.md) | Objective-C forms combined with C++ |
