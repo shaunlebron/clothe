@@ -1,0 +1,7 @@
+.DS_Store
+.nrepl-port
+.cpcache/
+.clj-kondo/.cache/
+.lsp/.cache/
+_clothe/
+/build/

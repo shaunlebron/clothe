@@ -59,9 +59,9 @@ For example, save this module as `scale.clo`.
 ```
 
 ```sh
-bb --config tools/clothe/bb.edn compile scale.clo build
-bb --config tools/clothe/bb.edn compile --check scale.clo build
-bb --config tools/clothe/bb.edn generate --check
+bb compile scale.clo build
+bb compile --check scale.clo build
+bb generate --config /path/to/project/clothe.edn --check
 ```
 
 The first command writes `build/scale.h` and `build/scale.glsl`. Use
@@ -289,7 +289,7 @@ Swift. They test both uses of `if`, a computed index evaluated once,
 loops, reader conditionals and a local `flex-latitude` example.
 The harness supplies `real`, `mix` and the math imports.
 
-Run `bb tools/checks/clothe/check.clj` for a clean project rebuild,
+From Flex FOV, run `bb tools/checks/clothe/check.clj` for a clean project rebuild,
 native comparisons and headless shader tests.
 
 The [Swift checks](src/clothe/checks/swift.clj) also run Sqwift examples

@@ -10,7 +10,7 @@ The C excerpts retain their original formatting apart from outer indentation.
 To place a point on screen, we first look for a promising direction on a
 grid. Then we refine the best guess.
 
-[Original C](../checks/clothe/references/reference_inverse.h)
+[Original C](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/reference_inverse.h)
 
 ```c
 for (i = 0; i <= 8; ++i) for (j = 0; j <= 4; ++j) {
@@ -21,7 +21,7 @@ for (i = 0; i <= 8; ++i) for (j = 0; j <= 4; ++j) {
 }
 ```
 
-[Clothe](../../src/_common/projection.h.clo)
+[Clothe](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection.h.clo)
 
 ```clojure
 (dotimes [i 9 j 5]
@@ -48,7 +48,7 @@ grid search and the refinement step now call `flex-ray-error`.
 Manifold Garden builds a neutral color lookup table. Each channel picks a
 level from 0 to 31 and rounds it to a byte.
 
-[Original C](../checks/clothe/references/manifold/reference_camera.h)
+[Original C](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/manifold/reference_camera.h)
 
 ```c
 if(!rgb[3]) for(int i=0;i<32768;i++) {
@@ -59,7 +59,7 @@ if(!rgb[3]) for(int i=0;i<32768;i++) {
 }
 ```
 
-[Clothe](../../src/manifold/Grade.h.clo), with the helper shown first
+[Clothe](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Grade.h.clo), with the helper shown first
 
 ```clojure
 (defn ramp :- int [level :- int]
@@ -80,7 +80,7 @@ call and integer arithmetic. The operation comes first, then its operands.
 
 ## Where is the dot product easiest to recognize?
 
-[Original C](../checks/clothe/references/reference_billboard.h)
+[Original C](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/reference_billboard.h)
 
 ```c
 static inline float reference_board_dot(const float a[3], const float b[3])
@@ -89,7 +89,7 @@ static inline float reference_board_dot(const float a[3], const float b[3])
 }
 ```
 
-[Clothe](../../src/_common/billboard.h.clo)
+[Clothe](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/billboard.h.clo)
 
 ```clojure
 (defn flex-board-dot :- float [a :- [(const float) 3], b :- [(const float) 3]]

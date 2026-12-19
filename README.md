@@ -1,11 +1,16 @@
-# Clothe native and shader modules
+# Clothe
+
+Clothe compiles Clojure-style forms directly to native code and shaders.
+Each [language](languages/) combines executable examples with its implementation.
+Install [Babashka](https://book.babashka.org/#installation) to run the compiler.
+Try the [same function in C and Swift](DESIGN.md) without a project file.
 
 [Read C and Clothe side by side](COMPARISONS.md) in three examples from the renderer.
 
 See [Design and philosophy](LANGUAGE.md) for the current language decisions,
 where native code belongs and how to evaluate proposed syntax.
 See [Where the syntax comes from](LANGUAGE.md#where-the-syntax-comes-from) for influences and Clothe-specific choices.
-See [Formatting](../../FORMATTING.md) for section headers, comma placement and member access.
+See [Formatting](FORMATTING.md) for section headers, comma placement and member access.
 
 See [how Clothe prints a form](DESIGN.md#who-asks-for-a-statement) for a worked example.
 
@@ -23,7 +28,7 @@ bb toc
 that need the macOS toolchain. `bb toc` refreshes the language tables of
 contents. The commands using `tools/clothe/` below run from the Flex FOV root.
 
-The [reader](src/clothe/reader.clj) runs in Babashka. In Clothe, `#(...)` marks a
+The [reader](src/clothe/reader.clj) runs in Babashka. In C, `#(...)` marks a
 preprocessor directive. It accepts `define`, `include`, `import`, `if` and `when` and supports
 nesting. A Clojure editor may interpret the same spelling as an anonymous
 function. `#[...]` sends an Objective-C message. Use the Clothe compiler to check the source.
@@ -56,7 +61,7 @@ bb compile languages/swift.md test/prayer.cljsw | swift -
 The example checks the path geometry and selector without opening a window.
 See [the Swift checks](DESIGN.md#checks) for the other examples and limits.
 
-Run `bb --config tools/clothe/bb.edn toc` after editing language headings. It lists
+Run `bb toc` after editing language headings. It lists
 second- and third-level headings and skips files without sections.
 
 ## Using Clothe in another project
@@ -74,17 +79,20 @@ Add `src/count.h.clo` with `(ns count.h {:outputs [:h]})` and
 For a single standalone module, the `compile` task works without configuration.
 
 Use `:modules` to override options by source path. A C host can provide
-a header guard with `:guard`. The [film target](../../clothe.edn) uses `:only`
+a header guard with `:guard`. The [film target](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/clothe.edn) uses `:only`
 to select one shared function. When a standalone output replaces
 a template whose embedded module changed names, set `:previous-section`
 to its old project-relative Clothe path. Generation recognizes that exact
 source marker only after the old source has gone.
 
-Run `bb --config tools/clothe/bb.edn check` for the tool's own tests. The
-[Flex FOV checks](../checks/clothe/check.clj) run those tests plus native,
-engine and shader comparisons against [independent references](../checks/clothe/references/).
+Run `bb check` for the tool's own tests. The
+[Flex FOV checks](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/check.clj) run those tests plus native,
+engine and shader comparisons against [independent references](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/).
 
 ## Building the repository
+
+These examples use [Flex FOV](https://github.com/shaunlebron/flexfov), which pins Clothe
+at `tools/clothe`. The linked renderer sources are from the revision at extraction.
 
 Run `bb --config tools/clothe/bb.edn generate` before building directly in an engine tree.
 The launcher, patcher, film editor and Clothe checks generate their inputs
@@ -93,7 +101,7 @@ automatically. Pass target names to limit the build. For example,
 dependencies. `bb --config tools/clothe/bb.edn generate --check film` checks just the film
 shader without writing. Existing commands such as `--manifold` still work.
 
-Add a module anywhere under a target root in [clothe.edn](../../clothe.edn).
+Add a module anywhere under a target root in [clothe.edn](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/clothe.edn).
 The generator finds it recursively and reads its `:outputs`. No file list
 needs updating. A new port normally needs just one entry, such as
 `:q1 {:roots ["src/q1"] :depends [:common]}`. The engine still controls
@@ -120,7 +128,7 @@ extension without its dot, as in `(ns flex.camera.h {:outputs [:h]})`.
 
 For multiple outputs, omit the target extension from both names. The
 compiler checks both conventions against `:outputs`. Save this example as
-`camera.clo` and run `bb --config tools/clothe/bb.edn compile camera.clo build`.
+`camera.clo` and run `bb compile camera.clo build`.
 
 ```clojure
 (ns flex.camera
@@ -200,7 +208,7 @@ won't collide with existing macros or fields.
 
 ### Native source files
 
-The [WebGL camera](../../src/_common/webgl/camera.c.clo) builds a complete
+The [WebGL camera](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/webgl/camera.c.clo) builds a complete
 C translation unit. Run `bb --config tools/clothe/bb.edn generate --common` to generate
 `src/_common/webgl/_clothe/camera.c`. The browser build compiles it with
 `src/_common/_clothe` on the include path.
@@ -223,7 +231,7 @@ Here the macro makes Emscripten retain and export `degrees` as `_degrees`.
 
 ### Native definitions and prototypes
 
-[Quake II](../../src/q2/flex/software.h.clo) defines its renderer in a
+[Quake II](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q2/flex/software.h.clo) defines its renderer in a
 header included by one translation unit.
 
 ```clojure
@@ -338,9 +346,9 @@ Clothe checks the syntax only. It never opens the named files or uses these
 lists to resolve names, restrict access or generate code.
 
 Include a header defining externally linked functions in one translation
-unit. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.clo)
+unit. For example, [Quake particles](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q1/WinQuake/flex/particle.h.clo)
 defines `(defn FlexParticle ...)` with external linkage.
-[Portal’s offscreen renderer](../../src/portal/flex/still.m.clo) uses
+[Portal’s offscreen renderer](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/still.m.clo) uses
 `:static` on helpers and a plain `defn` for `main`.
 
 For C++ and Objective-C++ functions called by name from C or a plug-in
@@ -362,7 +370,7 @@ program one variable, while `static` gives each translation unit its own.
 
 Use `^:constructor` on a native source function with signature `:- void []`
 to run it at load time on Clang or GCC. For example,
-[Hidden.mm.clo](../../src/_common/Hidden.mm.clo) installs window handling
+[Hidden.mm.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/Hidden.mm.clo) installs window handling
 when the test library loads. Use `(defn :static ^:constructor start :- void [] ...)`
 for a private function. The attribute adds no Clothe runtime.
 
@@ -390,8 +398,8 @@ with `:outputs [:glsl :metal]` and select target spellings with `#?`. Declare st
 The field emits `float4 pos [[position]];`. Call an indexed texture's
 method with `(call-in faces [i .sample] sampler uv)`. Keep address spaces
 and access qualifiers in the native type, such as `"constant Options &"`.
-Use `(do ...)` at file scope for a [statement snippet](../../src/witness/shore-foam.metal.clo).
-The [adapter](../../src/_common/adapter.metal.clo) supplies vector aliases
+Use `(do ...)` at file scope for a [statement snippet](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/shore-foam.metal.clo).
+The [adapter](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/adapter.metal.clo) supplies vector aliases
 and `radians`. It includes `projection.metal` and `guide.metal`. A shader
 include must match its output language.
 
@@ -418,7 +426,7 @@ Clothe puts the version before its generated comment. Use `#(_include "guide.gls
 to emit `#_include "guide.glsl"`. The host build replaces the marker with
 the supplied file contents before compilation. It leaves native `#include`
 directives intact. Shader calls
-pass through to GLSL. See [Halo](../../src/halo/port/linux/src/flexfov_fragment.glsl.clo)
+pass through to GLSL. See [Halo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/halo/port/linux/src/flexfov_fragment.glsl.clo)
 for an example and [target-specific lowering](LANGUAGE.md#target-specific-lowering)
 for the rules that apply to shared math.
 
@@ -449,7 +457,7 @@ types. For example, `(> (std/vector int) *)` points to a vector.
 The first array holds pointers to read-only floats. The second has
 fixed pointers to writable floats. The last is a pointer to a row.
 Both spellings use the same declaration parser. See the
-[formatting rule](../../FORMATTING.md#clothe-type-threading).
+[formatting rule](FORMATTING.md#clothe-type-threading).
 
 ### Pointers, references and aliases
 
@@ -501,7 +509,7 @@ a host function declared to return `int`.
 At file scope, `(typedef EndFrame :- (* (fn void [])))` declares
 `typedef void (*EndFrame)(void);`. Use the alias directly.
 For example, `EndFrame*` points to a slot containing that callback. See the [film capture
-helper](../../film/capture/capture.m.clo) for C callbacks and Metal protocols.
+helper](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/film/capture/capture.m.clo) for C callbacks and Metal protocols.
 
 Native pointers preserve the base name. Write `struct` wherever the C
 declaration requires a tag. When migrating older modules, check bare
@@ -570,13 +578,13 @@ Each target compiler checks its own math calls.
 
 ## Stateful camera helpers
 
-Edit [endpoint.h.clo](../../src/_common/endpoint.h.clo) for endpoint transitions
-and [zoom.h.clo](../../src/_common/zoom.h.clo) for magnification and zoom return.
-[Billboard](../../src/_common/billboard.h.clo) supplies sprite rotation.
-[Guide](../../src/_common/guide.h.clo) supplies the slider and fade.
-[Visibility](../../src/_common/visibility.h.clo) computes interval bounds
+Edit [endpoint.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/endpoint.h.clo) for endpoint transitions
+and [zoom.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/zoom.h.clo) for magnification and zoom return.
+[Billboard](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/billboard.h.clo) supplies sprite rotation.
+[Guide](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/guide.h.clo) supplies the slider and fade.
+[Visibility](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/visibility.h.clo) computes interval bounds
 and subdivides screen regions to find visible faces.
-[Stock fit](../../src/_common/stock_fit.h.clo) computes edge bounds, performs
+[Stock fit](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/stock_fit.h.clo) computes edge bounds, performs
 the FOV search and updates the lower blend.
 
 A native header may contain only struct, enum or external declarations.
@@ -606,9 +614,9 @@ The second form emits `[enc setFragmentTexture:detail atIndex:6]`.
 Preserve the label spelling and order. Clang checks the method and types.
 Use this syntax only in native modules compiled as Objective-C or Objective-C++.
 A header takes its language from the file that includes it. For example,
-[renderer.m.clo](../../src/witness/renderer.m.clo) includes `cubemap.h`, which
+[renderer.m.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/renderer.m.clo) includes `cubemap.h`, which
 includes the generated `capture.h`. Clang therefore reads the Metal messages
-in [capture.h.clo](../../src/witness/capture.h.clo) as Objective-C.
+in [capture.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/capture.h.clo) as Objective-C.
 For a variadic method, put `&` after the last labeled argument.
 `#[NSString :stringWithFormat @"%@: %@" & message path]` emits
 `[NSString stringWithFormat:@"%@: %@", message, path]`. The trailing values keep their order.
@@ -623,7 +631,7 @@ receiver and replace each labeled argument with `_`. Omit variadic extras.
 | `#[obj :count n]` | `#[:count _]` | `@selector(count:)` |
 | `#[window :orderWindow mode :relativeTo other]` | `#[:orderWindow _ :relativeTo _]` | `@selector(orderWindow:relativeTo:)` |
 
-The [shared window helper](../../src/_common/Hidden.h.clo) uses the selector
+The [shared window helper](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/Hidden.h.clo) uses the selector
 to look up a method and `using` to name the callback type for the replacement.
 
 Pass a native block as an ordinary argument. Its signature follows `defn`.
@@ -647,7 +655,7 @@ a lambda with value capture (`[=]`). At file scope an explicitly typed
 and functions retain source order.
 
 Use `objc/block` in translation units with native block support. See
-[Manifold Garden's controls](../../src/manifold/Controls.h.clo).
+[Manifold Garden's controls](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Controls.h.clo).
 
 See [Objective-C protocols and ownership](languages/objc.md#protocols-and-ownership).
 Use `(> Texture objc/strong *)` for a pointer to a strong object slot,
@@ -655,7 +663,7 @@ as in `Texture __strong *`. The object type inside the qualifier here
 is an alias. Clang checks ownership and manages writes through the pointer.
 
 Use `(objc/weak T)` for Objective-C weak storage under ARC. For example,
-[Wine](../../src/_common/unreal/Wine.h.clo) captures a weak layer in a timer
+[Wine](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unreal/Wine.h.clo) captures a weak layer in a timer
 and reads it into a strong local for the duration of each tick.
 
 For a borrowed reference that must retain its original ARC semantics,
@@ -669,12 +677,12 @@ linkage, as in `(var :_Thread_local slot :- int)`.
 
 `(var :static :thread_local state :- PassState)` emits `static thread_local PassState state;`
 in C++ or Objective-C++. Each thread gets its own instance. See
-[ABZÛ](../../src/abzu/Flex.mm.clo) for the difference between per-command
+[ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Flex.mm.clo) for the difference between per-command
 state and shared Metal resources.
 
 Use `(objc/synchronized lock body ...)` for Objective-C's
 `@synchronized (lock) { ... }`. The lock expression is evaluated once.
-[ABZÛ](../../src/abzu/Water.h.clo) uses the same map for synchronized
+[ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Water.h.clo) uses the same map for synchronized
 lookup, insertion and chapter transitions.
 
 `(objc/autoreleasepool ...)` wraps statements in an Objective-C autorelease
@@ -706,7 +714,7 @@ returns and tabs. For example, guide reads
 Use `bb --config tools/clothe/bb.edn generate` to refresh the headers. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
 The original C functions in
-[reference_endpoint.h](../checks/clothe/references/reference_endpoint.h) and [reference_zoom.h](../checks/clothe/references/reference_zoom.h)
+[reference_endpoint.h](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/reference_endpoint.h) and [reference_zoom.h](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/reference_zoom.h)
 are test references.
 
 ## Native declarations and entry points
@@ -747,15 +755,15 @@ its own return or jump.
 
 ## Native resolution module
 
-Edit [resolution.h.clo](../../src/_common/resolution.h.clo) and run
+Edit [resolution.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/resolution.h.clo) and run
 `bb --config tools/clothe/bb.edn generate` from the repository root. Game builds include the
-generated `_clothe/resolution.h`. The [original functions](../checks/clothe/references/reference_resolution.h)
+generated `_clothe/resolution.h`. The [original functions](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/reference_resolution.h)
 are a test reference only.
 
 The same generator updates `_clothe/bake_sample.h`
-from [bake_sample.h.clo](../../src/_common/bake_sample.h.clo). This is
-the offline sampler. The [baker](../../src/_common/bake_resolution.c.clo)
-generates `_clothe/bake_resolution.c` alongside it. Run the [baking instructions](../../src/_common/README.md)
+from [bake_sample.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/bake_sample.h.clo). This is
+the offline sampler. The [baker](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/bake_resolution.c.clo)
+generates `_clothe/bake_resolution.c` alongside it. Run the [baking instructions](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/README.md)
 to refresh the density table after changing the math. The Clothe suite
 compares the entire baker output with the checked-in table.
 
@@ -776,7 +784,7 @@ compares the entire baker output with the checked-in table.
   A statement `if` takes one statement per branch.
   Use `(do ...)` to group several statements in a branch. In value position
   `if` still emits a conditional expression. Use `(return value)` in a
-  branch for an early exit. See the [zoom module](../../src/_common/zoom.h.clo) for a bounded
+  branch for an early exit. See the [zoom module](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/zoom.h.clo) for a bounded
   search using both forms. Its host supplies the struct definition.
   Use `(break)` and `(continue)` inside a `while`. Comparisons between native
   numeric types use C conversions.
@@ -800,12 +808,12 @@ Use `unsigned` as a type or conversion from `int`. Use `bit-not`, binary
 The host checks native operands, including flag aliases. Mixed `int` and
 `unsigned` bitwise operations produce unsigned results. Shifts retain the left operand's
 type. Use valid C shift counts and unsigned operands for high bits.
-See [visibility](../../src/_common/visibility.h.clo) for recursive subdivision
-and mask updates, and [coverage](../checks/clothe/coverage.h.clo) for shift examples.
+See [visibility](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/visibility.h.clo) for recursive subdivision
+and mask updates, and [coverage](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/coverage.h.clo) for shift examples.
 
 ### Native selectors
 
-Prefer [direct member access](../../FORMATTING.md#clothe-member-access) for
+Prefer [direct member access](FORMATTING.md#clothe-member-access) for
 field-only chains. For indexing or a computed receiver, use `get`,
 `set!` or `call` for one selector. Use `get-in`, `set-in!` or `call-in` for a
 nonempty vector of selectors. A leading dot selects a value field,
@@ -852,7 +860,7 @@ These emit `#if PORTAL || WRAP` and `#if WRAP` with an `#else` for the
 second form. Undefined and zero-valued flags both select the false branch.
 Combine flag names with `and`, `or` and `not`. Each branch has its own scope.
 `#(when ...)` takes one or more statements. Give `#(if ...)` two statements and
-use `do` to group several. See [the camera](../../src/manifold/Camera.h.clo).
+use `do` to group several. See [the camera](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Camera.h.clo).
 
 A single `#(if ...)` can also wrap the entire body after `ns`. Both sides
 are complete native modules, each with its own declarations. Use
@@ -864,13 +872,13 @@ are complete native modules, each with its own declarations. Use
   (defn :static :inline flex-game-frozen :- int [] 0))
 ```
 
-[Freeze](../../src/_common/freeze.h.clo) groups several definitions with
+[Freeze](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/freeze.h.clo) groups several definitions with
 `do` and uses `(cast delta :- void)` to mark an unused parameter.
 
 ### C++ compile-time checks
 
 Keep file-scope declarations in dependency order, as in
-[VHOLUME](../../src/vholume/Flex.mm.clo).
+[VHOLUME](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/vholume/Flex.mm.clo).
 
 ```clojure
 #(include :<> "mutex")
@@ -982,7 +990,7 @@ compiled code. The template marker disappears before native compilation.
   Fill every element before reading it. Clothe does no initialization analysis.
   Elements can be `int`, `unsigned`, `float`, `double` or a host record such as
   `[(struct flex-range) 3]`. Include its native definition first.
-  See the [billboard comparison](../../src/_common/billboard.h.clo) for a complete example.
+  See the [billboard comparison](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/billboard.h.clo) for a complete example.
 
 In type position a vector contains an element type and one or more lengths.
 Prefer `[float 4 2]` for `float name[4][2]`. Nesting a row type also works.
@@ -1029,50 +1037,50 @@ files. Use the same debug setting as the build being checked.
 
 ## Shared projection
 
-[The projection module](../../src/_common/projection_shared.clo) uses `#define` and `#undef`
+[The projection module](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection_shared.clo) uses `#define` and `#undef`
 for scalar and vector types and operations. For example, `(mix3 a b t)` calls
 `flex_mix3(a, b, t)` in C and `mix(a, b, t)` in both shader languages.
 Move longer target-specific expressions into named helpers. C aliases `mix`
 to `flex_mix` so all targets use `(mix lat y (max blend 0.0))`.
-The [CPU vector helpers](../../src/_common/projection_math.h.clo)
+The [CPU vector helpers](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection_math.h.clo)
 implement vector construction, interpolation, normalization and both
-stereographic maps. Both shaders use the [GPU stereographic maps](../../src/_common/stereo.clo)
+stereographic maps. Both shaders use the [GPU stereographic maps](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/stereo.clo)
 for rear-hemisphere handling.
 Use `bb --config tools/clothe/bb.edn generate` to regenerate the
 projection header and shaders, plus the sphere function in the film vertex
 shader. Shared `vec2` components use `plane.x` and `plane.y` on all
 targets. The games read those generated files directly.
 
-[projection.h.clo](../../src/_common/projection.h.clo) provides the public header.
+[projection.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection.h.clo) provides the public header.
 It includes `projection_math.h` first, then `projection_shared.h`, and uses
 the shared projection to find the screen coordinates of a direction.
 Copy all three headers together when packaging a native build. The comparison
 suite checks the viewport and extended search against the
-[previous C implementation](../checks/clothe/references/reference_inverse.h).
+[previous C implementation](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/reference_inverse.h).
 
 ## Choosing Clothe
 
 Prefer Clothe for native code we own, including stateful engine integrations.
-Quake's [presentation](../../src/q1/WinQuake/flex/present.h.clo) keeps the
+Quake's [presentation](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q1/WinQuake/flex/present.h.clo) keeps the
 buffer swaps and palette timing in Clothe and calls the browser through
-[an Emscripten library](../../src/q1/WinQuake/flex/library.js).
-Manifold Garden's [aim module](../../src/manifold/Aim.h.clo) groups the
+[an Emscripten library](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q1/WinQuake/flex/library.js).
+Manifold Garden's [aim module](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Aim.h.clo) groups the
 whole gravity turn with its foreign declarations and storage. It uses
 the same typed field accessors as the player and renderer. Its helpers use
 `(defn :static ...)` and its externally linked functions use plain `defn`.
 
 `bb tools/checks/clothe/manifold.clj` compares 19 optimized Win64 camera builds
-with the [aim](../checks/clothe/references/manifold/reference.h), [face](../checks/clothe/references/manifold/reference_face.h), [channel](../checks/clothe/references/manifold/reference_channel.h),
-[HUD](../checks/clothe/references/manifold/reference_hud.h), [camera](../checks/clothe/references/manifold/reference_camera.h) and
-[player](../checks/clothe/references/manifold/reference_player.c)
+with the [aim](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/manifold/reference.h), [face](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/manifold/reference_face.h), [channel](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/manifold/reference_channel.h),
+[HUD](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/manifold/reference_hud.h), [camera](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/manifold/reference_camera.h) and
+[player](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/manifold/reference_player.c)
 references using the installed Clang.
 It runs as part of the suite without launching the game. This is a strict
 migration check. If the compiler changes register allocation or you change
 the algorithm, inspect the assembly difference before updating the reference.
-See the [gravity circuit](../../src/manifold/README.flexfov.md#gravity-circuit)
+See the [gravity circuit](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/README.flexfov.md#gravity-circuit)
 for the hidden game tests.
 
 - `bb --config tools/clothe/bb.edn generate --check` checks freshness without writing.
 - `bb tools/checks/clothe/check.clj` exercises all seven outputs, checks unchanged
   rebuilds and compares projection results against the original implementations.
-  See [editing projection math](../../src/_common/README.md#editing-projection-math).
+  See [editing projection math](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/README.md#editing-projection-math).

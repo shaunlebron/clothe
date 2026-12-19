@@ -6,8 +6,8 @@ programmer and the result to look ordinary to someone debugging the game.
 
 This is the running record of language decisions. Update it when a decision
 changes. Keep syntax and commands in the [guide](README.md), experiments
-and evidence in [goals](../../goals), and rendering behavior in the
-[project design](../../DESIGN.md).
+and evidence in [goals](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals), and rendering behavior in the
+[project design](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/DESIGN.md).
 
 ## Philosophy
 
@@ -18,14 +18,14 @@ whole operation readable in one place. A conversion can
 earn its place through consistent vocabulary, clear data layout and readable
 control flow even when it saves no lines and shares no math. Keep a direct
 connection to native operations so a reader can predict the emitted code.
-See the [adoption plan and progress table](../../goals/_done/broaden-cjc-adoption.md).
+See the [adoption plan and progress table](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/broaden-cjc-adoption.md).
 
 If a native operation has no clear spelling, prototype it in the native
 language first. Check whether existing Clothe forms can express the working
 example. Bring the smallest missing operation and a proposed translation
 back for discussion before adding syntax. Use the prototype as a reference
 when verifying the translation. Document the decision here and any deferred
-migration in the [survey](../../goals/survey-clothe-native-coverage.md).
+migration in the [survey](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/survey-clothe-native-coverage.md).
 
 1. **Choose the form by what it does.** A loop that fills four output
    slots is `dotimes`. Calling it `for` would suggest a sequence of results.
@@ -56,7 +56,7 @@ migration in the [survey](../../goals/survey-clothe-native-coverage.md).
 The first three principles come from the questions in
 [Sqwift's philosophy](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/README.md#philosophy).
 The sibling dialects can answer them differently. Sqwift uses `^:var` in
-a binding group. In [resolution](../../src/_common/resolution.h.clo)
+a binding group. In [resolution](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/resolution.h.clo)
 standalone `var` declarations make it clear that the two accumulators reset
 once per face group and survive all eight samples.
 
@@ -66,7 +66,7 @@ When adding or changing syntax, update this section in the same commit.
 Name the source, show a Clothe example and say what changed here. If we
 arrived at a choice locally, say so. A resemblance alone is weak evidence
 of borrowing. Keep usage details in the [language guide](README.md) and
-layout conventions in [Formatting](../../FORMATTING.md).
+layout conventions in [Formatting](FORMATTING.md).
 
 Metal uses its native stages and binding attributes. We chose
 `^{:metal "texture(0)"} image :- "texture2d<float>"` locally, following
@@ -107,7 +107,7 @@ for the same type. We tried keyword constructors and preferred the lighter
 symbol spelling in signatures with several nested types.
 Clothe implements a subset of [jank’s DSL][jank-types]. For function pointers,
 `(* (fn int [int]))` follows jank’s pointer around a function type.
-Unity’s [Metal interface](../../src/_common/unity/metal/FlexNative.mm.clo) keeps
+Unity’s [Metal interface](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unity/metal/FlexNative.mm.clo) keeps
 the slots in ABI order, including callbacks we never call. The return type
 and unnamed parameter types describe each slot without a separate typedef.
 Unity passes the Metal interface ID as two unsigned 64-bit words.
@@ -161,9 +161,9 @@ passes over data. We have no syntax attributed to Jolt so far.
 [sq-types]: https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md#declarations-and-type-annotations
 [sq-paths]: https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md#L1039-L1075
 [jank-types]: https://book.jank-lang.org/cpp-interop/dsl.html
-[audit]: ../../goals/_done/audit-cjc-language-design.md
-[native-trial]: ../../goals/_done/explore-cjc-for-native-code.md#second-experiment
-[sq-trial]: ../../goals/_done/simplify-cjc-with-sqwift.md#1-establish-native-syntax
+[audit]: https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/audit-cjc-language-design.md
+[native-trial]: https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/explore-cjc-for-native-code.md#second-experiment
+[sq-trial]: https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/simplify-cjc-with-sqwift.md#1-establish-native-syntax
 
 ## Type markers
 
@@ -217,7 +217,7 @@ the same principle to Metal. Do not infer another language's API from
 a familiar function name. Preserve special translations only where the
 source explicitly shares math or a documented existing rule requires it.
 
-[Shared projection](../../src/_common/projection_shared.clo) uses `#define` and
+[Shared projection](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection_shared.clo) uses `#define` and
 `#undef` around its formulas. The preprocessor resolves type names and
 function names. A reader conditional selects `scale2` or `*` at the call
 site because both shader languages support vector multiplication.
@@ -235,13 +235,13 @@ site because both shader languages support vector multiplication.
 
 Keep long expressions out of reader conditionals. The C branch aliases `mix` to
 `flex_mix`. This preserves the original rounding order while all three
-targets use the same latitude formula. The [GLSL template](../../src/_common/projection.glsl.in)
-includes [`sinh`](../../src/_common/sinh.glsl.clo) for WebGL 1 and desktop
+targets use the same latitude formula. The [GLSL template](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection.glsl.in)
+includes [`sinh`](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/sinh.glsl.clo) for WebGL 1 and desktop
 GLSL before 1.30. Metal and newer GLSL use their built-in `sinh`.
 
-Five Metal programs include the [adapter](../../src/_common/adapter.metal.clo).
+Five Metal programs include the [adapter](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/adapter.metal.clo).
 It supplies vector aliases and `radians`, then includes the
-[Metal projection](../../src/_common/projection.metal.in) and Metal guide.
+[Metal projection](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection.metal.in) and Metal guide.
 The shader sources select `:constant` and vector comparisons with `all`
 in their Metal branches. Hosts expand includes without rewriting shader code.
 
@@ -278,20 +278,20 @@ existing meaning before choosing syntax.
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
 Preserve the original operation order where rounding matters. The
-[CPU vector blend](../../src/_common/projection_math.h.clo) uses
+[CPU vector blend](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection_math.h.clo) uses
 `(1-t)*a + t*b`. The latitude function writes `a + t*(b-a)` explicitly
 in its C branch and calls `mix` in GLSL. The C branch reuses a local
 latitude so it computes the expensive expression once.
 
 Keep native data layouts beside their operations. The CPU vector helpers
 use anonymous typedefs while the inverse mapping takes a pointer to a
-tagged `struct flex_hud_projection`. The [public header](../../src/_common/projection.h.clo)
+tagged `struct flex_hud_projection`. The [public header](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection.h.clo)
 includes `projection_math.h` before `projection_shared.h` so the C compiler
 sees vector types and helpers before their uses. Templates consume one
 output kind at a time. The same forms compile identically for a given output
 whether the module lists that output alone or alongside others.
 
-[Marathon’s sprite mesh](../../src/marathon/flex/mesh.h.clo) stores two
+[Marathon’s sprite mesh](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/marathon/flex/mesh.h.clo) stores two
 `std::vector<GLfloat>` fields using one `VertexData` alias. A free function
 borrows the view and position and fills the caller’s `Arcboard`. The engine
 keeps the vectors alive through the draw and glow passes. Leave the C++17
@@ -303,18 +303,18 @@ same lens settings.
 Keep related behavior together. Try the whole native file first, including
 its side effects. Keep resource acquisition, failure paths and cleanup in
 execution order. If a native construct needs a handwritten boundary, name
-the construct and keep the boundary small. [Marathon’s browser calls](../../src/marathon/flex/capture.h.clo)
+the construct and keep the boundary small. [Marathon’s browser calls](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/marathon/flex/capture.h.clo)
 use Emscripten’s existing `EM_ASM` and `EM_ASM_DOUBLE` macros with quoted
 JavaScript. Each string calls a browser function or reads one property.
 Keep the browser behavior in ClojureScript. The generated JavaScript and
 Wasm matched the original build byte for byte.
 Avoid a wrapper per API call. Revisit missing language features when they
 would make a real file easier to maintain.
-In [Manifold Garden](../../src/manifold/Aim.h.clo), keeping the quaternion
+In [Manifold Garden](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Aim.h.clo), keeping the quaternion
 helpers, turn selection and landing spring together justified a migration
 that a single dot product could not.
 
-Keep graphics state changes in order. [Halo](../../src/halo/port/linux/src/flexfov_gl.h.clo)
+Keep graphics state changes in order. [Halo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/halo/port/linux/src/flexfov_gl.h.clo)
 calls GL directly and restores the engine's vertex array before invalidating
 its cache. A small helper groups the four repeated sampling parameters.
 The generator maps local include names to paths in the engine overlay.
@@ -327,9 +327,9 @@ their own declarations or calls.
 
 Keep standard library includes explicit. A reusable native header can
 include `math.h` directly. A host that embeds shared math supplies it
-before the shared code, as [projection.h.clo](../../src/_common/projection.h.clo)
+before the shared code, as [projection.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection.h.clo)
 does for C. This also keeps system headers outside C++ namespaces.
-Manifold Garden builds its [face rotations](../../src/manifold/Face.h.clo)
+Manifold Garden builds its [face rotations](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Face.h.clo)
 without a Windows SDK. Its freestanding host supplies the declarations
 it needs, so the generator has no reason to test `__STDC_HOSTED__`.
 
@@ -359,23 +359,23 @@ names a registered input from the repository root. Expand it once during generat
 - Record the choice here, document supported syntax in the guide and link
   the experiment. Keep unimplemented proposals in the goal.
 
-See the [native source survey](../../goals/survey-clothe-native-coverage.md)
+See the [native source survey](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/survey-clothe-native-coverage.md)
 for the file-by-file assessment and proposed experiments. The
-[native trials](../../goals/_done/cjc-native-boundaries.md) illustrate the boundary.
+[native trials](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/cjc-native-boundaries.md) illustrate the boundary.
 Marathon's lens and mesh share a scale factor and can use the same
 projection code as the shader. Quake II's particle loop reads best beside
 its local tables. A host typedef can express a pointer to an array if a
 future module needs one.
 
 Mirror's Edge uses the same signed axis table to aim each capture and to
-recover player rays in the [sun material](../../src/mirror/flex/views.h.clo).
+recover player rays in the [sun material](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/mirror/flex/views.h.clo).
 Clothe accepted its nested initializer inside a function but rejected it at
 file scope. Both scopes now use the same array shape checks and initializer
 emitter for fixed native tables. See the [grid test](src/clothe/check.clj).
 
 ## Native selectors
 
-Prefer [direct member access](../../FORMATTING.md#clothe-member-access) when
+Prefer [direct member access](FORMATTING.md#clothe-member-access) when
 one symbol can express the whole chain. For indexing and computed receivers,
 follow Sqwift's single-step and path forms. Use `get`, `set!` or `call` for one
 index or field and `get-in`, `set-in!` or `call-in` for a literal path. For example,
@@ -408,10 +408,10 @@ If stale lists become a problem, consider a separate lint for unused entries.
 The optional [`:globals` clause](README.md#embedding-functions-in-a-native-host)
 groups `:reads` and `:writes` by defining filename. Like `:refer`, it documents
 dependencies without importing anything. The filename helps readers find
-the storage even when a separate header declares it. For example, [Quake particles](../../src/q1/WinQuake/flex/particle.h.clo)
-reads both WinQuake state and inputs defined in our [capture code](../../src/q1/WinQuake/flex/capture.h.clo).
-[Manifold aim](../../src/manifold/Aim.h.clo) owns `flexActive` alongside
-the turn and spring state. [Camera](../../src/manifold/Camera.h.clo)
+the storage even when a separate header declares it. For example, [Quake particles](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q1/WinQuake/flex/particle.h.clo)
+reads both WinQuake state and inputs defined in our [capture code](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q1/WinQuake/flex/capture.h.clo).
+[Manifold aim](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Aim.h.clo) owns `flexActive` alongside
+the turn and spring state. [Camera](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Camera.h.clo)
 documents its writes to that flag and to the channel and slot in Grade.
 The Win64 assembly comparison caught a change in inlining when the
 last template fragment became a standalone header. Use `(defn :static ...)`
@@ -493,7 +493,7 @@ The host preprocessor still selects `#(if ...)` branches.
 ## Build targets
 
 Keep output formats with the module and insertion points with the native
-host. [clothe.edn](../../clothe.edn) describes source roots, dependencies and
+host. [clothe.edn](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/clothe.edn) describes source roots, dependencies and
 exceptions imposed by consumers, such as GNU89, header paths and film’s
 subset of the shared projection functions. A game name should never
 change how the compiler interprets an expression.
@@ -502,7 +502,7 @@ Treat the tool directory as independently installable. The calling project
 supplies the configuration path and owns the names of C vector types,
 constructors, normalization, scaling and interpolation helpers. Clothe owns
 the operations and emits GLSL built-ins directly. The adoption survey and
-game comparisons belong with the [project checks](../checks/clothe/).
+game comparisons belong with the [project checks](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/).
 
 The generator discovers modules and templates together. It checks for
 conflicting outputs before publishing and passes the same paths to the
@@ -515,12 +515,12 @@ Keep presence tests composable. Use `(defined X)` and `(not (defined X))`
 inside either conditional. The number of branches determines the outer form.
 
 Use `#(when ...)` or `#(if ...)` when a statement depends on symbols that only exist
-in particular builds. The [Manifold camera](../../src/manifold/Camera.h.clo)
+in particular builds. The [Manifold camera](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Camera.h.clo)
 can call `trackAim` only in the play and gravity builds. Clothe checks both
 branches and emits scoped blocks. Clang evaluates the flags. Use ordinary
 `when` and `if` for decisions made during play.
 
-[Freeze](../../src/_common/freeze.h.clo) needs either two browser
+[Freeze](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/freeze.h.clo) needs either two browser
 prototypes or two desktop definitions with the same names. A single
 `#(if ...)` around the module body lets the compiler check each side
 independently. Keep separate declarations and function signatures
@@ -536,7 +536,7 @@ Keep Objective-C’s `#import` distinct from `#include`. Even an unguarded
 header is read once with `#import`. Search order is an independent choice. The template marker
 `#include_clothe` belongs to the generator and disappears during assembly.
 
-[Manifold Garden’s Win64 player](../../src/manifold/camera.c.clo) uses
+[Manifold Garden’s Win64 player](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/camera.c.clo) uses
 file-scope `#(when …)` and `#(if …)` around header directives. Clang
 selects the mode after the Unity declarations and before the render
 callbacks. Header branches introduce no Clothe bindings. `^:dllimport` on
@@ -550,7 +550,7 @@ orders, and a common early return changed the optimized code.
 
 Write a function-like C macro as a native call. The host preprocessor
 expands it in the translation unit that includes the generated header.
-[Quake particles](../../src/q1/WinQuake/flex/particle.h.clo) uses
+[Quake particles](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q1/WinQuake/flex/particle.h.clo) uses
 `VectorSubtract` as a statement and `DotProduct` as an expression.
 Neither requires a compiler entry. A macro can use an argument more than
 once. Bind any side effect that should run once to a local first.
@@ -565,14 +565,14 @@ an indexed callback. A path vector in `(call-in handlers [i .update] dt)`
 separates selectors from arguments. Each receiver, index and argument
 appears once in the emitted call. Native evaluation order applies.
 
-The [Doom sprite mesh](../../src/doom/flex/sprite_mesh.h.clo) uses
+The [Doom sprite mesh](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/sprite_mesh.h.clo) uses
 `(call-in buffer.first [index .Set] x y z u v)` to emit
 `buffer.first[index].Set(x, y, z, u, v)`. The same binding holds the
 allocation’s pointer and starting vertex index.
 
 ## C++ constants and layout checks
 
-[VHOLUME](../../src/vholume/Flex.mm.clo) needs its port label before the
+[VHOLUME](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/vholume/Flex.mm.clo) needs its port label before the
 shared headers and checks the packet size immediately after including
 Options.h. Keep the C++ spellings `constexpr` and `static_assert` and the
 same declaration order. The former uses Clothe binding syntax with internal
@@ -582,7 +582,7 @@ headers such as `mutex` use the usual include form.
 
 ## C++ range loops
 
-[Doom sprite masks](../../src/doom/flex/sprite_mask.h.clo) visit the
+[Doom sprite masks](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/sprite_mask.h.clo) visit the
 engine’s existing draw lists. Keep the element type explicit and use
 `(> Row const &)` to borrow an element without copying it. The host
 evaluates each range once on entry to its loop, including when an inner
@@ -591,16 +591,16 @@ range depends on an outer binding. Clothe adds no sequence abstraction.
 ## C++ references
 
 Both Unreal plug-ins declare their own `Options` before including the
-same generated [camera update](../../src/_common/unreal/Prepare.h.clo).
+same generated [camera update](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unreal/Prepare.h.clo).
 One concrete type per translation unit makes a template unnecessary.
-[ABZÛ](../../src/abzu/Options.h.clo) and [VHOLUME](../../src/vholume/Options.h.clo)
+[ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Options.h.clo) and [VHOLUME](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/vholume/Options.h.clo)
 each define `calibrate` and `complete-view` as free functions taking an
 explicit `Options&`. The native hosts assert the Metal packet sizes.
 Preparation takes a pointer because it can replace the entire packet with
 `(set! *options previous)`. A native alias preserves the ARC ownership
 of the optional texture slot.
 
-[Doom’s scene](../../src/doom/flex/scene.h.clo) passes `FRenderState &state`
+[Doom’s scene](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/scene.h.clo) passes `FRenderState &state`
 through several methods. Write `state :- FRenderState&` on the parameter
 and call `(state.SetViewport ...)`. The standalone `&` is a C++ reference
 constructor in the jank-inspired type grammar. An attached `&state` in
@@ -608,7 +608,7 @@ an expression takes an address. The name `addr` keeps this operation
 distinct from a reference binding. Likewise `float*` declares a pointer,
 `*p` dereferences one and `(* x y)` multiplies. None requires type inference.
 
-[Manifold Garden](../../src/manifold/Composite.h.clo) uses
+[Manifold Garden](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Composite.h.clo) uses
 `(var batch :- Captures& (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The C++ spelling
@@ -620,7 +620,7 @@ and the view map exists before `(var :static installed :- bool (start))` runs.
 
 ## C++ qualified calls
 
-The [Marathon capture loop](../../src/marathon/flex/passes.h.clo) uses
+The [Marathon capture loop](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/marathon/flex/passes.h.clo) uses
 `(std/move saved-flags)` when restoring the player’s flags. An unqualified
 `move` triggered Clang’s warning about C++ cast functions. Retain the
 qualification at the call site. Dotted Clojure namespaces give nested C++ scopes, as in
@@ -636,7 +636,7 @@ head names a template, including unqualified names such as `TArray`.
 The slash follows Clothe's existing namespace convention. Leave name lookup,
 specialization and overload resolution to the C++ compiler.
 
-[Marathon](../../src/marathon/flex/passes.h.clo) owns seven framebuffers
+[Marathon](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/marathon/flex/passes.h.clo) owns seven framebuffers
 with `[(std/unique_ptr FBO) 7]`. Borrow each slot by reference.
 The engine's destructor releases the framebuffer and depth buffer only,
 so delete the old GL texture explicitly before resetting the owner.
@@ -659,9 +659,9 @@ to a nested type.
 
 ## Forced includes
 
-Source’s [Portal](../../src/portal/flex/portal1.h.clo),
-[Half-Life 2](../../src/portal/flex/hl2.h.clo) and
-[Portal 2](../../src/portal/flex/portal2.h.clo) builds select one header
+Source’s [Portal](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/portal1.h.clo),
+[Half-Life 2](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/hl2.h.clo) and
+[Portal 2](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/portal2.h.clo) builds select one header
 with Clang’s `-include`. Keep the depot-specific constants together.
 The reader preserves integer tokens in a define so a reviewer can compare
 a hexadecimal offset directly with the engine layout. Do not convert the
@@ -669,14 +669,14 @@ numeric flag `1` into an empty macro. The former also works in `#if`.
 
 ## Browser callbacks
 
-Doom’s [view](../../src/doom/flex/view.h.clo) uses typed functions and
+Doom’s [view](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/view.h.clo) uses typed functions and
 `EM_ASM_INT`, `EM_ASM_DOUBLE` or `EM_ASM` according to the result.
 The original `EM_JS` imports were local to their translation units.
 Inline browser calls change the Wasm import mechanism, so check actual
 callbacks as well as compilation. Preserve the conversion to float at
 the C++ boundary when the browser returns a double.
 
-The [sprite header](../../src/doom/flex/screen_sprite.h.clo) passes a
+The [sprite header](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/screen_sprite.h.clo) passes a
 pointer to the browser. Convert byte offsets to float indices before
 slicing the heap. Consume that view synchronously while the vector lives.
 
@@ -691,13 +691,13 @@ the result in another. Header-local `static` storage would fail that test.
 
 ## C++ vector ownership
 
-[Marathon’s mesh](../../src/marathon/flex/mesh.h.clo) calls
-`(arc->points.push_back x)` directly. The generated [header](../../src/marathon/flex/arcboard.h.clo)
+[Marathon’s mesh](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/marathon/flex/mesh.h.clo) calls
+`(arc->points.push_back x)` directly. The generated [header](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/marathon/flex/arcboard.h.clo)
 keeps both vectors alive through the draw. The vertex helper takes a pointer
 to the surface parameters that the original lambda captured. No allocation
 or copying of the vectors crosses that call.
 
-Doom’s [wall splitter](../../src/doom/flex/wall_split.h.clo) passes the
+Doom’s [wall splitter](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/wall_split.h.clo) passes the
 wall geometry by const reference to the distance calculation. Four edge
 labels select the two endpoint rays, floor and ceiling. The original
 C++ lambdas needed the same geometry. The generated code swaps vectors
@@ -706,7 +706,7 @@ caller needs them. The splitter selects the initializer-list overload with
 `(init :- (std/initializer_list FFlatVertex) a b c)`. An explicit template type
 uses C++ list initialization in expression position.
 
-The [Doom outline map](../../src/doom/flex/outline.h.clo) uses a scoped
+The [Doom outline map](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/outline.h.clo) uses a scoped
 C++ lock guard. Clothe names the template specializations with `using`. A local
 constructs the guard in place under C++17 and releases it on every return,
 including a duplicate actor. The render thread consumes the map after
@@ -714,7 +714,7 @@ the workers finish.
 
 ## Objective-C messages
 
-In [Unity’s Metal draw](../../src/_common/unity/metal/FlexNative.mm.clo),
+In [Unity’s Metal draw](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unity/metal/FlexNative.mm.clo),
 `#[enc :endEncoding]` emits `[enc endEncoding]`. A message with
 arguments alternates selector keywords and values. Preserve the spelling
 of each keyword because it names part of a native method. The receiver can
@@ -729,32 +729,32 @@ the first Objective-C selector component even with no arguments. It uses
 and ARC ownership rules. The Unity texture helper uses `(objc/bridge (get view->textures index) :- Texture)`
 to borrow a Metal object from a plug-in slot without a transfer of ownership.
 
-[VHOLUME](../../src/vholume/Render.h.clo) also sends class messages to build
-texture descriptors and copies the stock view with a blit encoder. Its [shared Metal helper](../../src/_common/unreal/Shader.h.clo)
+[VHOLUME](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/vholume/Render.h.clo) also sends class messages to build
+texture descriptors and copies the stock view with a blit encoder. Its [shared Metal helper](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unreal/Shader.h.clo)
 asks a live queue for the command buffer class and saves the method before
 the first draw. Both VHOLUME and ABZÛ pass the original selector to that
 saved implementation. Sending the same message to the command buffer
 would enter the capture callback again.
 
-[ABZÛ](../../src/abzu/Capture.h.clo) uses a named `var` lock guard so
+[ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Capture.h.clo) uses a named `var` lock guard so
 the C++ destructor releases the lock at block exit. Metal fences still
 order the GPU work. To replace a texture, read the selected slot and write
 back only on allocation. This keeps ARC ownership on the original slots
 without adding a type form for references to strong Objective-C pointers.
 
-[ABZÛ’s draw](../../src/abzu/Composite.h.clo) uses separate helpers for
+[ABZÛ’s draw](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Composite.h.clo) uses separate helpers for
 each Metal pass. Pass the same Options packet by reference so `sizeof`
 and `addr` describe the uniforms. Keep asynchronous readback in the host
 where a completion block captures its own copy for the submitted frame.
 
-[Source focus](../../src/portal/flex/focus.m.clo) keeps the weak window,
+[Source focus](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/focus.m.clo) keeps the weak window,
 observer blocks and SDL transitions together. Four calls to one observer
 helper list the notifications in registration order. This avoids creating
 an Objective-C array solely to iterate over it.
 
 ## OpenGL buffers and strings
 
-The [Portal still renderer](../../src/portal/flex/still.m.clo) calls
+The [Portal still renderer](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/still.m.clo) calls
 `fscanf`, allocates NSMutableData with a class message and passes its
 bytes to OpenGL. Keep the owning object in scope through the upload.
 Keep a fixed set of suffixes in a local array of NSString pointers.
@@ -762,37 +762,37 @@ Keep a fixed set of suffixes in a local array of NSString pointers.
 The autorelease pool encloses the work of the command-line tool. Its
 `argv :- char**` argument uses two explicit pointer layers.
 
-[Unreal shader setup](../../src/_common/unreal/Shader.h.clo) uses NSString
+[Unreal shader setup](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unreal/Shader.h.clo) uses NSString
 literals directly for function names and log formats. In Objective-C++ the
 same angle brackets used for C++ template types express protocol qualification.
 `(id MTLLibrary)` emits `id<MTLLibrary>`. Clang interprets the type.
-[ABZÛ water](../../src/abzu/Water.h.clo) uses the same grammar for
+[ABZÛ water](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Water.h.clo) uses the same grammar for
 `NSMapTable<NSNumber *, Buffer>`. Objective-C's `@synchronized` maps
 directly to `(objc/synchronized lock body ...)`. The native statement
 evaluates the lock once and handles cleanup when the scope exits. Keep
 the address conversion as an explicit NSNumber message. The map holds
 weak values because the renderer reuses addresses across chapters.
 
-In [Source](../../src/portal/flex/targets.h.clo), keep `GLint` for queried
+In [Source](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/targets.h.clo), keep `GLint` for queried
 bindings and `GLuint` for allocated object names. Cast the saved binding
 when choosing between them. The color copy restores separate read and
 draw targets. Pair each scalar uniform name directly with its value so
 adding a uniform does not require editing parallel arrays.
 
-The Source build passes `PORTAL_FLEX_PATH` to [live.m.clo](../../src/portal/flex/live.m.clo).
+The Source build passes `PORTAL_FLEX_PATH` to [live.m.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/live.m.clo).
 The shader stays beside its source when `__FILE__` moves into `_clothe/`.
 Clothe appends projection, guide and compositor in that order.
 Pass UTF-8 to the linker so the aperture shader can use a plain C string.
 
-[Portal clipping](../../src/portal/flex/portal_views.h.clo) uses an explicit
+[Portal clipping](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/portal_views.h.clo) uses an explicit
 `V3` type supplied by Clang. Native operators retain vector arithmetic.
-[Source camera axes](../../src/portal/flex/camera.h.clo) use `(- f)` to
+[Source camera axes](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/camera.h.clo) use `(- f)` to
 reverse a named vector. As with binary arithmetic on host types, pass
 unary minus through to the native compiler. Shared math keeps its own
 operator checks. Preserve the yaw at a cubeface pole, while an aperture
 uses its own heading. Both use the same roll calculation.
 
-The [portal views header](../../src/portal/flex/portal_views.h.clo) keeps the
+The [portal views header](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/portal_views.h.clo) keeps the
 thread-local current view separate from the per-face matrix history.
 Use C11’s `_Thread_local` spelling in C and Objective-C and C++’s
 `thread_local` in C++ and Objective-C++. Header filenames cannot tell
@@ -801,18 +801,18 @@ linkage. Include the camera basis after defining the projection type.
 Prepare the viewport in the world module after loading aperture state.
 This order eliminates both forward declarations.
 
-The [Source world draw](../../src/portal/flex/world.h.clo) keeps guest
+The [Source world draw](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/world.h.clo) keeps guest
 addresses in `uint32_t` and uses `GPTR` at host access sites. Keep the
 argument words beside each guest call. A named view stack carries the
 Portal 2 material context through push and pop. The template-free
-[host](../../src/portal/flex/live.m.clo) delegates the camera layout to
-[layout.h.clo](../../src/portal/flex/layout.h.clo). C11 `_Static_assert` and
+[host](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/live.m.clo) delegates the camera layout to
+[layout.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/layout.h.clo). C11 `_Static_assert` and
 `offsetof` let Clang check the guest offsets. The two Half-Life 2 words use
-`(var :_Thread_local ...)` so other translation units can reach them. The overscan constants use C’s file-local `static const`. [Controls](../../src/portal/flex/controls.h.clo)
+`(var :_Thread_local ...)` so other translation units can reach them. The overscan constants use C’s file-local `static const`. [Controls](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/controls.h.clo)
 keeps the SDL window reference weak in function-local static storage.
 A saved AppKit block reads that slot each time the monitor receives an event.
 
-The [Unity OpenGL callback](../../src/_common/unity/opengl/FlexNative.mm.clo)
+The [Unity OpenGL callback](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unity/opengl/FlexNative.mm.clo)
 passes a four-element color mask to `glGetBooleanv`. Keep the API's
 `GLboolean` element type for the correct pointer signature and stride. Shader logs use `char` arrays and Clojure string
 escapes for tabs and line endings. Emit those as C escapes so each call
@@ -820,7 +820,7 @@ still occupies one source line.
 
 ## Objective-C blocks
 
-[Manifold Garden](../../src/manifold/Controls.h.clo) posts keys to its own
+[Manifold Garden](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Controls.h.clo) posts keys to its own
 hidden window on the main thread. The camera channel dispatches requests
 on a serial queue. Keep the lifetime and scheduling decisions visible at
 the call site. Following Shaun’s Sqwift closure convention, a block is an
@@ -829,7 +829,7 @@ message. Clothe reuses the explicit `defn` signature for `objc/block`. The
 function and block share parameter and result checks. A block starts a new
 return and loop scope. Clang emits the native capture and ARC operations.
 
-[Wine](../../src/_common/unreal/Wine.h.clo) schedules a repeating timer.
+[Wine](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unreal/Wine.h.clo) schedules a repeating timer.
 A strong capture would keep a detached Metal layer alive. The spelling
 `(objc/weak T)` follows Clothe's type constructors and maps directly to ARC's
 `__weak` storage qualifier. ARC clears the reference on deallocation.
@@ -837,7 +837,7 @@ A strong local holds the layer only while the callback uses it.
 
 ## Per-thread encoder state
 
-[ABZÛ](../../src/abzu/Flex.mm.clo) uses `(var :static :thread_local ...)`
+[ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Flex.mm.clo) uses `(var :static :thread_local ...)`
 for private C++ thread-local state. Each Wine worker can be partway through a
 different command list. The ARC qualifiers follow Clang's native spelling
 and the Clothe type constructors. `objc/weak` clears a deallocated command
@@ -845,13 +845,13 @@ buffer. `objc/unsafe-unretained` preserves a borrowed pipeline or encoder
 identity while its native owner is responsible for the lifetime. A Metal
 completion block holds resources needed after submission.
 
-[Readback](../../src/abzu/Readback.h.clo) keeps unsigned loop indices for
+[Readback](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Readback.h.clo) keeps unsigned loop indices for
 image dimensions and uses `PATH_MAX` for uninitialized path storage.
 Both follow native declarations. Clang resolves the named bound.
 
 ## Objective-C selectors
 
-[Hidden.h.clo](../../src/_common/Hidden.h.clo) looks up a window method
+[Hidden.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/Hidden.h.clo) looks up a window method
 before replacing it. Both spellings follow Objective-C's message order
 and Clothe's convention of marking literal names. A leading keyword in
 `#[…]` names a selector. A receiver expression starts a send. Replace each
@@ -864,45 +864,45 @@ the cast from `IMP` on the same function pointer type.
 
 ## Native input callbacks
 
-[Walk](../../src/witness/walk.h.clo) retains a pointer to the game's
+[Walk](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/walk.h.clo) retains a pointer to the game's
 previous direction. In `(var :static last-direction :- (> float const *))`,
 `const` qualifies the floats. Rebinding the pointer is legal. Writing
 through it is an error. Keep the calling convention on the function name with
 `^{:attributes [used noinline preserve_all]}`.
 
-The [gesture plane](../../src/witness/cursor.h.clo) stores three packed
+The [gesture plane](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/cursor.h.clo) stores three packed
 floats per direction. Copy the field's size, 12 bytes, when loading
 or storing a 16-byte SIMD vector. Check the struct layout with
 `_Static_assert` beside the fields. Keep the register-preserving entry in the host.
 
-[Witness capture](../../src/witness/capture.h.clo) copies four packed
+[Witness capture](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/capture.h.clo) copies four packed
 quaternion components into SIMD locals for named component access. Keep
 the original arithmetic order when taking the product. Use native
 `bool` at the reflection callback boundary to match the engine.
 The host extracts borrowed Metal objects. Clothe owns the textures and
 shares one centered blit between color and compatible depth formats.
 
-[Witness composition](../../src/witness/composite.h.clo) keeps the
+[Witness composition](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/composite.h.clo) keeps the
 strong slot type, shader loading and texture bindings together. The host
-retains the calling convention of the sun callbacks. [Display](../../src/witness/display.h.clo) takes
+retains the calling convention of the sun callbacks. [Display](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/display.h.clo) takes
 the forwarding object explicitly so its first-draw scissor and restoration
 are visible together. Class declarations and selector forwarding methods
 belong in the Objective-C implementation file. The generated headers
 inherit that file’s language mode.
 
-[Bindings](../../src/witness/bindings.h.clo) names each callback signature
+[Bindings](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/bindings.h.clo) names each callback signature
 once and casts the opaque arguments where they enter the renderer.
-[Upload](../../src/witness/upload.h.clo) reuses matching buffers under
+[Upload](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/upload.h.clo) reuses matching buffers under
 `objc/synchronized`. The native completion block uses `objc_precise_lifetime`
-to hold the replaced slot through the GPU read. [Water](../../src/witness/water.h.clo)
+to hold the replaced slot through the GPU read. [Water](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/water.h.clo)
 owns the ordered shader substitutions. The Witness build embeds the
-[shore foam snippet](../../src/witness/shore-foam.metal.clo) as one line so
+[shore foam snippet](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/shore-foam.metal.clo) as one line so
 later Metal diagnostics keep their original line numbers. The runtime method replacement and
-its retained-result declaration stay together in [material.h.clo](../../src/witness/material.h.clo).
+its retained-result declaration stay together in [material.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/material.h.clo).
 
 ## Objective-C classes and native entry points
 
-The method shape in [renderer.m.clo](../../src/witness/renderer.m.clo)
+The method shape in [renderer.m.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/renderer.m.clo)
 borrows from Clojure's `deftype` and `reify`. A symbol introduces a method,
 just as it introduces a function. Keywords identify selectors in sends.
 Clothe takes the superclass and public fields directly from the Objective-C
@@ -924,7 +924,7 @@ for both translation units whenever changing this boundary.
 
 ## Asynchronous Metal readback
 
-[Film capture](../../film/capture/capture.m.clo) records one drawable
+[Film capture](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/film/capture/capture.m.clo) records one drawable
 or six cube slices. The native completion block holds the path and buffer
 until the GPU finishes. Check command status, write the rows and publish
 completion with an atomic increment. Keep the output count separate from
@@ -938,12 +938,12 @@ so each write touches only the active flag.
 
 ## Declaration-only headers
 
-[Mario’s public interface](../../src/sm64/src/game/flexfov.h.clo) uses
+[Mario’s public interface](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/sm64/src/game/flexfov.h.clo) uses
 `declare :extern` for both objects and functions. Preserve each engine typedef.
 For example, `Vec4f*` points to the whole four-element array.
 Replacing that with a pointer to one float would change indexing.
 
-[Manifold Garden’s channel](../../src/manifold/Channel.h.clo) carries
+[Manifold Garden’s channel](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Channel.h.clo) carries
 plain C packets between Win64 and macOS. A named `defstruct` emits a
 struct tag. Wrapping the name in `typedef` emits an anonymous struct with
 that alias. Keep explicit enum values as expressions so `GradeOffset`
@@ -952,18 +952,18 @@ Check sizes and field offsets against the independent protocol layout.
 
 ## Display-list addresses
 
-[Mario input](../../src/sm64/src/game/controls.h.clo) reads a clock in
+[Mario input](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/sm64/src/game/controls.h.clo) reads a clock in
 milliseconds. Keep the platform choice inside the function with `#(if ...)`
 so native builds never parse the browser call. Put `:EMSCRIPTEN_KEEPALIVE`
 before the name of each exported function. For the two FOV functions
-compiled on both platforms, [platform.h.clo](../../src/sm64/src/game/platform.h.clo)
+compiled on both platforms, [platform.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/sm64/src/game/platform.h.clo)
 defines FLEX_WEB_EXPORT to expand to that attribute only on the web.
 A single `#(if (defined TARGET_WEB) ... ...)` selects the branch even
 when a macro has an empty replacement. Use typed fallback functions for
 native calls. Keep GLSL in shader files and let the Makefile supply named
 C strings to the generated host.
 
-[Mario’s callbacks](../../src/sm64/src/game/display_list.h.clo) compare
+[Mario’s callbacks](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/sm64/src/game/display_list.h.clo) compare
 command pointers by address. Keep the pointer to each reserved command
 before advancing the display-list head, then pass that address to the
 native macro. This retains the original increment order even if the macro
@@ -971,13 +971,13 @@ expands the argument more than once.
 
 ## Native storage
 
-The [WebGL camera](../../src/_common/webgl/camera.c.clo) owns the state
+The [WebGL camera](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/webgl/camera.c.clo) owns the state
 shared by its frame update and queries. Use file-level `static` in native
 source modules so the state has one owner. Putting it in a header would
 give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
-[Unity’s view map](../../src/_common/unity/FlexNative.h.clo) uses
+[Unity’s view map](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unity/FlexNative.h.clo) uses
 `(std/map int View)`. Insert a value-initialized `(View)` on open to zero
 the timers and texture slots. Look up delayed render events with `find`
 so they cannot recreate a closed view. Use `at` when the caller owns a
@@ -985,7 +985,7 @@ live view. `FlexOpen` installs one AppKit event monitor for the first view.
 `FlexClose` removes it when the map becomes empty. The block returns the
 original event unless the active player handles it. Clang manages its lifetime.
 
-The [Metal cache](../../src/_common/unity/metal/FlexNative.mm.clo)
+The [Metal cache](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unity/metal/FlexNative.mm.clo)
 uses the same template with a pixel format key and a protocol-qualified
 value type named with `using` in Clothe. Cache a null pipeline on failure to avoid
 compiling the same broken shader every frame.
@@ -994,18 +994,18 @@ Unity looks up five entry points by name. Write `(defn :extern "C" ...)`
 to give them C linkage. The reader accepts a string among the keywords
 before the function name. Private helpers and the view map stay in C++.
 
-[Unreal](../../src/_common/unreal/Camera.h.clo) uses the same type DSL for
+[Unreal](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unreal/Camera.h.clo) uses the same type DSL for
 Clang ARC qualifiers and pointer layers. In `(> Texture objc/strong *)`,
 the slot owns a texture. Qualifying the slot matters because a store
 must release the old object and retain its replacement.
 
-The [desktop plan](../../src/_common/desktop.h.clo) is a header shared by both
+The [desktop plan](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/desktop.h.clo) is a header shared by both
 camera modules. Put the common six-face decision here. Unity chooses
 the largest visible size for all faces. Unreal tags each visible size
 with the face direction. Neither policy needs a flag in the shared code.
 
 A native header can own private `static` state even when all its functions
-are private. Each translation unit gets its own copy. The [AppKit controls](../../src/_common/controls.h.clo)
+are private. Each translation unit gets its own copy. The [AppKit controls](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/controls.h.clo)
 use one copy per plug-in. Keep locks and event hookup in the host. Choose
 `advance-unity` or `advance-unreal` explicitly when stock FOV changes.
 Native flag typedefs can participate in bit operations. The host compiler
@@ -1018,10 +1018,10 @@ signedness of a variable matters.
 
 File-level `var` defines storage independently of function linkage. A native
 header with such a definition needs a single owning translation unit.
-[Doom’s scene](../../src/doom/flex/scene.h.clo) keeps its helpers private,
-while [sprite construction](../../src/doom/flex/sprite_mesh.h.clo) reads
+[Doom’s scene](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/scene.h.clo) keeps its helpers private,
+while [sprite construction](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/sprite_mesh.h.clo) reads
 the same view state through `extern`. Use `bool` on both sides of that declaration.
-In [Quake II](../../src/q2/flex/software.h.clo),
+In [Quake II](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q2/flex/software.h.clo),
 `var` defines the basis that other renderer files read. File-level
 `static` keeps menu state private. The upload buffer and capacity are
 function-local statics. Preserve the cast to `size_t` before multiplication
@@ -1037,18 +1037,18 @@ This covers storage, function specifiers, shader stages, language linkage
 and host macros without a list of recognized identifiers.
 
 Use `(defn :EMSCRIPTEN_KEEPALIVE ...)` on each WebGL camera function and
-the two [capture diagnostics](../../src/_common/capture_debug.h.clo)
+the two [capture diagnostics](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/capture_debug.h.clo)
 that JavaScript calls. Use plain `(defn FlexParticle ...)` in the native
 header included by one translation unit. Write `:static` explicitly for
 private helpers and add `:inline` where needed.
 
 Native functions and extern declarations use the same pointer constructors
-for results as for parameters. For example, the [Manifold Garden HUD](../../src/manifold/Hud.h.clo)
+for results as for parameters. For example, the [Manifold Garden HUD](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Hud.h.clo)
 uses `:- (> char const *)` for a borrowed class name. Leave callback
 typedefs in the host and call the typed bindings by name.
 
 Keep texture creation, capture and release together. In Manifold Garden’s
-[grading callbacks](../../src/manifold/Grade.h.clo), the lookup bytes survive
+[grading callbacks](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Grade.h.clo), the lookup bytes survive
 across frames in a function-local static array. The Unity texture that
 receives them belongs to one frame and is destroyed after the final view.
 
@@ -1067,10 +1067,10 @@ test stays simple and cannot repeat a call expression.
 Native recursion uses the declared function signature and the host call
 stack. Shared shader code stays acyclic. Bit operations preserve the native
 integer width. Keep signedness explicit at the source of a mask, especially
-before a shift or complement. See the [visibility implementation](../../src/_common/visibility.h.clo).
+before a shift or complement. See the [visibility implementation](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/visibility.h.clo).
 
 For a native operation with partial results, document which outputs the
-caller consumes. [Doom's sprite span](../../src/doom/flex/sprite_edge.h.clo)
+caller consumes. [Doom's sprite span](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/sprite_edge.h.clo)
 returns success only when the foot position and head height are available.
 The caller never needs a reconstructed head X coordinate. Keep the search
 and recovery together so a caller only has to test success once.
@@ -1079,12 +1079,12 @@ and recovery together so a caller only has to test success once.
 
 | Decision | Evidence |
 | --- | --- |
-| Keep the inverse search in a native module alongside the shared forward map | [HUD projection](../../src/_common/projection.h.clo) and [forward projection](../../src/_common/projection_shared.clo) |
-| Keep the static cache in a small wrapper and pass it explicitly to the update function | [Stock fit](../../src/_common/stock_fit.h.clo) |
-| Use explicit struct tags in native initializers and arrays | [Sampler](../../src/_common/bake_sample.h.clo) and [visibility](../../src/_common/visibility.h.clo) |
-| Extend arrays to read-only inputs and local scratch space | [Billboard](../../src/_common/billboard.h.clo) and [resolution sampler](../../src/_common/bake_sample.h.clo) |
-| Build in Babashka and share only the portable core | [Projection experiments](../../goals/_done/replace-c-with-lightweight-clojure.md) |
-| Support explicit mutation and ordinary native control flow | [Resolution adoption](../../goals/_done/adopt-cjc-resolution.md) |
-| Prefer signature vectors, explicit selectors and a small analyzer over Clang introspection | [Language audit](../../goals/_done/audit-cjc-language-design.md) and [Sqwift follow-up](../../goals/_done/simplify-cjc-with-sqwift.md) |
-| Accept float literals and native function calls, preserve host-owned structs | [Endpoint and zoom](../../goals/_done/adopt-cjc-camera-state.md) |
-| Evaluate a whole native responsibility before deciding on isolated helpers | [Manifold Garden](../../goals/_done/explore-cjc-manifold-aim.md) |
+| Keep the inverse search in a native module alongside the shared forward map | [HUD projection](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection.h.clo) and [forward projection](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection_shared.clo) |
+| Keep the static cache in a small wrapper and pass it explicitly to the update function | [Stock fit](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/stock_fit.h.clo) |
+| Use explicit struct tags in native initializers and arrays | [Sampler](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/bake_sample.h.clo) and [visibility](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/visibility.h.clo) |
+| Extend arrays to read-only inputs and local scratch space | [Billboard](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/billboard.h.clo) and [resolution sampler](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/bake_sample.h.clo) |
+| Build in Babashka and share only the portable core | [Projection experiments](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/replace-c-with-lightweight-clojure.md) |
+| Support explicit mutation and ordinary native control flow | [Resolution adoption](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/adopt-cjc-resolution.md) |
+| Prefer signature vectors, explicit selectors and a small analyzer over Clang introspection | [Language audit](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/audit-cjc-language-design.md) and [Sqwift follow-up](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/simplify-cjc-with-sqwift.md) |
+| Accept float literals and native function calls, preserve host-owned structs | [Endpoint and zoom](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/adopt-cjc-camera-state.md) |
+| Evaluate a whole native responsibility before deciding on isolated helpers | [Manifold Garden](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/goals/_done/explore-cjc-manifold-aim.md) |

@@ -1,0 +1,219 @@
+# Formatting
+
+## Clojure dialects
+
+List one namespace per line in both `:require` clauses and standalone
+`(require ...)` forms. This applies to all Clojure dialects in this repo,
+including Babashka and ClojureScript via Squint.
+
+```clojure
+(ns clothe.generate
+  (:require [babashka.fs :as fs]
+            [clojure.string :as str]))
+
+(require '[clothe.compile :as compile]
+         '[clothe.compiler :as compiler])
+```
+
+## Clothe section headers
+
+Use section headers in long Clothe files to group related definitions.
+Put a short sentence-case title on its own `;; ` line between two
+80-character dividers. Each divider starts with `;;` followed immediately
+by 78 em dashes. Leave a blank line above and below the three-line block.
+
+```clojure
+;;——————————————————————————————————————————————————————————————————————————————
+;; Keyboard springs
+;;——————————————————————————————————————————————————————————————————————————————
+```
+
+Maintain the sections as you edit. Add a heading when a new group emerges,
+rename or split a section when its purpose changes, and merge or remove
+sections that no longer help navigation. Keep explanatory `;;` comments
+with the definitions they describe. Short, single-purpose files can go
+without headings.
+
+## Clothe conditionals
+
+Use `if` for two alternatives. Prefer `cond` for a chain of alternatives
+that would otherwise nest an `if` in the next else branch. Keep an inner
+decision inside its branch when it depends on that branch's setup.
+Follow Parinfer indentation. A test and its result are siblings. Put
+short pairs on one line each. If a result starts on its own line, align
+it with its test and separate pairs with blank lines. Finish a value
+with `:else`.
+
+```clojure
+(cond
+  (< x 0) -1
+  (> x 0) 1
+  :else 0)
+
+(cond
+  (visible? face)
+  (draw-face face)
+
+  :else
+  (draw-background))
+```
+
+## Clothe native math
+
+Put `#(include :<> "math.h")` at file scope in the native module or
+its host. Spell native functions at the intended precision, as in `(fabsf pitch)`
+and `(fminf a b)`. Use `min` and `max` in shared C/GLSL math or when
+the native host provides those names.
+
+## Clothe preprocessor directives
+
+Preserve `#import` versus `#include` and the original header search order. Use `:<>` for angle
+brackets and a bare string for quoted includes.
+
+In a shader, use `#(_include "adapter.metal")` for project-expanded
+source. Keep `#(include :<> "metal_stdlib")` for the native compiler.
+
+Keep the `#` against the opening parenthesis. Indent the body two spaces
+from the `#`, including nested directives.
+
+```clojure
+#(import :<> "Metal/Metal.h")
+#(include :<> "stddef.h")
+#(include "camera.h" :refer [render])
+
+#(when PLAY
+  #(when DEBUG (log-frame))
+  (render camera))
+```
+
+## Clothe Objective-C messages
+
+Keep `#[` together. For a selector, start with a keyword and use `_` for
+each argument, as in `#[:count]` and `#[:setValue _ :forKey _]`.
+
+For a send, put the receiver first, then a keyword for every method
+component. A lone keyword after the receiver sends a zero-argument message. Keep each
+label with its argument. For long messages, break after the receiver
+and indent the labels two spaces from the opening `[` (three from `#`).
+The labels start one column to the right of the receiver.
+
+```clojure
+#[enc :endEncoding]
+#[enc :setFragmentTexture detail :atIndex 6]
+#[compute
+   :dispatchThreads (MTLSizeMake width height 1)
+   :threadsPerThreadgroup (MTLSizeMake 16 16 1)]
+```
+
+## Clothe Objective-C classes
+
+Use `objc/deftype` when the fields and methods can stay together. Split
+the interface and implementation when an intervening declaration needs
+the fields. Indent methods two spaces, leave a blank line between them,
+and use symbols for definitions, as in `(count :- NSUInteger [] ...)`.
+Keep selector keywords for sends and selector literals.
+
+## Clothe globals
+
+In a `:globals` clause, start each defining filename on its own line.
+For a file with both `:reads` and `:writes`, align the keys under the filename
+when wrapping. See the [namespace example](README.md#embedding-functions-in-a-native-host).
+
+## Clothe syntax vectors
+
+Put a comma after each `:- type` annotation when another form follows in
+the vector. In a function signature, this separates the type from the next
+parameter. In a binding vector, it separates the type from the
+initializer. For a compound type, put the comma after the closing `)` or `]`.
+
+```clojure
+(defn sample-at :- float [values :- [(const float) 3], i :- int]
+  (let [x :- float, (get values i)]
+    x))
+```
+
+Omit the comma before `]`. Commas count as whitespace in the reader.
+
+## Clothe type markers
+
+Introduce the type DSL with `:-`. This includes aliases, casts, bridges
+and initializers, as in `(init :- Position x y z)`. Once inside a type,
+write its nested constructors and arguments without repeating the marker.
+Put a function’s return type immediately after its name, before any options
+and the parameter vector. Anonymous blocks and lambdas put it after the form
+name, as in `(objc/block :- void [] ...)`. Keep `[]` for zero parameters.
+Record exceptions and when to revisit them
+in the [design notes](LANGUAGE.md#type-markers).
+
+Prefer the structured type DSL when it already expresses a type clearly.
+Use a quoted native spelling for target-specific qualifiers, as in
+`(var uv :- "in vec2")`. Keep dimensions in the array vector, as in
+`(var colors :- ["uniform vec4" 8])`.
+
+Use `bool` directly for native Boolean values, including callback signatures
+and pointers. Write `int` when the host requires an integer flag.
+
+## Clothe type threading
+
+Prefer `>` whenever it reduces the nesting depth of a type. Read from the
+base type outward. Put each constructor after the type it wraps. Combine
+adjacent pointer layers in one step. A vector step supplies array dimensions.
+
+| Prefer | Equivalent nested type |
+| --- | --- |
+| `(> float const *)` | `(* (const float))` |
+| `(> View struct *)` | `(* (struct View))` |
+| `(> Frame const &)` | `(& (const Frame))` |
+| `(> char const ***)` | `(*** (const char))` |
+| `(> char const * [7])` | `[(* (const char)) 7]` |
+| `(> float const [2] *)` | `(* [(const float) 2])` |
+
+Use `View*` for `View *` and `(> View struct *)` for `struct View *`.
+Use `typedef` only when declaring an alias.
+
+Keep the shorter spelling when depth is equal, including `float*`,
+`char**`, `[float 4 2]` and `(* (fn void [int]))`. Apply the rule inside
+callback signatures, casts and template arguments too. Keep the comma
+after the entire annotation, as in `[p :- (> char const *), n :- int]`.
+
+Prefer attached suffixes wherever allowed, either as the entire type
+or as the base of a type thread. Write `float*`, `char**`, `Frame&` and
+`(> float* const [2])`. Keep nested constructors and later steps explicit.
+Write `[(* float) 2]` and `(> float const *)`. Use `:-` before an alias’s
+type too, as in `(using TextureSlot :- void*)` and `(typedef Byte :- uint8_t)`.
+
+## Clothe array types
+
+Prefer one vector with dimensions in C order. Write `[float 4 2]` for
+four rows of two floats. The nested spelling `[[float 2] 4]` is equivalent.
+Keep initializers nested by row. Use `(* [float 2])` for a pointer to a
+row and `[(* float) 2]` for a pair of pointers.
+
+## Clothe pointer expressions
+
+Prefer `*p` and `&value` for names and member paths, including `(set! *out value)`
+and `&view->frame`. Use `(deref (lookup id))` or `(addr (get rows i))` for a
+compound operand. Apply one prefix per token. Write `(deref *slot)` for
+a second indirection. Multiple attached stars are only for types.
+
+## Clothe member access
+
+Prefer direct member access when the whole chain fits in one symbol.
+Use `.` for a value and `->` for a pointer, including on assignment.
+
+| Prefer | Avoid |
+| --- | --- |
+| `point.x` | `(get point .x)` |
+| `cam->position.x` | `(get-in cam [->position .x])` |
+| `a.b->c` | `(get-in a [.b ->c])` |
+| `(set! a.b->c v)` | `(set-in! a [.b ->c] v)` |
+| `(options.complete mask)` | `(call options .complete mask)` |
+| `(cam->update dt)` | `(call cam ->update dt)` |
+
+Use selectors for indices and computed receivers. Keep the direct prefix
+when possible, as in `(get cam->points i)` or `(get-in cam->points [i .x])`.
+Use `(get (fetch state) ->progress)` when a call supplies the receiver.
+
+For callbacks, use `(call handlers i x)` for a single index and
+`(call-in handlers [i .update] dt)` for a path. Put the arguments after
+the selector or path. Clothe does not accept `((get handlers i) x)`.
