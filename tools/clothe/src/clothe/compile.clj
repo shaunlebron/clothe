@@ -35,7 +35,7 @@
         handler (emit-handler handler x)
         (or (get-in *dialect* [:statements head]) (get-in *dialect* [:module head]))
         (throw (ex-info (str head " cannot produce a value") {:form x}))
-        (and (:target *dialect*) (reserved head))
+        (reserved head)
         (throw (ex-info (str head " is unavailable in " (name (:id *dialect*)))
                         {:form x :dialect (:id *dialect*)}))
         :else (binding [*form* x] ((:call *dialect*) head (rest x)))))
@@ -84,12 +84,12 @@
   (let [id (:id dialect)]
     (compile-forms dialect (reader/read-forms (assoc dialects id dialect) text id))))
 
-;; A form missing from this dialect must not silently turn into a native call.
+;; Only qualified extensions reserve a name outside their own language.
 (def reserved
-  (into '#{var addr deref init call-in}
+  (into clothe.common/core-forms
         (for [d (vals dialects), context [:statements :module :expressions]
               op (keys (context d))
-              :when (or (not= context :expressions) (namespace op))]
+              :when (qualified-symbol? op)]
           op)))
 
 (defn dialect [kind]

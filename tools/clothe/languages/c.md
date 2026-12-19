@@ -208,12 +208,11 @@ camera.update(dt)
     (do (check (and (string? x) (re-matches #"[ -~\n\t\r]*" x)) "Expected printable ASCII" x)
         (str/replace (pr-str x) "?" "\\?"))))
 
-;; Keep reserved forms and forward references out of the host-call fallback.
+;; Keep obsolete spellings, expression-only forms and forward references out of host calls.
 (defn external-call? [{:keys [declared]} op]
   (and (simple-symbol? op)
-       (not (#{'defn 'var 'when 'while 'dotimes 'discard
-                   'ns 'include 'import 'enum 'defstruct 'extern 'cast 'do 'let 'loop 'recur 'return
-                   'doseq 'break 'continue 'aget 'aset 'get 'get-in 'set! 'set-in! 'init 'addr 'deref 'not} op))
+       (not (common/core-forms op))
+       (not ('#{include import extern aget aset init addr deref} op))
        (not (declared (identifier op)))))
 
 (defn valid-call? [{:keys [functions] :as ctx} op n]

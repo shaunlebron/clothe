@@ -13,10 +13,46 @@ C and Swift share calls, member selection and operators. These examples use C.
 
 ## Table of Contents
 
+- [Core vocabulary](#core-vocabulary)
 - [Names and calls](#names-and-calls)
 - [Conditions and operators](#conditions-and-operators)
 - [Simple function bodies](#simple-function-bodies)
 - [Assignments and loops](#assignments-and-loops)
+
+## Core vocabulary
+
+These unqualified names belong to Clothe in every language. Each language
+chooses its own syntax and implementation. If a form is unavailable, report
+an error instead of calling a host function with the same name.
+
+For example, `when` controls whether `draw` runs. An ordinary call would
+evaluate its arguments first.
+
+```clojure input statement
+;; input statement
+(when ready (draw))
+```
+
+```c output
+// output
+if (ready) {
+    draw();
+}
+```
+
+```clojure implementation
+;; implementation
+(def core-forms
+  '#{ns defn let var do
+     if when cond
+     while dotimes loop recur break continue return
+     get get-in set! set-in!
+     + - * / rem
+     = not= < <= > >=
+     and or not
+     bit-and bit-or bit-shift-left bit-shift-right
+     ->})
+```
 
 ## Names and calls
 

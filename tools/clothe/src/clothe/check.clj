@@ -1849,12 +1849,26 @@ int main(void) {
       (assert (str/includes? (compile-one kind "(run (cpp/lambda :- int [] 1))") "[=]() -> int")))
     (doseq [kind [:c :cpp :glsl :metal]]
       (assert (failure #(compile-one kind "#[obj :draw]"))))
+    ;; Unqualified extensions only affect the language that implements them.
     (assert (str/includes? (compile-one :glsl "(discard)") "discard;"))
     (doseq [kind [:c :h :m :mm :cpp :metal]]
-      (let [error (failure #(compile-one kind "(discard)"))]
-        (assert (= '(discard) (:form (ex-data error))))
+      (assert (str/includes? (compile-one kind "(discard)") "discard();"))
+      (let [error (failure #(compile-one kind "(glsl/precision highp float)"))]
+        (assert (= '(glsl/precision highp float) (:form (ex-data error))))
         (assert (= kind (:dialect (ex-data error))))))
-    (doseq [[kind body] [[:glsl "(discard 1)"] [:metal "(var x :- int (discard))"]
+    (assert (str/includes? (compiler/compile-source (compiler/dialect :c)
+                            "(defn using-namespace :- int [] 1)
+                             (defn f :- int [] (using-namespace))")
+                           "return using_namespace();"))
+    (assert (= common/core-forms (set (filter simple-symbol? compiler/reserved))))
+    (let [swift (spec/load-spec (compiler/language-file "swift.md"))
+          custom (update swift :statements dissoc 'when)
+          source "(defn f :- void [] (when ready (draw)))"
+          error (failure #(compiler/compile-source custom source))]
+      (assert (= "when is unavailable in swift" (ex-message error)))
+      (assert (= '(when ready (draw)) (:form (ex-data error))))
+      (assert (str/includes? (compiler/compile-source custom "(defn f :- void [] (draw))") "draw()")))
+    (doseq [[kind body] [[:glsl "(discard 1)"] [:glsl "(var x :- int (discard))"]
                          [:c "(dotimes i (return))"] [:c "(when true)"]
                          [:c "(when true (break))"] [:c "(:simple)"]]]
       (assert (failure #(compile-one kind body))))

@@ -247,9 +247,16 @@ in their Metal branches. Hosts expand includes without rewriting shader code.
 
 ## Reserved forms and native names
 
-Keep the set of reserved forms small. Each unqualified special form can
-hide a native call with the same name. Prefer qualified names for
-language-specific extensions such as `objc/bridge` and `cpp/namespace`.
+The [core vocabulary](languages/_common.md#core-vocabulary) lists the
+unqualified names reserved across languages. Languages supply their own
+handlers. A missing core form is an error, since treating a control form
+as a call could evaluate a branch that should have been skipped.
+
+Prefer qualified names for language-specific extensions such as
+`objc/bridge` and `cpp/namespace`. These names stay reserved when another
+language is active. An unqualified handler is local to its language.
+For example, `(discard)` emits `discard;` in GLSL and calls `discard()`
+in C. The host compiler resolves ordinary calls.
 
 Keep `(asm ...)` for basic assembly and emit `__asm__` for strict C modes.
 If a real native call collides with a special form, design one general

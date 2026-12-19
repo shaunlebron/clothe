@@ -220,6 +220,11 @@ languages share a feature, let each opt in by importing a helper or composing
 handler maps. Check inherited behavior too. A shared type parser should
 accept C++ templates only for languages that select that syntax.
 
+Add a symbol to the [core vocabulary](languages/_common.md#core-vocabulary)
+only when every language should reserve it. A language can implement a
+form without adding its name to that set. See [reserved forms and native
+names](LANGUAGE.md#reserved-forms-and-native-names).
+
 [Shader forms](languages/_shader.md) selects statements and declarations
 for GLSL and Metal. Each language builds its own `:type-handlers` map from
 [C-family type handlers](languages/_c_types.md#type-handlers). C combines
