@@ -171,7 +171,18 @@ float scale = 2.0f;
 
 ## Variables, literals and calls
 
-Keep direct member paths together. Check the argument count when a declaration is available.
+Native C-family languages opt into pointer members for direct paths and selectors.
+The arrow in `->faces` selects a field. The separate `->` form threads an expression.
+
+```clojure input expression
+;; input expression
+(get-in camera [->faces i .width])
+```
+
+```c output
+// output
+camera->faces[i].width
+```
 
 ```clojure input expression
 ;; input expression
@@ -189,8 +200,7 @@ camera.update(dt)
   (let [[root & path] (str/split (str x) #"(?=->|\.)")
         id (symbol root)]
     (when-not (*env* id) (check-fresh *env* id))
-    (check (or (native?) (every? #(str/starts-with? % ".") path)) "Invalid shader selector" x)
-    (reduce common/member (identifier id) path)))
+    (common/member-path (identifier id) path x)))
 
 (defn literal [x]
   (check (native?) "Expected a shader expression" x)
@@ -1062,6 +1072,7 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
   {:id :c
    :target :c
    :native? true
+   :pointer-members? true
    :unsigned-type 'unsigned :float-type 'double
    :previous-section #(str (fs/strip-ext (fs/strip-ext %)) ".h.clo")
    :constructors? true
@@ -1096,6 +1107,7 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
 (defn shader [id callee]
   (assoc dialect
          :id id :target id :previous-section nil :float-type 'float :native? false :constructors? false
+         :pointer-members? false
          :expressions expressions
          :module {'defn function 'var shader-variable 'pp/include include-file
                   'pp/_include shader-include 'pp/define define 'pp/undef undefine}

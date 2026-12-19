@@ -1753,6 +1753,19 @@ int main(void) {
       (assert (try (emit (str "(defn f :- int [] " body ")")) false
                    (catch clojure.lang.ExceptionInfo _ true))))))
 
+(defn member-access-tests []
+  (let [emit (fn [d body] (compiler/compile-source d (str "(defn f :- int [] " body ")")))
+        swift (spec/load-spec (compiler/language-file "swift.md"))]
+    (doseq [kind [:c :cpp :m :mm :h]]
+      (assert (str/includes? (emit (compiler/dialect kind) "(get p ->width)") "p->width")))
+    (doseq [d [swift (compiler/dialect :glsl) (compiler/dialect :metal)]]
+      (assert (str/includes? (emit d "(-> (get-in p [.values 0]) scale)") "scale(p.values[0])"))
+      (doseq [body ["p->width" "(get p ->width)" "(get-in p [.view ->width])"
+                    "(set! p ->width 2) 1" "(set-in! p [0 ->width] 2) 1"]]
+        (let [error (try (emit d body) nil (catch clojure.lang.ExceptionInfo e e))]
+          (assert (= (str "Pointer member access is unavailable in " (:id d)) (ex-message error)) body)
+          (assert (:col (meta (:form (ex-data error)))) body))))))
+
 (defn type-boundary-tests []
   (let [emit (fn [kind source] (compiler/emit kind (read-forms source kind) {}))
         cpp ["(defn f :- void [v :- View&] (return))"
@@ -2009,6 +2022,7 @@ int main(void) {
   (conversion-tests dir)
   (assignment-tests dir)
   (specifier-tests)
+  (member-access-tests)
   (type-boundary-tests)
   (dialect-tests)
   (independent-output-tests)

@@ -141,7 +141,8 @@ Open [_common.md](languages/_common.md) and find `get-in` in `expressions`.
 
 The function receives `camera` and the actual path vector. It prints the
 receiver once. The ordinary Clojure function `selector` appends one member
-or index at a time.
+or index at a time. The [C dialect](languages/c.md#variables-literals-and-calls)
+enables `:pointer-members?` so the first step can use an arrow.
 
 | Step | Text so far |
 |---|---|

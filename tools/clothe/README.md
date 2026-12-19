@@ -800,6 +800,8 @@ field-only chains. For indexing or a computed receiver, use `get`,
 `set!` or `call` for one selector. Use `get-in`, `set-in!` or `call-in` for a
 nonempty vector of selectors. A leading dot selects a value field,
 `->` selects a pointer field, and an expression supplies an index.
+Pointer fields are available in C, C++, Objective-C, Objective-C++ and headers.
+Swift, GLSL and Metal support dot access and indexing.
 
 | Clothe | C |
 | --- | --- |

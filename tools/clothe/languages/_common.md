@@ -20,16 +20,17 @@ C and Swift share calls, member selection and operators. These examples use C.
 
 ## Names and calls
 
-A selector starting with a dot or arrow names a member. Other selectors index the previous value.
+A dot selects a member. [Native C-family languages](c.md#variables-literals-and-calls)
+also accept an arrow for pointer members. Other selectors index the previous value.
 
 ```clojure input expression
 ;; input expression
-(get-in camera [->faces i .width])
+(get-in camera [.faces i .width])
 ```
 
 ```c output
 // output
-camera->faces[i].width
+camera.faces[i].width
 ```
 
 ```clojure input expression
@@ -49,18 +50,24 @@ sample_at(x, (y + 1))
                 "Expected an identifier" x)
   (str/replace (name x) "-" "_"))
 
-(defn member [owner token]
+(defn member [owner token source]
   (let [[_ access field] (re-matches #"(->|\.)(.+)" (str token))]
-    (require-form field "Expected .field or ->field" token)
+    (require-form field "Expected a member name" source)
+    (when (= access "->")
+      (require-form (:pointer-members? *dialect*)
+                    (str "Pointer member access is unavailable in " (:id *dialect*)) source))
     (str owner access (identifier (symbol field)))))
+
+(defn member-path [root steps source]
+  (reduce #(member %1 %2 source) root steps))
 
 (defn variable [x]
   (let [[root & steps] (str/split (str x) #"(?=->|\.)")]
-    (reduce member (identifier (symbol root)) steps)))
+    (member-path (identifier (symbol root)) steps x)))
 
 (defn selector [owner step]
   (if (and (symbol? step) (re-find #"^(\.|->)" (str step)))
-    (member owner step)
+    (member owner step step)
     (str owner "[" (expr step) "]")))
 
 (defn call [f args]
