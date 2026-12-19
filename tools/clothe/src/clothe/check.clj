@@ -130,6 +130,36 @@
     (p/shell {:shutdown p/destroy} (str exe))
     (println "Verified" (name id) "loops, reader conditionals and flex-latitude")))
 
+(defn swift-struct-test [dir]
+  (let [path (compiler/language-file "swift.md")
+        swift (spec/load-spec path)
+        cross (some (fn [{:keys [role text]}]
+                      (when (and (= role "input") (str/includes? text "(defstruct Cross ")) text))
+                    (spec/blocks path))
+        source (fs/file dir "cross.swift")
+        exe (fs/file dir "cross")]
+    (assert cross)
+    (doseq [invalid ["(defstruct X [a :-])" "(defstruct X :- [])"
+                     "(defstruct X [] (prop x :- Int))"
+                     "(defn f [x :- Int :->] x)" "(defn f [:by x] x)"
+                     "(defn f [] (draw :at))" "(defstruct X [^:static x :- Int])"]]
+      (assert (fails? #(compiler/compile-source swift invalid)) invalid))
+    (spit source
+          (str "import Foundation\n"
+               (compiler/compile-source swift
+                 (str cross "\n"
+                      "(defstruct Counter [^:var value :- Int])
+                       (defn scaled [_ h :- CGFloat :by factor :- CGFloat :-> CGFloat]
+                         (let [c :- Cross (Cross.at :height h)]
+                           (c.scaledWidth :by factor)))"))
+               "precondition(scaled(8, by: 3) == 12)
+                var counter = Counter(value: 0)
+                counter.value = 1
+                precondition(counter.value == 1)"))
+    (p/shell {:shutdown p/destroy} "swiftc" "-warnings-as-errors" "-module-cache-path"
+             (str (fs/path dir "cache")) (str source) "-o" (str exe))
+    (p/shell {:shutdown p/destroy} (str exe))))
+
 (defn host-tests-fragments [dir]
   (host-test dir :c
     "#include <math.h>
@@ -2131,6 +2161,7 @@ int main(void) {
   (spec-tests dir)
   (fragment-tests)
   (host-tests-fragments dir)
+  (swift-struct-test dir)
   (alias-tests)
   (conversion-tests dir)
   (assignment-tests dir)

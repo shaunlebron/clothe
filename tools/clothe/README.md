@@ -46,7 +46,9 @@ use the output name, so a header uses `:h` even when included by Objective-C++.
 | `:glsl` | [GLSL](languages/glsl.md) | Shader version, extensions, precision and discard |
 | `:metal` | [Metal](languages/metal.md) | Shader aggregates, methods and namespaces |
 
-[Swift](languages/swift.md) supports standalone fragments. See [the examples](DESIGN.md).
+[Swift](languages/swift.md) supports standalone fragments, including Sqwift
+signature vectors, labeled calls and structs with methods and computed properties.
+See [the shared fragment examples](DESIGN.md).
 
 Run `bb --config tools/clothe/bb.edn toc` after editing language headings. It lists
 second- and third-level headings and skips files without sections.
