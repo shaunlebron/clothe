@@ -8,9 +8,16 @@ When adding a language or feature, follow [Language boundaries](DESIGN.md#langua
 Each language explicitly opts into features that are specific to it or its
 language family. Check which other languages inherit a handler before changing it.
 
-For languages with native prefix attributes, put the attribute before the
-whole form it describes. Keep modifiers inside the form. Preserve attribute
-order in reader metadata. See [Formatting](FORMATTING.md#attributes-and-modifiers).
+Let the target language guide the spelling of a feature. Prefer a familiar
+native cue over uniform syntax across targets. Different languages can give
+the same reader prefix different meanings. Test each meaning in its own
+language and in reader conditional branches.
+
+Prefer a dedicated, language-specific reader form for annotations. Have it
+attach ordered metadata to the next target so the reader returns one form.
+When a prefix would be ambiguous, put the annotation and its target in
+one enclosing form. Keep modifiers inside the declaration. See
+[Formatting](FORMATTING.md#attributes-and-modifiers).
 
 Pair Markdown input and output only for translations emitted by the adjacent
 implementation. Keep validation and composition checks in the compiler tests.

@@ -210,6 +210,17 @@ walk to turn expression or statement nodes into text.
 
 ## Language boundaries
 
+**Let the native language guide the syntax.** Start with a concrete native
+example. Preserve the cues a programmer uses to recognize the construct,
+even when another Clothe target spells it differently. Share a spelling
+when the languages agree on its meaning.
+
+Reader forms are local to a language. In Objective-C, `#[obj :draw]` is a
+message. In the proposed C# syntax, `#[Serializable]` attaches an attribute
+to the following declaration. Both can use the same bracket reader because
+the active language supplies the interpretation. Within a reader conditional,
+use the language of that branch. A plain vector retains its usual meaning.
+
 Keep the compiler core limited to behavior shared by all languages. Before
 putting a rule there, ask whether an unrelated target such as Python would
 need the same rule. For example, tracking source locations belongs in the
@@ -220,10 +231,19 @@ languages share a feature, let each opt in by importing a helper or composing
 handler maps. Check inherited behavior too. A shared type parser should
 accept C++ templates only for languages that select that syntax.
 
-For a native prefix attribute, preserve its marker and attach it to the
-whole following form as reader metadata. Keep stacked attributes in source
-order. Modifiers stay inside the declaration. A language opts into this
-through its own reader, as in [Swift](languages/swift.md#fragment-emission).
+**Use special reader forms to group annotations with their target.**
+Prefer a dedicated reader form that preserves the native marker, such
+as Swift's `@objc` or the proposed C# `#[In]`. It consumes the annotation
+and attaches it as metadata to the next target, producing one form.
+When a prefix would be ambiguous, use one enclosing form for
+the annotation and its target. Proximity or indentation alone is ambiguous.
+
+Attach a declaration attribute to the whole declaration and a field or
+parameter attribute to that individual binding. Stack annotations in source
+order and reject dangling prefixes. In [Swift](languages/swift.md#fragment-emission),
+`@objc (:override draw [_ rect :- NSRect] ...)` keeps the attribute on the
+method and the modifier inside it. A type attribute such as `@escaping`
+belongs to the following function type.
 
 Add a symbol to the [core vocabulary](languages/_common.md#core-vocabulary)
 only when every language should reserve it. A language can implement a
