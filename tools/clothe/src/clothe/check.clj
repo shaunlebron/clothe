@@ -1678,7 +1678,7 @@ int main(void) {
   (let [body "#?@(:h [(typedef Count :- unsigned)
                       (var :static count :- Count 1U)]
 
-                  :glsl [(precision highp float)
+                  :glsl [(glsl/precision highp float)
                          (var gain :- \"uniform float\")]
 
                   :metal [(var :constant gain :- float 1.0f)])
@@ -1695,6 +1695,14 @@ int main(void) {
                                     "offset(scale(x, gain), 2.0)")) code))))
 
 (defn shader-target-tests []
+  (let [emit #(compiler/compile-source (compiler/dialect %1) %2)]
+    (assert (str/includes? (emit :c "(defn precision :- int [] 6)
+                                    (defn digits :- int [] (precision))")
+                           "return precision();"))
+    (assert (str/includes? (emit :glsl "#(when (defined GL_ES) (glsl/precision mediump float))
+                                       (var uv :- \"in vec2\")")
+                           "precision mediump float;"))
+    (assert (fails? #(emit :glsl "(precision highp float) (var uv :- \"in vec2\")"))))
   (let [source "(ns shader {:outputs [:glsl :metal]})
                 (var #?(:glsl :const :metal :constant) k :- float 1.0)
                 (defn f :- float [x :- float] (#?(:glsl atan :metal atan2) x k))"

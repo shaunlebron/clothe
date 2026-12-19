@@ -405,7 +405,7 @@ identifier and any array dimensions.
 
 This emits `uniform vec4 colors[8];` and assigns `colors[0]` to the output.
 An embedding shader can supply the version and default precision. For a
-complete shader, start with `#(version 300 es)` and `(precision highp float)`.
+complete shader, start with `#(version 300 es)` and `(glsl/precision highp float)`.
 Clothe puts the version before its generated comment. Use `#(_include "guide.glsl")`
 to emit `#_include "guide.glsl"`. The host build replaces the marker with
 the supplied file contents before compilation. It leaves native `#include`

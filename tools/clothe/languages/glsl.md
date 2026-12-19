@@ -27,7 +27,7 @@ Keep version and extension directives ahead of precision and variable declaratio
 ;; input
 #(version 300 es)
 #(extension GL_EXT_clip_cull_distance :enable)
-(precision highp float)
+(glsl/precision highp float)
 (var uv :- "in vec2")
 ```
 
@@ -128,8 +128,8 @@ if (alpha < cutoff) {
            :include-pattern #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.glsl"
            :macro-value expr
            :flag-condition flag-condition
-           :conditional-directives '#{pp/include pp/_include pp/when pp/if pp/define precision})
-    (update :module merge {'pp/version version 'pp/extension extension 'precision precision
+           :conditional-directives '#{pp/include pp/_include pp/when pp/if pp/define glsl/precision})
+    (update :module merge {'pp/version version 'pp/extension extension 'glsl/precision precision
                            'pp/if c/header-condition 'pp/when c/header-condition})
     (assoc-in [:statements 'discard] (fn [] "discard;")))
 ```
