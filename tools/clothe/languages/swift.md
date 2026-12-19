@@ -82,6 +82,9 @@ var language: String? = nil
                         "Expected a Swift name or member chain" x)
           (str/replace s "-" "_")))))
 
+(defn tuple-items [items]
+  (if (= 'tuple (first items)) (rest items) items))
+
 (defn swift-type [t]
   (cond
     (string? t) t
@@ -91,7 +94,7 @@ var language: String? = nil
     (and (map? t) (not (record? t)))
     (do (require-form (= 1 (count t)) "Expected one dictionary type pair" t)
         (let [[k v] (first t)] (str "[" (swift-type k) ": " (swift-type v) "]")))
-    (seq? t) (tuple swift-type t)
+    (seq? t) (tuple swift-type (tuple-items t))
     (simple-symbol? t)
     (let [s (str t)]
       (if (re-find #"[?!]$" s)
@@ -120,8 +123,11 @@ var language: String? = nil
 
 (defn binding-name [x]
   (if (seq? x)
-    (do (require-form (<= 2 (count x)) "Expected a tuple binding" x)
-        (tuple binding-name x))
+    (let [items (tuple-items x)]
+      (require-form (and (seq items)
+                         (not-any? #(:var (meta %)) items))
+                    "Expected a tuple binding with mutability on the whole tuple" x)
+      (tuple binding-name items))
     (identifier x)))
 
 (defn bindings [pairs mutable?]
@@ -174,6 +180,10 @@ var language: String? = nil
 ## Argument labels and access paths
 
 Keywords label the following argument. The same rule covers constructors, ordinary functions and dotted method calls.
+Use a leading dot for a receiver-first call and a trailing dot for an enum
+constructor. `get`, `call` and `set!` take one selector. The `-in` variants take
+a path with optional `?` and forced `!` steps. Only `call-in` permits those
+markers after the final selector.
 
 ```clojure input expression
 ;; input expression
@@ -183,6 +193,16 @@ Keywords label the following argument. The same rule covers constructors, ordina
 ```swift output
 // output
 cross.scaledWidth(by: 2)
+```
+
+```clojure input expression
+;; input expression
+(call-in app [?.controllers "main" ?.refresh] 1)
+```
+
+```swift output
+// output
+app?.controllers["main"]?.refresh(1)
 ```
 
 ```clojure implementation
@@ -279,19 +299,21 @@ func twice(_ x: Int) -> Int {
 
 ```clojure implementation
 ;; implementation
-(defn signature [params]
-  (require-form (vector? params) "Expected a Swift signature vector" params)
-  (loop [[x & more :as xs] (seq params), args []]
-    (cond
-      (empty? xs) [args nil]
-      (= x :->)
-      (do (require-form (= 1 (count more)) "Expected one result type after :->" params)
-          [args (swift-type (first more))])
-      :else
-      (let [prefix (cond (= x '_) "_ " (keyword? x) (str (label x) " "))
-            [local sep t & tail] (if prefix more xs)]
-        (require-form (and (= sep :-) t) "Expected parameter :- type" params)
-        (recur tail (conj args (str prefix (identifier local) ": " (swift-type t))))))))
+(defn signature
+  ([params] (signature params false))
+  ([params closure?]
+     (require-form (vector? params) "Expected a Swift signature vector" params)
+     (loop [[x & more :as xs] (seq params), args []]
+       (cond
+         (empty? xs) [args nil]
+         (= x :->)
+         (do (require-form (= 1 (count more)) "Expected one result type after :->" params)
+             [args (swift-type (first more))])
+         :else
+         (let [prefix (cond (= x '_) "_ " (keyword? x) (str (label x) " "))
+               [local sep t & tail] (if prefix more xs)]
+           (require-form (and (= sep :-) t (not (and closure? prefix))) "Expected parameter :- type" params)
+           (recur tail (conj args (str prefix (identifier local) ": " (swift-type t)))))))))
 
 (defn function [f params & forms]
   (if (= params :-)
@@ -299,14 +321,17 @@ func twice(_ x: Int) -> Int {
     (let [[args result] (signature params)]
       (str "func " (identifier f) "(" (str/join ", " args) ")"
            (when result (str " -> " result)) " "
-           (braces (body forms (not (contains? #{nil "Void"} result))))))))
+           (if (and (empty? forms) (nil? result)) "{}"
+             (braces (body forms (not (contains? #{nil "Void" "()"} result)))))))))
 ```
 
 ## Closures and overloads
 
 Each signature of an overload produces its own Swift function. Closure
 parameters have no external labels. Swift supplies the positional names
-`$0`, `$1` and so on for shorthand closures.
+`$0`, `$1` and so on for shorthand closures. A single expression
+can return implicitly. Use `return` or a declared `:->` result for a closure
+with several statements.
 
 ```clojure input
 ;; input
@@ -365,27 +390,30 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
   (require-form (and (vector? params) (seq forms)) "Expected closure parameters and body" params)
   (let [captures (:captures (meta *form*))
         typed? (some keyword? params)
-        [args result] (if typed? (signature params) [(map identifier params) nil])
+        [args result] (if typed? (signature params true) [(map identifier params) nil])
         names (str/join ", " args)
         header (str (when (seq captures) (str "[" (str/join ", " (map capture captures)) "] "))
                     (if typed? (str "(" names ")") names)
                     (when result (str " -> " result)))
-        tail (last forms)
-        effect? (and (seq? tail) (get-in *dialect* [:statements (first tail)])
-                     (not (#{'if 'cond 'let 'do} (first tail))))
-        value? (if result (not= result "Void") (not effect?))
-        lines (if (and (not result) (= 1 (count forms)) value?
-                       (not (and (seq? tail) (#{'let 'do} (first tail)))))
-                (expr tail)
-                (body forms value?))]
-    (str "{ " (when (seq header) (str (str/trim header) " in ")) lines " }")))
+        item (first forms)
+        lines (cond
+                result (body forms (not (#{"Void" "()"} result)))
+                (next forms) (body forms false)
+                (and (seq? item) (get-in *dialect* [:statements (first item)])) (statement item)
+                :else (expr item))]
+    (let [prefix (when (seq header) (str " " (str/trim header) " in"))]
+      (if (str/includes? lines "\n")
+        (str "{" prefix (subs (braces lines) 1))
+        (str "{" prefix " " lines " }")))))
 ```
 
 ## Structs, classes and enums
 
 The same member declarations work in classes, structs and enums. The
 experimental forms `defprotocol`, `extension` and `defactor` reuse this syntax.
-Use `swift*` for unsupported members such as property observers.
+Use `swift*` for stored initializers, observers, setters, subscripts and
+other declarations without a dedicated form. [Cross](../test/prayer.cljsw)
+and [TouchesView](../test/touches.cljsw) show native integration.
 
 ```clojure input
 ;; input
@@ -577,7 +605,7 @@ default: print("Other")
   (require-form (not (:var (meta x))) "Pattern captures are immutable" x)
   (cond
     (constructor? x) (str (constructor (first x)) (pattern-elements (rest x) existing?))
-    (and (seq? x) (not= 'swift* (first x))) (pattern-elements x existing?)
+    (and (seq? x) (not= 'swift* (first x))) (pattern-elements (tuple-items x) existing?)
     (= x '_) "_"
     (and existing? (symbol? x) (str/starts-with? (str x) "~")) (identifier (symbol (subs (str x) 1)))
     (and (symbol? x) (not (str/includes? (str x) "."))) (str "let " (identifier x))
@@ -672,6 +700,7 @@ if case let text as String = item, (!text.isEmpty) {
 
 (defn guard [& items]
   (let [[checks [_ & forms]] (split-with #(not= :else %) items)]
+    (require-form (not (vector? (first checks))) "Guard takes flat conditions" items)
     (require-form (and (seq forms) (not-any? #{:else} forms)) "Expected guard conditions :else body" items)
     (str "guard " (conditions (vec checks)) " else " (block forms))))
 
@@ -692,6 +721,13 @@ Top-level Swift code may mix declarations and statements. Compile a file with
 Use `^@objc` on a method or the equivalent `^{:swift-attributes ["@objc"]}`.
 The target Swift compiler checks availability, types and overloads.
 
+A simple expression `if` emits a ternary. Conditional queries work in
+statements and in the final `if` or `cond` of a result-bearing function.
+Use explicit `return` in `case` and `match` arms that exit a function.
+Nested query expressions and arbitrary switch expressions have no settled
+lowering. Use raw Swift for generic constraints and advanced switch clauses.
+This file does not provide a module loader or a Swift package build.
+
 ### Control flow
 
 ```clojure input statement
@@ -710,12 +746,20 @@ if ready {
 
 ```clojure implementation
 ;; implementation
+(defn if-value [test yes no]
+  (require-form (not (vector? test)) "Use a query in a statement or function result" test)
+  ((common/expressions 'if) test yes no))
+
 (defn fragment [forms]
   (str (str/join "\n\n"
          (for [form forms]
            (cond
              (not (seq? form)) (expr form)
              (get-in *dialect* [:module (first form)]) (definition form)
+             (and (#{'if 'cond} (first form))
+                  (some (complement seq?) (if (= 'if (first form))
+                                            (drop 2 form)
+                                            (take-nth 2 (drop 2 form))))) (expr form)
              :else (statement form))))
        "\n"))
 
@@ -746,11 +790,10 @@ if ready {
  :parameter (fn [x t] (str "_ " x ": " t))
  :local (fn [kind x t value] (str (name kind) " " x ": " t (when value (str " = " value))))
 
- :expressions (merge common/expressions access {'fn closure 'swift/short short-closure})
+ :expressions (merge common/expressions access {'fn closure 'swift/short short-closure 'if if-value})
  :statements
  (merge common/statements
         {'let let-block
-         'defn functions
          'if conditional
          'when (fn [test & forms] (str "if " (conditions test) " " (block forms)))
          'while (fn [test & forms] (str "while " (conditions test) " " (block forms)))

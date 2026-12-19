@@ -46,9 +46,15 @@ use the output name, so a header uses `:h` even when included by Objective-C++.
 | `:glsl` | [GLSL](languages/glsl.md) | Shader version, extensions, precision and discard |
 | `:metal` | [Metal](languages/metal.md) | Shader aggregates, methods and namespaces |
 
-[Swift](languages/swift.md) supports standalone fragments, including Sqwift
-signature vectors, labeled calls and structs with methods and computed properties.
-See [the shared fragment examples](DESIGN.md).
+[Swift](languages/swift.md) compiles standalone Sqwift fragments. From this
+directory, try the [AppKit geometry example](test/prayer.cljsw) on macOS.
+
+```sh
+bb compile languages/swift.md test/prayer.cljsw | swift -
+```
+
+The example checks the path geometry and selector without opening a window.
+See [the Swift checks](DESIGN.md#checks) for the other examples and limits.
 
 Run `bb --config tools/clothe/bb.edn toc` after editing language headings. It lists
 second- and third-level headings and skips files without sections.

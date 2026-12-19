@@ -15,9 +15,9 @@
   (^:static at [height :- CGFloat :-> Cross]
     (let [x (min (max (/ (log (/ height 16)) (log (/ 96 16))) 0) 1)
           t (* x x (- 3 (* 2 x)))
+          mix (fn [a :- CGFloat, b :- CGFloat :-> CGFloat]
+                (+ a (* (- b a) t)))
           s small l large]
-      (defn mix [_ a :- CGFloat, _ b :- CGFloat :-> CGFloat]
-        (+ a (* (- b a) t)))
       (Cross :titleHalf (mix s.titleHalf l.titleHalf) :titleY (mix s.titleY l.titleY)
              :beamHalf (mix s.beamHalf l.beamHalf) :beamY (mix s.beamY l.beamY)
              :footHalf (mix s.footHalf l.footHalf) :footLeftY (mix s.footLeftY l.footLeftY)

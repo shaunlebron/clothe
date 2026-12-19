@@ -29,8 +29,10 @@
    (def names :- [Words] ['(\"one\" \"two\") (tuple :first \"three\" :last \"four\")])
    (defn greeting [_ key :- String :-> String]
      (let [table :- {String Words} {\"pair\" (get names 0)}
-           (a b) (get-in table [key ! .self])]
+           (tuple a b) (get-in table [key ! .self])]
        (+ a b)))
+   (defn optional [_ maybe :- \"(Int, Int)?\" :-> Int]
+     (if [:let [(tuple a b) maybe]] (+ a b) 0))
    (defn change [:-> Int]
      (let ^:var [x 1 y :- Int 2]
        (set! x (+ x y))
@@ -77,6 +79,9 @@
      (let [^:var remaining n]
        (while [(> remaining 0) :when true] (set! remaining (- remaining 1)))
        remaining))
+   (defn invoke [_ key :- String :-> Int]
+     (let [handlers :- \"[String: (Int) -> Int]\" {\"increment\" addOne}]
+       (?? (call-in handlers [key ?] 4) -1)))
    (defn firstValue [_ values :- [Int] :-> Int]
      (cond [:let [x values.first] :when (> x 1)] (return x)
            values.isEmpty (return 0)
@@ -97,8 +102,10 @@
                       (when (and (= role "input") (str/includes? text "(defstruct Cross ")) text))
                     (spec/blocks path))]
     (assert cross)
-    (doseq [invalid ["(def f #(+ % #(* % 2)))" "(def f #(print %&))"
+    (doseq [invalid ["(def f (fn [:name x :- Int] x))" "(def a (call-in f [?]))"
+                     "(def f #(+ % #(* % 2)))" "(def f #(print %&))"
                      "(defenum Bad [:case invalid :other x])" "(defclass A [] (init [:-> Int] 1))"
+                     "(defn f [] (guard [ready] :else (return)))"
                      "(defn f [] (guard :let x))" "(defn f [] (when [:let :when ok] (print)))"
                      "(defn f [] (when [:case ^:var x y] (print)))"
                      "(defn f [] (doseq [:case x xs :when a b] (print)))"
@@ -122,11 +129,13 @@
                            (c.scaledWidth :by factor)))"))
                (compiler/compile-source swift declarations)
                (compiler/compile-source swift queries)
-               "precondition(extract(\"ok\") == \"ok\" && extract(1) == \"missing\")
+               "precondition(optional((2, 3)) == 5 && optional(nil) == 0)
+                precondition(extract(\"ok\") == \"ok\" && extract(1) == \"missing\")
                 precondition(parse(\"3\") == 3 && parse(nil) == 0 && parse(\"-1\") == 0)
                 precondition(countOK([reply, .empty, reply]) == 4)
                 precondition(code(reply) == 200 && code(.empty) == 0)
                 precondition(classify(0) == \"zero\" && countdown(4) == 0)
+                precondition(invoke(\"increment\") == 5 && invoke(\"missing\") == -1)
                 precondition(firstValue([]) == 0 && firstValue([9]) == 9)
                 precondition(Child(name: \"test\").describe() == \"test\")
                 precondition(Cross.at(height: 8).doubledWidth() == 8)
@@ -144,4 +153,9 @@
                 precondition(counter.value == 1)"))
     (when (= "Mac OS X" (System/getProperty "os.name"))
       (compile-and-run! dir "prayer"
-        (compiler/compile-source swift (slurp (fs/file spec/root "test/prayer.cljsw")))))))
+        (compiler/compile-source swift (slurp (fs/file spec/root "test/prayer.cljsw"))))
+      (let [source (fs/file dir "touches.swift")]
+        (spit source (compiler/compile-source swift (slurp (fs/file spec/root "test/touches.cljsw"))))
+        (p/shell {:shutdown p/destroy} "swiftc" "-warnings-as-errors" "-module-cache-path"
+                 (str (fs/path dir "cache")) "-typecheck" (str source))))
+    (println "Verified Sqwift fragments and native Swift execution")))

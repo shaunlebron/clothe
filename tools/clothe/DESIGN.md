@@ -292,6 +292,15 @@ The harness supplies `real`, `mix` and the math imports.
 Run `bb tools/checks/clothe/check.clj` for a clean project rebuild,
 native comparisons and headless shader tests.
 
-Swift remains a fragment dialect with plain types. Swift uses immutable
-`let` bindings and reads a `stride` bound once. C reads the loop bound on
-each iteration. Use `var` for mutation and keep shared loop bounds stable.
+The [Swift checks](src/clothe/checks/swift.clj) also run Sqwift examples
+for breathing curves, overloads, closures, optional bindings, enum patterns
+and iteration. On macOS they run [Cross](test/prayer.cljsw) headlessly and
+type-check [the Hube touch bridge](test/touches.cljsw) against SwiftUI.
+Neither test needs a Sqwift checkout.
+
+[Swift](languages/swift.md) remains a fragment target. Its own signature
+vectors use Swift argument labels, and a bare binding defaults to `let`.
+Use `^:var` for mutable Sqwift bindings. Shared result-first signatures
+retain positional arguments and explicit types for calculated locals.
+Swift reads a `stride` bound once. C reads the loop bound on each iteration.
+Keep shared loop bounds stable.
