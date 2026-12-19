@@ -105,6 +105,9 @@ For example, `(> Byte const *)` builds a pointer to a constant byte.
 ;; Resolve built-in constructors before the language's general type syntax.
 (defn extended-type [t]
   (cond
+    (common/generic? t)
+    (when-let [emit (:generic-type *dialect*)] {:spelling (emit t)})
+
     (qualified-symbol? t)
     (when-let [scoped (:scoped-name *dialect*)] {:spelling (scoped t)})
 

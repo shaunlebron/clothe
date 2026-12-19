@@ -17,14 +17,21 @@
 
 ;; Consume every character, including invalid input. The last alternative
 ;; catches an unterminated quote or a stray dispatch character at its origin.
-(def token-pattern
-  #"[\s,]+|;[^\r\n]*|[@L]?\"(?:[^\"\\]++|\\.)*+\"|#\?@?\(|#\(|#\[|[()\[\]{}^]|[^\s,;\"()\[\]{}^#]+|.")
+(defn token-pattern [atom-pattern]
+  (re-pattern (str #"[\s,]+|;[^\r\n]*|[@L]?\"(?:[^\"\\]++|\\.)*+\"|#\?@?\(|#\(|#\[|#<|[()\[\]{}^]|"
+                   atom-pattern "|.")))
+
+;; Split adjacent closers in #<A #<B C>>. Inside ordinary lists, > remains
+;; part of a symbol. Keep -> intact even in a generic method name.
+(def normal-tokens (token-pattern #"[^\s,;\"()\[\]{}^#]+"))
+(def angle-tokens (token-pattern #"(?:->|[^\s,;\"()\[\]{}^#>])++"))
 
 (defn scanner [source]
-  (let [tokens (re-matcher token-pattern source)
+  (let [tokens (re-matcher normal-tokens source)
         row (volatile! 1)
         line-start (volatile! 0)]
-    (fn next-token []
+    (fn next-token [& [angle?]]
+      (.usePattern tokens (if angle? angle-tokens normal-tokens))
       (loop []
         (when (.find tokens)
           (let [text (.group tokens)
@@ -87,7 +94,7 @@
               (read-token text loc)
               (fail loc (str "Unexpected token " text))))))
 
-(def closing {"#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
+(def closing {"#<" ">" "#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
 
 (defn read-extension [language open value loc]
   (if-let [handler (get-in language [:readers open])]
@@ -157,7 +164,7 @@
             (group [kind open start]
               (let [close (closing open)]
                 (loop [items []]
-                  (let [[text loc :as token] (next-token)]
+                  (let [[text loc :as token] (next-token (= open "#<"))]
                     (cond
                       (nil? token) (fail start (str "Unclosed " open ", expected " close))
                       (= text close) (collection-value (language kind) open items (span start loc))

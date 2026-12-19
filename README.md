@@ -480,12 +480,14 @@ and `(get-in argv [4 0])` reads its first character.
 Write `p :- (> float const *)` for `const float *p`, or
 `p :- (> camera struct const *)` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
-In a [C++ type position](languages/cpp.md#scoped-names-and-templates), use `(std/vector float)` for
-`std::vector<float>` or `(Box int)` for `Box<int>`. Type constructors
+In a [C++ type position](languages/cpp.md#scoped-names-and-templates), use `#<std/vector float>` for
+`std::vector<float>` or `#<Box int>` for `Box<int>`. The older list spelling
+`(Box int)` still works in type positions. Type constructors
 `*`, `&`, `const`, `fn` and `struct` have their own grammar.
-For example, `[(std/array float 6) 2]` declares a C array of two
+For example, `[#<std/array float 6> 2]` declares a C array of two
 `std::array<float, 6>` values. In an expression, `(Box x)` calls `Box(x)`.
-Use `(cpp/new FBO width height)` to allocate with `new FBO(width, height)`.
+Use `(#<Box int> x)` for `Box<int>(x)`, `(#<std/max int> a b)` for
+`std::max<int>(a, b)` and `(cpp/new #<Box int> x)` for `new Box<int>(x)`.
 The caller is responsible for transferring or releasing ownership.
 
 For a native field or parameter, `pick :- (* (fn (* int) [int int]))`
@@ -496,7 +498,7 @@ custom calling conventions in native declarations. In C++ and Objective-C++,
 `(using Adjust :- (* (fn int [int])))` gives the pointer type a name you can
 reuse in storage declarations and casts.
 
-Use `(using Points :- (std/vector float))` to emit
+Use `(using Points :- #<std/vector float>)` to emit
 `using Points = std::vector<float>;` before the functions that use it.
 In C++ aliases and template arguments, bare names denote native types.
 
@@ -996,7 +998,7 @@ In type position a vector contains an element type and one or more lengths.
 Prefer `[float 4 2]` for `float name[4][2]`. Nesting a row type also works.
 `[[float 2] 4]` means four rows of two floats. Each outer vector adds
 dimensions **before** the inner dimensions. An initializer needs one vector
-per row. In C++ type position `(array float 4)` names a template.
+per row. In C++ type position `#<array float 4>` names a template.
 
 An uninitialized array may use a named bound, as in
 `(var :static previous :- [int FLEX_DEBUG_SERIAL])` or

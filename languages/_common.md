@@ -14,6 +14,7 @@ C and Swift share calls, member selection and operators. These examples use C.
 ## Table of Contents
 
 - [Core vocabulary](#core-vocabulary)
+- [Generic applications](#generic-applications)
 - [Grouped names](#grouped-names)
 - [Names and calls](#names-and-calls)
 - [Conditions and operators](#conditions-and-operators)
@@ -41,6 +42,27 @@ call would evaluate its arguments first.
      and or not
      bit-and bit-or bit-shift-left bit-shift-right
      ->})
+```
+
+## Generic applications
+
+Languages opt into `#<Name Arg ...>` for explicit generic arguments.
+The surrounding form determines whether this names a type or a callee.
+The language checks the argument types and decides how to spell the name.
+
+```clojure implementation
+;; implementation
+(defrecord Generic [base args])
+
+(defn generic? [x] (instance? Generic x))
+
+(defn read-generic [_ [base & args] loc]
+  (when-not (and (symbol? base) (seq args))
+    (reader/fail loc "Expected #<Name argument ...>"))
+  (->Generic base args))
+
+(defn generic-text [base emit args]
+  (str base "<" (str/join ", " (map emit args)) ">"))
 ```
 
 ## Grouped names
@@ -205,7 +227,10 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
   (braces (str/join "\n" (map statement forms))))
 
 (defn type-name [t]
-  (if (string? t) t (or (get (:types *dialect*) t) (identifier t))))
+  (cond
+    (string? t) t
+    (generic? t) ((:generic-type *dialect*) t)
+    :else (or (get (:types *dialect*) t) (identifier t))))
 
 (defn literal-type [x]
   (cond

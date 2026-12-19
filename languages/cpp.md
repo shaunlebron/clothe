@@ -6,6 +6,7 @@ Start with [C](c.md) and extend its handler maps.
 ;; implementation
 (ns clothe.cpp
   (:require [clothe.c :as c]
+            [clothe.common :as common]
             [clothe.reader :as reader]
             [clojure.string :as str]
             [clothe.compile :refer [*dialect* *form*]]
@@ -48,12 +49,14 @@ namespace parts {
 
 ## Scoped names and templates
 
+Use `#<Name Arg ...>` for a type, a constructor or a function with explicit
+template arguments. The earlier list spelling still works in type positions.
 Use a slash before the final name. Template arguments can be types or integer literals.
 Reserve `id` and the `objc` namespace for Objective-C forms so that a missing ownership qualifier cannot silently become a template.
 
 ```clojure input
 ;; input
-(using Rows :- (std/array (Box int) 2))
+(using Rows :- #<std/array #<Box int> 2>)
 ```
 
 ```cpp output
@@ -83,7 +86,24 @@ using Rows = std::array<Box<int>, 2>;
 (defn template-type [[op & args :as form]]
   (check (and (not= "objc" (namespace op)) (not= 'id op))
          "Expected a C++ template name" form)
-  (str (scoped-name op) "<" (str/join ", " (map template-argument args)) ">"))
+  (common/generic-text (scoped-name op) template-argument args))
+
+(defn generic-argument [arg]
+  (template-argument (types/expand-type arg)))
+
+(defn generic-type [{:keys [base args]}]
+  (template-type (cons base (map types/expand-type args))))
+
+(defn with-generics [dialect]
+  (-> dialect
+      (assoc-in [:readers "#<"] common/read-generic)
+      (assoc :generic-type generic-type
+             :call (fn [op args]
+                     (if (common/generic? op)
+                       (let [base (:base op)
+                             callee (if (qualified-symbol? base) (scoped-name base) (c/variable base))]
+                         (c/invoke (common/generic-text callee generic-argument (:args op)) args))
+                       ((:call dialect) op args))))))
 ```
 
 ## References
@@ -143,12 +163,12 @@ For `doseq`, reuse the [C iteration handler](c.md#iteration) with a range bindin
 
 ```clojure input expression
 ;; input expression
-(cpp/new Point x y)
+(cpp/new #<Point float> x y)
 ```
 
 ```cpp output
 // output
-new Point(x, y)
+new Point<float>(x, y)
 ```
 
 ```clojure input expression
@@ -167,6 +187,8 @@ new Point(x, y)
 ;; implementation
 (def dialect
   (-> c/dialect
+      with-generics
+      (assoc :check-call (fn [[op :as form]] (when-not (common/generic? op) (c/check-call form))))
       (assoc :id :cpp :members members
              :scoped-name scoped-name :type-application template-type
              :binding-ops {'& reference-type})
@@ -175,7 +197,7 @@ new Point(x, y)
       (assoc-in [:statements 'doseq] c/iteration)
       (update :expressions merge
               {'cpp/lambda (c/closure (fn [result args] (str "[=](" args ") -> " result)))
-               'cpp/new (fn [t & args] (c/invoke (str "new " (identifier t)) args))})))
+               'cpp/new (fn [t & args] (c/invoke (str "new " (cpp-type-id t)) args))})))
 
 dialect
 ```

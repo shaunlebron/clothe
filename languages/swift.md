@@ -36,6 +36,7 @@ its elements. A string in type position passes through as Swift type syntax.
 (def words :- {String Words} {})
 (def points :- [(Int Int)] ['(1 2) (tuple 3 4)])
 (def ^:var language :- String? nil)
+(def ids :- #<Set Int> (#<Set Int>))
 ```
 
 ```swift output
@@ -49,6 +50,8 @@ let words: [String: Words] = [:]
 let points: [(Int, Int)] = [(1, 2), (3, 4)]
 
 var language: String? = nil
+
+let ids: Set<Int> = Set<Int>()
 ```
 
 ```clojure implementation
@@ -87,6 +90,7 @@ var language: String? = nil
 
 (defn swift-type [t]
   (cond
+    (common/generic? t) (common/generic-text (variable (:base t)) swift-type (:args t))
     (string? t) t
     (vector? t)
     (do (require-form (= 1 (count t)) "Expected one array element type" t)
@@ -233,9 +237,10 @@ app?.controllers["main"]?.refresh(1)
     (str (when-not (str/includes? base ".") ".") (variable (symbol base)))))
 
 (defn call [f args]
-  (require-form (symbol? f) "Expected a function name" f)
+  (require-form (or (symbol? f) (common/generic? f)) "Expected a function name" f)
   (let [s (str f)]
     (cond
+      (common/generic? f) (str (swift-type f) (tuple expr args))
       (str/ends-with? s ".") (str (constructor f) (tuple expr args))
       (str/starts-with? s ".")
       (do (require-form (seq args) "Expected a method receiver" f)
@@ -778,7 +783,8 @@ if ready {
 {:id :swift
  :identifier variable
  :literal literal
- :readers {:token read-token "#(" read-short}
+ :generic-type swift-type
+ :readers {"#<" common/read-generic :token read-token "#(" read-short}
  :prefixes {"'" 'quote}
  :metadata-target? #(or (simple-symbol? %) (seq? %) (vector? %))
  :call call

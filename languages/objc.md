@@ -7,6 +7,7 @@ Add messages, classes and blocks to [C](c.md).
 (ns clothe.objc
   (:require [clothe.c :as c :refer [block callable arguments]]
             [clothe.compile :refer [*form* expr]]
+            [clothe.common :as common]
             [clothe.reader :as reader]
             [clothe.syntax :refer [check identifier]]
             [clothe.c-types :as types :refer [declaration tag type-name typed-names]]
@@ -40,7 +41,8 @@ A protocol narrows an object type. ARC ownership qualifies storage or the object
 
 ```clojure input
 ;; input
-(typedef Texture :- (id MTLTexture))
+(typedef Texture :- #<id MTLTexture>)
+(typedef Names :- (* #<NSArray NSString*>))
 (var :static owner :- (objc/weak id))
 (typedef Slot :- (> Texture objc/strong *))
 ```
@@ -48,6 +50,8 @@ A protocol narrows an object type. ARC ownership qualifies storage or the object
 ```objective-c output
 // output
 typedef id<MTLTexture> Texture;
+
+typedef NSArray<NSString *> *Names;
 
 static __weak id owner;
 
@@ -59,6 +63,17 @@ typedef Texture __strong *Slot;
 (defn protocol-type [[_ & protocols :as form]]
   (check (and (seq protocols) (every? simple-symbol? protocols)) "Expected protocol names" form)
   (str "id<" (str/join ", " (map identifier protocols)) ">"))
+
+(defn object-argument [arg]
+  (let [type (types/binding-type (types/expand-type arg))]
+    (check (or (= 'id type) (:pointer type) (= 'id (:base arg)))
+           "Expected an Objective-C object type" arg)
+    (type-name type)))
+
+(defn generic-type [{:keys [base args]}]
+  (if (= 'id base)
+    (protocol-type (cons base args))
+    (common/generic-text (identifier base) object-argument args)))
 
 (defn ownership [spelling]
   (fn [[_ object :as form] position]
@@ -236,6 +251,11 @@ These handlers also apply to [Objective-C++](objcpp.md).
 ;; implementation
 (defn with-objc [dialect]
   (-> dialect
+      (assoc-in [:readers "#<"] common/read-generic)
+      (assoc :generic-type (fn [form]
+                             (if (and (:generic-type dialect) (not= 'id (:base form)))
+                               ((:generic-type dialect) form)
+                               (generic-type form))))
       (update :reader-errors merge
               (zipmap '[objc/send objc/selector]
                       (repeat "Write an Objective-C message or selector as #[...]")))

@@ -10,7 +10,8 @@ for address-space qualifiers such as `"constant Options &"` and `"device Pair *"
             [clothe.shader :as shader]
             [clothe.c-types :as types]
             [clothe.compile :refer [*form*]]
-            [clothe.cpp :refer [scoped-name]]
+            [clothe.cpp :as cpp :refer [scoped-name]]
+            [clothe.common :as common]
             [clothe.syntax :refer [check identifier]]))
 ```
 
@@ -37,9 +38,9 @@ Point{x, y}
 ```clojure implementation
 ;; implementation
 (defn aggregate [sep type & fields]
-  (check (and (= :- sep) (simple-symbol? type) (seq fields))
+  (check (and (= :- sep) (or (simple-symbol? type) (common/generic? type)) (seq fields))
          "Expected (init :- Type fields...) in Metal" *form*)
-  (str (identifier type) "{" (c/arguments fields) "}"))
+  (str (cpp/cpp-type-id type) "{" (c/arguments fields) "}"))
 ```
 
 ## Binding attributes
@@ -108,6 +109,7 @@ metal::linear
   (str "using namespace " (identifier id) ";\n"))
 
 (-> (shader/base :metal c/variable)
+    cpp/with-generics
     (assoc-in [:readers :number] c/read-number)
     (assoc :overloads? true
            :type-handlers types/value-types
