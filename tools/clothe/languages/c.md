@@ -6,7 +6,8 @@ C builds on [common forms](_common.md). Each block tracks its local names and in
 ;; implementation
 (ns clothe.c
   "Direct C-family translations. Each block carries its own scope and indentation."
-  (:require [clothe.reader :as reader]
+  (:require [babashka.fs :as fs]
+            [clothe.reader :as reader]
             [clothe.syntax :as s :refer [check check-fresh declaration identifier specifiers tag type-name]]
             [clothe.common :as common]
             [clothe.compile :as clothe :refer [*dialect* *form* expr statement]]
@@ -37,6 +38,13 @@ C builds on [common forms](_common.md). Each block tracks its local names and in
 - [If as a statement](#if-as-a-statement)
 - [Returning from a loop](#returning-from-a-loop)
 - [Functions and scope](#functions-and-scope)
+- [Includes and macros](#includes-and-macros)
+- [Conditional compilation](#conditional-compilation)
+- [Type aliases and prototypes](#type-aliases-and-prototypes)
+- [Global variables](#global-variables)
+- [Structures and enums](#structures-and-enums)
+- [Module rules](#module-rules)
+- [Shared shader declarations](#shared-shader-declarations)
 - [Dialect](#dialect)
 
 ## Reader forms
@@ -57,10 +65,9 @@ same spelling with their own allowed declarations and directives.
 
 ```clojure implementation
 ;; implementation
-(defn read-directive [{:keys [id declarations directives]} [head & args] loc]
-  (let [op (when (simple-symbol? head) (symbol "pp" (name head)))
-        allowed (or declarations '#{pp/undef pp/define pp/if pp/when pp/include pp/import})]
-    (when-not (or (allowed op) (contains? directives op))
+(defn read-directive [{:keys [id module]} [head & args] loc]
+  (let [op (when (simple-symbol? head) (symbol "pp" (name head)))]
+    (when-not (contains? module op)
       (reader/fail loc (str "Unknown preprocessor directive " head " in " id)))
     (cons op args)))
 ```
@@ -427,10 +434,21 @@ while (ready) {
 
 ```clojure implementation
 ;; implementation
+(defn flag-condition [form]
+  (cond
+    (simple-symbol? form) (identifier form)
+    (and (seq? form) (= 'defined (first form)) (= 2 (count form)) (simple-symbol? (second form)))
+    (str "defined(" (identifier (second form)) ")")
+    (and (seq? form) (= 'not (first form)) (= 2 (count form)))
+    (str "!" (flag-condition (second form)))
+    (and (seq? form) (#{'and 'or} (first form)) (<= 3 (count form)))
+    (str "(" (str/join (if (= 'and (first form)) " && " " || ") (map flag-condition (rest form))) ")")
+    :else (check false "Expected a build flag or an and/or/not expression" form)))
+
 (defn directive [flag & forms]
   (let [two? (= 'pp/if (first *form*))]
     (check (and (native?) (if two? (= 2 (count forms)) (seq forms))) "Invalid build condition" *form*)
-    (str "#if " (s/flag-condition flag) "\n" *pad* (block (if two? [(first forms)] forms)) "\n"
+    (str "#if " (flag-condition flag) "\n" *pad* (block (if two? [(first forms)] forms)) "\n"
          (when two? (str *pad* "#else\n" *pad* (block [(second forms)]) "\n")) *pad* "#endif")))
 
 (defn loop-control []
@@ -561,8 +579,12 @@ int choose(int visible) {
 
 ```clojure implementation
 ;; implementation
+(defn line-directive [file form]
+  (when-let [row (and file (:row (meta form)))]
+    (str "#line " row " " (pr-str (str file)) "\n")))
+
 (defn line [source code]
-  (str (s/line-directive *file-path* source) *pad* code "\n"))
+  (str (line-directive *file-path* source) *pad* code "\n"))
 
 (defn scoped [form returning? wrap?]
   (let [[items & forms] (if (= 'do (first form)) (cons [] (rest form)) (rest form))]
@@ -603,9 +625,10 @@ int choose(int visible) {
          "Expected defn name :- type [parameters] body" *form*)
   (check (not (#{'call 'call-in} f)) "Reserved call form" f)
   (let [[id args code] (callable f result params forms "    " *file-path*)]
-    (str (s/line-directive *file-path* *form*)
-         (when (:constructor (meta id)) "__attribute__((constructor)) ")
-         (specifiers *form*) (s/prototype (target) id args) " {\n" code "}\n")))
+    {:function f :arity (count args)
+     :code (str (line-directive *file-path* *form*)
+                (when (:constructor (meta id)) "__attribute__((constructor)) ")
+                (specifiers *form*) (s/prototype (target) id args) " {\n" code "}\n")}))
 
 (defn check-call [[op :as form]]
   (when (native?)
@@ -614,6 +637,299 @@ int choose(int visible) {
                 (or (namespace op) (re-find #"->|\." (name op)) (#{'call 'call-in} op)
                     ((:functions *ctx*) op) (s/external-call? *ctx* op)))
            "Expected a function call" form)))
+```
+
+## Includes and macros
+
+Quoted paths can be remapped by the build. Angle brackets keep the host path. Each directive ends its own line.
+
+```clojure input
+;; input
+#(include :<> "math.h")
+#(define LIMIT 8)
+#(undef LIMIT)
+```
+
+```c output
+// output
+#include <math.h>
+
+#define LIMIT 8
+
+#undef LIMIT
+```
+
+```clojure implementation
+;; implementation
+(defn include-file [arg & more]
+  (let [op (first *form*)
+        angled? (= arg :<>)
+        [path & options] (if angled? more (rest *form*))
+        [option names] options]
+    (check (and (string? path) (re-matches (:include-pattern *dialect*) path))
+           (str "Expected a header name after " (name op) " or " (name op) " :<>") *form*)
+    (check (or (empty? options)
+               (and (= 2 (count options)) (= :refer option) (s/name-vector? names)))
+           "Expected :refer followed by a vector of unqualified names" *form*)
+    (if angled?
+      (str "#" (name op) " <" path ">\n")
+      (str "#" (name op) " \"" (get-in *ctx* [:options :include-paths path] path) "\"\n"))))
+
+(defn undefine [arg]
+  (check (simple-symbol? arg) "Expected one name" *form*)
+  (str "#undef " (identifier arg) "\n"))
+
+(defn macro-value [value]
+  (cond
+    (reader/integer-literal? value) (:text value)
+    (simple-symbol? value) (identifier value)
+    (string? value) (expr value)
+    :else (check false "Expected an integer, name or string" *form*)))
+
+(defn define [arg & values]
+  (check (and (simple-symbol? arg) (<= (count values) 1))
+         "Expected #(define NAME) or #(define NAME token)" *form*)
+  (str "#define " (identifier arg)
+       (when (seq values) (str " " ((:macro-value *dialect*) (first values)))) "\n"))
+```
+
+## Conditional compilation
+
+A single `#(if ...)` can wrap a whole module. Compile its branches with separate sets of declarations. Inside a header, only permitted directives can be nested.
+
+```clojure input
+;; input
+#(if FAST
+   (declare draw-fast :- void [])
+   (declare draw :- void []))
+```
+
+```c output
+// output
+#if FAST
+void draw_fast(void);
+
+#else
+void draw(void);
+
+#endif
+```
+
+```clojure implementation
+;; implementation
+(defn header-condition [test & branches]
+  (let [two? (= 'pp/if (first *form*))
+        branch (fn [form]
+                 (check (and (seq? form) ((:conditional-directives *dialect*) (first form)))
+                        "Expected a conditional header directive" form)
+                 (clothe/definition form))]
+    (check (if two? (= 2 (count branches)) (seq branches)) "Expected conditional header branches" *form*)
+    (str "#if " ((:flag-condition *dialect*) test) "\n"
+         (if two?
+           (str (branch (first branches)) "#else\n" (branch (second branches)))
+           (apply str (map branch branches)))
+         "#endif\n")))
+
+(defn branch-forms [x]
+  (if (and (seq? x) (= 'do (first x))) (rest x) [x]))
+
+(defn module-if [test yes no]
+  (if (:single? *ctx*)
+    (let [emit #(s/emit-forms *dialect* (branch-forms %) (:options *ctx*))]
+      (str "#if " (flag-condition test) "\n" (emit yes) "\n#else\n" (emit no) "\n#endif\n"))
+    (header-condition test yes no)))
+```
+
+## Type aliases and prototypes
+
+A forward declaration can name a variable or a function. The parameter vector distinguishes them.
+
+```clojure input
+;; input
+(typedef Count :- unsigned)
+(declare size :- Count [])
+```
+
+```c output
+// output
+typedef unsigned Count;
+
+Count size(void);
+```
+
+```clojure implementation
+;; implementation
+(defn type-alias [id sep raw]
+  (check (and (simple-symbol? id) (= :- sep)) "Expected (typedef Name :- type)" *form*)
+  (str "typedef " (declaration (target) (first (s/typed-names *form* [id sep raw]))) ";\n"))
+
+(defn forward [arg sep type & args]
+  (check (and (= :- sep) (or (empty? args) (and (= 1 (count args)) (vector? (first args)))))
+         "Expected (declare name :- type) with an optional parameter vector" *form*)
+  (let [decl (if-let [params (first args)]
+               (let [[f params] (s/callable-signature arg type params)]
+                 (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" *form*)
+                 (s/prototype (target) f params))
+               (declaration (target) (first (s/typed-names *form* (rest *form*) true))))]
+    (str (specifiers *form*) (when (:dllimport (meta arg)) "__declspec(dllimport) ") decl ";\n")))
+
+(defn assertion [test & args]
+  (let [op (first *form*)]
+    (check (and (some? test) (or (and (= op 'static_assert) (empty? args))
+                                 (and (= 1 (count args)) (string? (first args)))))
+           "Expected an assertion condition and a diagnostic string for C11" *form*)
+    (str op "(" (expr test) (when (seq args) (str ", " (expr (first args)))) ");\n")))
+```
+
+## Global variables
+
+Global declarations return the names they introduce along with the generated text. The next form can use those names.
+
+```clojure input
+;; input
+(var :static count :- int 0)
+```
+
+```c output
+// output
+static int count = 0;
+```
+
+```clojure implementation
+;; implementation
+(defn global-variable [arg & more]
+  (let [initialized? (not= 2 (count more))
+        table? (and (:array-initializers? *dialect*) (= 3 (count more)) (= :- (first more))
+                    (vector? (s/expand-type (second more))))
+        [x value] (cond
+                    table? [(first (s/typed-names *form* (take 3 (rest *form*)))) (last more)]
+                    initialized? (s/single-binding (target) (rest *form*) *form*)
+                    :else [(first (s/typed-names *form* (rest *form*) true)) nil])
+        t (tag x)]
+    (check (and (= arg x) (not= t 'void)) "Expected a native storage declaration" *form*)
+    (when-let [validate (:check-global *dialect*)] (validate x))
+    (when (some #{:constexpr} (:specifiers (meta *form*)))
+      (check initialized? "Expected a constexpr initializer" *form*))
+    {:globals [arg]
+     :code (str (specifiers *form*) (declaration (target) x)
+                (when initialized? (str " = " (initializer (when table? t) value *form*)))
+                ";\n")}))
+```
+
+## Structures and enums
+
+Fields are local to their structure. Enum constants enter the surrounding scope.
+
+```clojure input
+;; input
+(defstruct Point [x :- float, y :- float])
+(enum Left [Right 2])
+```
+
+```c output
+// output
+struct Point {
+    float x;
+    float y;
+};
+
+enum { Left, Right = 2 };
+```
+
+```clojure implementation
+;; implementation
+(defn structure [arg fields]
+  (let [spec (s/expand-type arg)
+        alias (s/typedef-name spec)
+        tag (or alias spec)]
+    (check (and (simple-symbol? tag) (vector? fields) (seq fields))
+           "Expected (defstruct name [field :- type ...])" *form*)
+    (let [members (s/typed-names *form* fields)]
+      (check (apply distinct? (map identifier members)) "Duplicate struct field" *form*)
+      (str (if alias "typedef struct" (str "struct " (identifier tag))) " {\n"
+           (apply str (for [x members] (str "    " (declaration (target) x) ";\n")))
+           "}" (when alias (str " " (identifier alias))) ";\n"))))
+
+(defn enum-entry [entry]
+  (if (vector? entry)
+    (let [[x value] entry]
+      (check (= 2 (count entry)) "Expected [name value]" entry)
+      [x (str (identifier x) " = " (expr value))])
+    [entry (identifier entry)]))
+
+(defn enumeration [& entries]
+  (check (seq entries) "Expected enum constants" *form*)
+  (let [pairs (mapv enum-entry entries)]
+    {:globals (map first pairs)
+     :code (str "enum { " (str/join ", " (map second pairs)) " };\n")}))
+```
+
+## Module rules
+
+A native module may consist entirely of declarations. A constructor belongs on a source function with no parameters and a void result. A DLL import belongs on a function prototype.
+
+```clojure input
+;; input
+(declare ^:dllimport load :- int [])
+```
+
+```c output
+// output
+__declspec(dllimport) int load(void);
+```
+
+```clojure implementation
+;; implementation
+(defn check-metadata [{:keys [members constructors? native?]} forms]
+  (doseq [raw (mapcat members forms)
+          :let [form (s/declaration-form raw)]
+          x (tree-seq coll? seq form)
+          :when (or (:dllimport (meta x)) (:constructor (meta x)))]
+    (if (:dllimport (meta x))
+      (check (and native? (seq? form) (= 'declare (first form)) (identical? x (second form))
+                  (vector? (nth form 4 nil)))
+             "Use ^:dllimport on an external native function" x)
+      (check (and constructors? (seq? form) (= 'defn (first form)) (identical? x (second form))
+                  (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
+             "Use ^:constructor on a native source function with signature :- void []" x))))
+
+(defn check-module [language decl forms]
+  (check-metadata language [decl])
+  (if (and (:native? language) (= 1 (count forms)) (seq? (first forms)) (= 'pp/if (ffirst forms)))
+    (let [[_ test yes no :as form] (first forms)]
+      (check (= 4 (count form)) "Expected a single #(if flag then else) around the module body" form)
+      (flag-condition test)
+      (check-metadata language (concat (branch-forms yes) (branch-forms no))))
+    (check-metadata language forms)))
+
+(defn native-module? [forms]
+  (or (and (= 1 (count forms)) (seq? (first forms)) (= 'pp/if (ffirst forms)))
+      (some #(and (seq? %) (not ('#{pp/if pp/when pp/undef static_assert _Static_assert} (first %)))) forms)))
+
+(defn definition [ctx form]
+  (let [{:keys [native? target]} *dialect*
+        function? (and (seq? form) (= 'defn (first form)))]
+    (binding [*ctx* (assoc ctx :target target :native? native? :gnu89? (get-in ctx [:options :gnu89?]))
+              *env* (:globals ctx)
+              *file-path* (when (and native? function?) (get-in ctx [:options :debug-file]))]
+      (clothe/definition form))))
+```
+
+## Shared shader declarations
+
+Shaders accept typed interface variables and can include generated shader fragments from the same output language.
+
+```clojure implementation
+;; implementation
+(defn shader-include [path]
+  (check (and (string? path) (re-matches #"[a-zA-Z0-9_-]+\.[a-z]+" path)
+              (= (fs/extension path) (name (target))))
+         "Expected a shader include for the current output" *form*)
+  (str "#_include \"" path "\"\n"))
+
+(defn shader-variable [arg & more]
+  (check (and (#{2 3} (count more)) (= :- (first more))) "Expected a shader variable" *form*)
+  (apply global-variable arg more))
 ```
 
 ## Dialect
@@ -625,6 +941,17 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
 (def dialect
   {:id :c
    :target :c
+   :native? true
+   :constructors? true
+   :array-initializers? true
+   :members vector
+   :prepare s/declaration-form
+   :check-module check-module
+   :valid-module? native-module?
+   :include-pattern #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.(?:h|inc))?"
+   :conditional-directives '#{pp/include pp/import pp/when pp/if}
+   :flag-condition flag-condition
+   :macro-value macro-value
    :readers {"#(" read-directive
              "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
    :identifier variable
@@ -632,21 +959,21 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
    :call call
    :check-call check-call
    :end ";"
-   :fragment #(s/emit *dialect* % {})
-   :module {'defn function}
+   :fragment #(s/emit-forms *dialect* % {})
+   :module {'defn function 'declare forward 'typedef type-alias 'var global-variable
+            'static_assert assertion '_Static_assert assertion 'enum enumeration 'defstruct structure
+            'pp/include include-file 'pp/import include-file 'pp/define define 'pp/undef undefine
+            'pp/when header-condition 'pp/if module-if}
    :expressions native-expressions
    :statements (assoc statements 'cond (fn [& _] (statement (s/expand-cond *form* false))))
-   :definition (fn [ctx form file]
-                 (binding [*ctx* ctx *env* (:globals ctx) *file-path* file]
-                   (clothe/definition form)))
-   :file-expression
-   (fn [target globals value & [table form]]
-     (binding [*ctx* {:target target :native? (= target :c) :functions {} :declared #{}} *env* globals]
-       (if table (initializer table value form) (expr value))))})
+   :definition definition})
 
-(defn shader [id callee declarations]
+(defn shader [id callee]
   (assoc dialect
-         :id id :target id :expressions expressions :declarations declarations
+         :id id :target id :native? false :constructors? false
+         :expressions expressions
+         :module {'defn function 'var shader-variable 'pp/include include-file
+                  'pp/_include shader-include 'pp/define define 'pp/undef undefine}
          :readers {"#(" read-directive}
          :call (fn [op args]
                  (check (simple-symbol? op) "Expected a shader operation" *form*)

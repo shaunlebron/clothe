@@ -66,18 +66,18 @@
 (defn language-file [name] (fs/file spec/root "languages" name))
 (spec/load-spec (language-file "_common.md"))
 
-(def native-specs ["c.md" "cpp.md" "objc.md" "objcpp.md" "glsl.md" "metal.md"])
+(def native-specs ["c.md" "cpp.md" "objc.md" "objcpp.md" "header.md" "glsl.md" "metal.md"])
 
 (def dialects
-  (let [native (mapv #(spec/load-spec (language-file %)) native-specs)
-        by-id (into {} (map (juxt :id identity) native))]
-    ;; Headers can be included from any native language.
-    (assoc by-id :h (assoc (:mm by-id) :id :h))))
+  (into {} (for [file native-specs
+                 :let [language (spec/load-spec (language-file file))]]
+             [(:id language) language])))
 
 (defn read-forms [source kind]
   (reader/read-forms dialects source kind))
 
-(def read-module (partial syntax/read-module read-forms))
+(defn read-module [source]
+  (syntax/read-module dialects read-forms source))
 
 (defn compile-source [dialect text]
   (let [id (:id dialect)]
@@ -96,9 +96,10 @@
 
 (defn emit [kind forms options]
   (binding [*dialect* (dialect kind)]
-    (syntax/emit *dialect* forms options)))
+    (syntax/emit-forms *dialect* forms options)))
 
-(def compile-module (partial syntax/compile-module emit))
+(defn compile-module [module filename options]
+  (syntax/compile-module (keys dialects) emit module filename options))
 (def compile! (partial output/compile! read-module compile-module))
 
 (defn fragment! [config source]

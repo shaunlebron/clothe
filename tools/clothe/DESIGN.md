@@ -98,8 +98,15 @@ Three parts of [syntax.clj](src/clothe/syntax.clj) work together here.
 
 For a file with an `ns` declaration, start at `read-module`. It asks the
 reader for the declared outputs and reads the body for each one.
-`compile-module` names the files and requests each translation. Clothe
-checks the declaration shapes as it goes. The native compiler checks
+`compile-module` names the files using the registered language IDs.
+`emit-forms` walks each output in source order. The language's `:module`
+map selects a handler for each top-level form. Most handlers return text.
+Handlers that introduce names return `:code` with either `:globals` or
+`:function` and `:arity`, so later forms can use those names.
+
+Languages also decide which forms make a complete module. Metal permits
+overloads with `:overloads?`. GLSL uses `:compact?` to group consecutive
+preamble lines. The native compiler checks
 whether the resulting C types and operations are compatible.
 
 ## Follow one form

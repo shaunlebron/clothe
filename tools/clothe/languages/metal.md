@@ -78,13 +78,15 @@ tex.read(pos)
 
 ```clojure implementation
 ;; implementation
-(defn using-namespace [[_ id :as form]]
-  (check (= 2 (count form)) "Expected one namespace" form)
+(defn using-namespace [id]
   (str "using namespace " (identifier id) ";\n"))
 
-(-> (c/shader :metal c/variable '#{pp/include pp/_include pp/define pp/undef defstruct enum})
-    (assoc :directives {'using-namespace using-namespace}
+(-> (c/shader :metal c/variable)
+    (assoc :overloads? true
+           :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'do} (first %))) forms))
+           :include-pattern #"(?:metal_stdlib|[a-zA-Z0-9_-]+\.metal)"
            :identifier #(if (qualified-symbol? %) (scoped-name %) (c/variable %)))
-    (assoc-in [:module 'do] (fn [& forms] (c/body forms nil)))
+    (update :module merge {'using-namespace using-namespace 'defstruct c/structure 'enum c/enumeration
+                           'do (fn [& forms] (c/body forms nil))})
     (update :expressions assoc 'init aggregate 'call-in c/indirect))
 ```

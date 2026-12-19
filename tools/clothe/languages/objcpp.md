@@ -21,5 +21,7 @@ new View([window contentView])
 
 ```clojure implementation
 ;; implementation
-(assoc (objc/with-objc cpp/dialect) :id :mm)
+(def dialect (assoc (objc/with-objc cpp/dialect) :id :mm))
+
+dialect
 ```

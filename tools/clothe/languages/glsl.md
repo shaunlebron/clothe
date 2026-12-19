@@ -6,13 +6,15 @@ Start with the [C shader subset](c.md#dialect).
 ;; implementation
 (ns clothe.glsl
   (:require [clothe.c :as c]
+            [clothe.compile :refer [*form* expr]]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check identifier]]))
+            [clothe.syntax :as s :refer [check identifier]]))
 ```
 
 ## Table of Contents
 
 - [Shader preamble](#shader-preamble)
+- [Interface variables and macros](#interface-variables-and-macros)
 - [Discard](#discard)
 
 ## Shader preamble
@@ -37,20 +39,52 @@ in vec2 uv;
 
 ```clojure implementation
 ;; implementation
-(defn version [[_ number & profile :as form]]
+(defn version [number & profile]
   (check (and (reader/positive-integer? number) (or (empty? profile) (= '[es] profile)))
-         "Expected #(version number [es])" form)
+         "Expected #(version number [es])" *form*)
   (str "#version " (:text number) (when (seq profile) " es") "\n"))
 
-(defn extension [[_ id behavior :as form]]
-  (check (and (= 3 (count form)) (simple-symbol? id) (#{:enable :require :warn :disable} behavior))
-         "Expected #(extension NAME :behavior)" form)
+(defn extension [id behavior]
+  (check (and (simple-symbol? id) (#{:enable :require :warn :disable} behavior))
+         "Expected #(extension NAME :behavior)" *form*)
   (str "#extension " (identifier id) " : " (name behavior) "\n"))
 
-(defn precision [[_ level type :as form]]
-  (check (and (= 3 (count form)) (#{'highp 'mediump 'lowp} level) (simple-symbol? type))
-         "Invalid precision" form)
+(defn precision [level type]
+  (check (and (#{'highp 'mediump 'lowp} level) (simple-symbol? type))
+         "Invalid precision" *form*)
   (str "precision " level " " (identifier type) ";\n"))
+```
+
+## Interface variables and macros
+
+Keep consecutive declarations together. A GLSL macro can expand to an expression, and a version test can guard a definition.
+
+```clojure input
+;; input
+#(when (>= __VERSION__ 130) #(define textureCube texture))
+(var gain :- "uniform float")
+```
+
+```glsl output
+// output
+#if (__VERSION__ >= 130)
+#define textureCube texture
+#endif
+uniform float gain;
+```
+
+```clojure implementation
+;; implementation
+(defn check-global [x]
+  (let [t (s/tag x)]
+    (check (and (or (s/spelled-type? t) (s/type-symbol t)) (not (:arc (meta x))))
+           "Expected a shader interface type" *form*)))
+
+(defn flag-condition [test]
+  (if (and (seq? test) (= '>= (first test))) (expr test) (c/flag-condition test)))
+
+(defn preamble? [form]
+  (not= 'defn (first form)))
 ```
 
 ## Discard
@@ -71,7 +105,16 @@ if (alpha < cutoff) {
 
 ```clojure implementation
 ;; implementation
-(-> (c/shader :glsl identifier '#{pp/include pp/_include pp/when pp/if pp/define pp/undef})
-    (assoc :directives {'pp/version version 'pp/extension extension 'precision precision})
+(-> (c/shader :glsl identifier)
+    (assoc :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'var} (first %))) forms))
+           :compact? preamble?
+           :array-initializers? false
+           :check-global check-global
+           :include-pattern #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.glsl"
+           :macro-value expr
+           :flag-condition flag-condition
+           :conditional-directives '#{pp/include pp/_include pp/when pp/if pp/define precision})
+    (update :module merge {'pp/version version 'pp/extension extension 'precision precision
+                           'pp/if c/header-condition 'pp/when c/header-condition})
     (assoc-in [:statements 'discard] (fn [] "discard;")))
 ```

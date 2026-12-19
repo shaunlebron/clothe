@@ -40,7 +40,8 @@ use the output name, so a header uses `:h` even when included by Objective-C++.
 | `:c` | [C](languages/c.md) | Functions, control flow, storage and pointer expressions |
 | `:cpp` | [C++](languages/cpp.md) | Namespaces, lambdas, allocation and range loops |
 | `:m` | [Objective-C](languages/objc.md) | Messages, classes, blocks and ownership bridges |
-| `:mm`, `:h` | [Objective-C++](languages/objcpp.md) | Objective-C forms combined with C++ |
+| `:mm` | [Objective-C++](languages/objcpp.md) | Objective-C forms combined with C++ |
+| `:h` | [Headers](languages/header.md) | Objective-C++ forms without constructor metadata |
 | `:glsl` | [GLSL](languages/glsl.md) | Shader version, extensions, precision and discard |
 | `:metal` | [Metal](languages/metal.md) | Shader aggregates, methods and namespaces |
 

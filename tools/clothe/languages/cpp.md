@@ -13,6 +13,7 @@ Start with [C](c.md) and extend its handler maps.
 ## Table of Contents
 
 - [Namespaces](#namespaces)
+- [Type aliases](#type-aliases)
 - [Allocation, lambdas and ranges](#allocation-lambdas-and-ranges)
 
 ## Namespaces
@@ -38,6 +39,32 @@ namespace parts {
          "Expected (cpp/namespace name declarations...)" *form*)
   (str "namespace " (identifier scope) " {\n"
        (s/emit-forms *dialect* members (:options c/*ctx*)) "}\n"))
+```
+
+## Type aliases
+
+A C++ alias puts the name before the type. Nested namespaces contain their own module forms.
+
+```clojure input
+;; input
+(using Count :- unsigned)
+```
+
+```cpp output
+// output
+using Count = unsigned;
+```
+
+```clojure implementation
+;; implementation
+(defn using-type [id sep raw]
+  (check (and (simple-symbol? id) (= :- sep)) "Expected (using Name :- type)" *form*)
+  (str "using " (identifier id) " = " (s/cpp-type-id (s/expand-type raw)) ";\n"))
+
+(defn members [form]
+  (if (and (seq? form) (= 'cpp/namespace (first form)))
+    (mapcat members (drop 2 form))
+    [form]))
 ```
 
 ## Allocation, lambdas and ranges
@@ -82,7 +109,8 @@ for (int x : values) {
 ;; implementation
 (def dialect
   (-> c/dialect
-      (assoc :id :cpp)
+      (assoc :id :cpp :members members)
+      (assoc-in [:module 'using] using-type)
       (assoc-in [:module 'cpp/namespace] cpp-namespace)
       (assoc-in [:statements 'doseq] c/iteration)
       (update :expressions merge

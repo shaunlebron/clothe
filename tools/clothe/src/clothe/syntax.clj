@@ -254,17 +254,6 @@
                   (not (:element (:pointer base)))) "Expected a reference target" t)
       {:reference base})))
 
-(defn flag-condition [form]
-  (cond
-    (simple-symbol? form) (identifier form)
-    (and (seq? form) (= 'defined (first form)) (= 2 (count form)) (simple-symbol? (second form)))
-    (str "defined(" (identifier (second form)) ")")
-    (and (seq? form) (= 'not (first form)) (= 2 (count form)))
-    (str "!" (flag-condition (second form)))
-    (and (seq? form) (#{'and 'or} (first form)) (<= 3 (count form)))
-    (str "(" (str/join (if (= 'and (first form)) " && " " || ") (map flag-condition (rest form))) ")")
-    :else (check false "Expected a build flag or an and/or/not expression" form)))
-
 ;; Keep declaration positions stable for signature and binding analysis.
 (defn declaration-form [form]
   (if (and (seq? form) (#{'defn 'var 'declare} (first form)))
@@ -272,9 +261,6 @@
       (check (simple-symbol? (first args)) "Expected a declaration name" form)
       (with-meta (cons (first form) args) (assoc (meta form) :specifiers (vec specs))))
     form))
-
-(defn- specified? [form k]
-  (some #{k} (:specifiers (meta form))))
 
 (defn specifiers [form]
   (apply str (for [x (:specifiers (meta form))]
@@ -352,10 +338,6 @@
     (:struct t) (str "struct " (identifier (:struct t)))
     :else (identifier t)))
 
-(defn line-directive [file form]
-  (when-let [row (and file (:row (meta form)))]
-    (str "#line " row " " (pr-str (str file)) "\n")))
-
 (defn array-declaration [name t]
   (loop [item t, suffix ""]
     (if (:element item)
@@ -391,7 +373,6 @@
   (let [decl #(declaration target %)]
     (str (decl name) "(" (if (and (= target :c) (empty? params)) "void" (str/join ", " (map decl params))) ")")))
 
-(def formats #{:h :c :cpp :m :mm :glsl :metal})
 (defn suffix [kind] (str "." (name kind)))
 
 (defn name-vector? [names]
@@ -411,57 +392,26 @@
         (check (and (#{:reads :writes} access) (name-vector? names))
                "Expected :reads or :writes followed by a vector of unqualified names" entry)))))
 
-;; A whole-module conditional gives each implementation its own declarations
-;; and signatures. Neither branch contributes bindings to the other.
-(defn module-choice [forms]
-  (let [form (first forms)]
-    (when (and (= 1 (count forms)) (seq? form) (= 'pp/if (first form)))
-      (check (= 4 (count form))
-             "Expected a single #(if flag then else) around the module body" form)
-      (let [[_ condition yes no] form
-            branch (fn [x] (if (and (seq? x) (= 'do (first x))) (rest x) [x]))]
-        [(flag-condition condition) (branch yes) (branch no)]))))
-
-(defn- module-members [forms]
-  (mapcat (fn [form]
-            (if (and (seq? form) (= 'cpp/namespace (first form)))
-              (module-members (drop 2 form))
-              [form])) forms))
-
-(defn- check-metadata [kind forms]
-  (doseq [raw (module-members (if-let [[_ yes no] (module-choice forms)] (concat yes no) forms))
-          :let [form (declaration-form raw)]
-          x (tree-seq coll? seq form)
-          :when (or (:dllimport (meta x)) (:constructor (meta x)))]
-    (if (:dllimport (meta x))
-      (check (and (seq? form) (= 'declare (first form)) (identical? x (second form))
-                  (vector? (nth form 4 nil)) (not= :glsl kind))
-             "Use ^:dllimport on an external native function" x)
-      (check (and (seq? form) (= 'defn (first form)) (identical? x (second form))
-                  (#{:c :cpp :m :mm} kind)
-                  (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
-             "Use ^:constructor on a native source function with signature :- void []" x))))
-
-(defn read-module [read-forms source]
+(defn read-module [languages read-forms source]
   (let [[decl] (read-forms source ::reader/header)
         opts (when (seq? decl) (nth decl 2 nil))
         outputs (:outputs opts)]
     (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
                 (#{3 4} (count decl)) (map? opts) (= #{:outputs} (set (keys opts))))
            "Expected (ns name {:outputs [...]} ...) with an optional :globals clause" decl)
-    (check (and (vector? outputs) (seq outputs) (every? formats outputs)
+    (check (and (vector? outputs) (seq outputs) (every? languages outputs)
                 (= (count outputs) (count (set outputs))))
            "Expected distinct supported outputs" outputs)
     (when (= 4 (count decl)) (check-globals (last decl)))
-    (check-metadata nil [decl])
     (let [body-for (fn [kind]
                      (let [body (rest (read-forms source kind))]
                        (check (seq body) "Empty module" decl)
-                       (check-metadata kind body)
+                       (let [language (languages kind)]
+                         (when-let [validate (:check-module language)] (validate language decl body)))
                        body))]
       (assoc opts :namespace (second decl) :forms (zipmap outputs (map body-for outputs))))))
 
-(defn module-stem [{:keys [namespace outputs]} filename]
+(defn module-stem [formats {:keys [namespace outputs]} filename]
   (let [stem (fs/strip-ext (fs/file-name filename))
         suffix (when (= 1 (count outputs)) (suffix (first outputs)))
         target-suffix (fn [s] (some #(when (str/ends-with? s %) %) (map clothe.syntax/suffix formats)))]
@@ -473,204 +423,41 @@
              s))
     (if suffix (fs/strip-ext stem) stem)))
 
-(defn enum-entry [file-expression target globals entry]
-  (if (vector? entry)
-    (let [[x value] entry]
-      (check (= 2 (count entry)) "Expected [name value]" entry)
-      [x (str (identifier x) " = " (file-expression target globals value))])
-    [entry (identifier entry)]))
+(defn register-names [ctx {:keys [globals function arity]} overloads?]
+  (let [names (reduce (fn [env x] (check-fresh env x) (conj env x)) (:globals ctx) globals)]
+    (when function
+      (check-fresh names function)
+      (check (or overloads?
+                 (not (some #(= (identifier function) (identifier %)) (keys (:functions ctx)))))
+             "Duplicate function" function))
+    (cond-> (assoc ctx :globals names)
+      function (assoc-in [:functions function] arity))))
 
-;; The native compiler resolves includes and checks their declarations.
-(defn emit-declarations [{:keys [file-expression directives] :as dialect} target globals forms include-paths]
-  (reduce
-    (fn [[globals lines] [op arg & more :as form]]
-      (check (or (= :c target)
-                 ((:declarations dialect) op)
-                 (contains? directives op)
-                 (and (= op 'var) (#{2 3} (count more)) (= :- (first more))))
-             "Expected a shader variable" form)
-      (if-let [directive (get directives op)]
-        [globals (conj lines (directive form))]
-        (case op
-          pp/undef
-          (do (check (and (simple-symbol? arg) (empty? more)) "Expected one name" form)
-              [globals (conj lines (str "#undef " (identifier arg) "\n"))])
-          (typedef using)
-          (do
-            (check (and (simple-symbol? arg) (= 2 (count more)) (= :- (first more)))
-                   (str "Expected (" op " Name :- type)") form)
-            (if (= op 'typedef)
-              (let [alias (first (typed-names form (rest form)))]
-                [globals (conj lines (str "typedef " (declaration target alias) ";\n"))])
-              [globals (conj lines (str "using " (identifier arg) " = " (cpp-type-id (expand-type (second more))) ";\n"))]))
-          declare
-          (let [[sep type params] more]
-            (check (and (= :- sep) (or (= 2 (count more)) (and (= 3 (count more)) (vector? params))))
-                   "Expected (declare name :- type) with an optional parameter vector" form)
-            (let [decl (if params
-                         (let [[f params] (callable-signature arg type params)]
-                           (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" form)
-                           (prototype target f params))
-                         (declaration target (first (typed-names form (rest form) true))))]
-              [globals (conj lines (str (specifiers form) (when (:dllimport (meta arg)) "__declspec(dllimport) ")
-                                        decl ";\n"))]))
-          (static_assert _Static_assert)
-          (do
-            (check (and (some? arg) (or (and (= op 'static_assert) (empty? more))
-                                        (and (= 1 (count more)) (string? (first more)))))
-                   "Expected an assertion condition and a diagnostic string for C11" form)
-            [globals (conj lines (str op "(" (file-expression target globals arg)
-                                      (when (seq more) (str ", " (file-expression target globals (first more))))
-                                      ");\n"))])
-          var
-          (let [initialized? (not= 2 (count more))
-                table? (and (= 3 (count more)) (= :- (first more))
-                            (#{:c :metal} target) (vector? (expand-type (second more))))
-                [x value] (cond
-                            table? [(first (typed-names form (take 3 (rest form)))) (last more)]
-                            initialized? (single-binding target (rest form) form)
-                            :else [(first (typed-names form (rest form) true)) nil])
-                t (tag x)]
-            (when (= target :glsl)
-              (check (and (or (spelled-type? t) (type-symbol t)) (not (:arc (meta x))))
-                     "Expected a shader interface type" form))
-            (check (and (= arg x) (not= t 'void))
-                   "Expected a native storage declaration" form)
-            (check-fresh globals arg)
-            (when (specified? form :constexpr) (check initialized? "Expected a constexpr initializer" form))
-            [(conj globals arg)
-             (conj lines (str (specifiers form) (declaration target x)
-                              (when initialized?
-                                (str " = " (file-expression target globals value (when table? t) form)))
-                              ";\n"))])
-          pp/define
-          (let [value (first more)]
-            (check (and (simple-symbol? arg) (<= (count more) 1))
-                   "Expected #(define NAME) or #(define NAME token)" form)
-            [globals (conj lines (str "#define " (identifier arg)
-                                      (when (seq more)
-                                        (str " " (cond
-                                                   (reader/integer-literal? value) (:text value)
-                                                   (= target :glsl) (file-expression target globals value)
-                                                   (simple-symbol? value) (identifier value)
-                                                   (string? value) (file-expression target globals value)
-                                                   :else (check false "Expected an integer, name or string" form))))
-                                      "\n"))])
-          (pp/when pp/if)
-          (let [branch (fn [directive]
-                         (check (and (seq? directive)
-                                     (or (#{'pp/include 'pp/_include 'pp/import 'pp/when 'pp/if} (first directive))
-                                         (and (= target :glsl) (#{'precision 'pp/define} (first directive)))))
-                                "Expected a conditional header directive" directive)
-                         (first (second (emit-declarations dialect target globals [directive] include-paths))))]
-            (check (if (= op 'pp/if) (= 2 (count more)) (seq more)) "Expected conditional header branches" form)
-            [globals (conj lines (str "#if " (if (and (= target :glsl) (seq? arg) (= '>= (first arg)))
-                                            (file-expression target globals arg)
-                                            (flag-condition arg))
-                                      "\n" (if (= op 'pp/if)
-                                             (str (branch (first more)) "#else\n" (branch (second more)))
-                                             (apply str (map branch more)))
-                                      "#endif\n"))])
-          pp/_include
-          (do (check (and (#{:glsl :metal} target) (empty? more) (string? arg)
-                          (re-matches #"[a-zA-Z0-9_-]+\.[a-z]+" arg)
-                          (= (fs/extension arg) (name target)))
-                     "Expected a shader include for the current output" form)
-              [globals (conj lines (str "#_include \"" arg "\"\n"))])
-          (pp/include pp/import)
-          (let [angled? (= arg :<>)
-                [path & options] (if angled? more (rest form))
-                [option names] options]
-            (check (and (string? path)
-                        (re-matches (case target
-                                      :metal #"(?:metal_stdlib|[a-zA-Z0-9_-]+\.metal)"
-                                      :glsl
-                                      #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.glsl"
-                                      #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.(?:h|inc))?") path))
-                   (str "Expected a header name after " (name op) " or " (name op) " :<>") form)
-            ;; :refer documents dependencies without introducing bindings.
-            (check (or (empty? options)
-                       (and (= 2 (count options)) (= :refer option) (name-vector? names)))
-                   "Expected :refer followed by a vector of unqualified names" form)
-            [globals (conj lines (if angled?
-                                   (str "#" (name op) " <" path ">\n")
-                                   (str "#" (name op) " \"" (get include-paths path path) "\"\n")))])
-          defstruct
-          (let [[fields] more
-                spec (expand-type arg)
-                alias (typedef-name spec)
-                tag (or alias spec)]
-            (check (and (simple-symbol? tag) (= 1 (count more)) (vector? fields) (seq fields))
-                   "Expected (defstruct name [field :- type ...])" form)
-            (let [members (typed-names form fields)]
-              (check (apply distinct? (map identifier members)) "Duplicate struct field" form)
-              [globals (conj lines (str (if alias "typedef struct" (str "struct " (identifier tag))) " {\n"
-                                        (apply str (for [x members] (str "    " (declaration target x) ";\n")))
-                                        "}" (when alias (str " " (identifier alias))) ";\n"))]))
-          enum
-          (let [entries (mapv #(enum-entry file-expression target globals %) (rest form))
-                names (map first entries)]
-            (check (seq names) "Expected enum constants" form)
-            [(reduce (fn [env x] (check-fresh env x) (conj env x)) globals names)
-             (conj lines (str "enum { " (str/join ", " (map second entries)) " };\n"))]))))
-    [globals []] forms))
-
-(defn emit-forms [{:keys [target definition directives] :as dialect}
-                  forms {:keys [only debug-file gnu89?] :as options}]
+(defn emit-forms [{:keys [definition prepare valid-module? compact? overloads?]} forms options]
   (check (not (contains? options :native-types)) "Use Name* for a native pointer or (> Name struct *) for a struct tag" :native-types)
-  (let [forms (map declaration-form forms)
-        declarations #{'pp/undef 'pp/when 'pp/if 'pp/define 'pp/include 'pp/_include 'pp/import
-                       'using 'typedef 'static_assert '_Static_assert 'enum 'defstruct 'declare 'var}
-        declaration? #(and (seq? %) (or (declarations (first %)) (get directives (first %))))
-        decls (filter declaration? forms)
-        native? (= target :c)]
-    (check (or (and (= target :glsl) (some #(= 'var (first %)) decls))
-               (some (complement declaration?) forms)
-               (and native? (some #(#{'using 'typedef 'enum 'defstruct 'declare 'var
-                                       'pp/include 'pp/import 'pp/define} (first %)) decls)))
-           "Expected a function, declaration or header" forms)
-    (loop [forms forms
-           ctx {:target target :globals #{}
-                :options options
-                :gnu89? gnu89? :native? native?
-                :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
-                                              (identifier (second %)))) forms)
-                :functions {}}
-           output []]
-      (cond
-        (empty? forms) (str/join "\n" output)
-
-        (declaration? (first forms))
-        (let [[group more] (split-with declaration? forms)
-              [globals lines] (emit-declarations dialect target (:globals ctx) group (:include-paths options))]
-          ;; Keep the GLSL preamble together. Each declaration ends in a newline.
-          (recur more (assoc ctx :globals globals)
-                 (if (= target :glsl) (conj output (apply str lines)) (into output lines))))
-
-        (and (seq? (first forms)) (= 'defn (ffirst forms)))
-        (let [[_ name _ _ params :as form] (first forms)
-              code (definition ctx form (when native? debug-file))]
-          (check-fresh (:globals ctx) name)
-          (check (or (= :metal target)
-                     (not (some #(= (identifier name) (identifier %)) (keys (:functions ctx))))) "Duplicate function" name)
-          (recur (next forms) (assoc-in ctx [:functions name] (quot (count params) 3))
-                 (cond-> output (or (nil? only) (only name)) (conj code))))
-
-        :else
-        (recur (next forms) ctx (conj output (definition ctx (first forms) nil)))))))
-
-(defn emit [dialect forms options]
-  (if-let [[test yes no] (module-choice forms)]
-    (do (check (= (:target dialect) :c) "Module alternatives require a native target" (first forms))
-        (str "#if " test "\n" (emit-forms dialect yes options)
-             "\n#else\n" (emit-forms dialect no options) "\n#endif\n"))
-    (emit-forms dialect forms options)))
+  (let [forms (map prepare forms)
+        ctx {:options options :globals #{} :functions {}
+             :single? (= 1 (count forms))
+             :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
+                                          (identifier (second %)))) forms)}]
+    (check (valid-module? forms) "Expected a function, declaration or header" forms)
+    (loop [[form & more :as remaining] forms, ctx ctx, output [], previous nil]
+      (if-not (seq remaining)
+        (apply str output)
+        (let [result (definition ctx form)
+              ctx (register-names ctx result overloads?)
+              f (:function result)]
+          (if (and f (:only options) (not ((:only options) f)))
+            (recur more ctx output previous)
+            (let [code (if (map? result) (:code result) result)
+                  separate? (and previous (not (and compact? (compact? previous) (compact? form))))]
+              (recur more ctx (conj (cond-> output separate? (conj "\n")) code) form))))))))
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."
-  [emit {:keys [outputs forms] :as module} filename options]
+  [formats emit {:keys [outputs forms] :as module} filename options]
   (let [stem (if (:standalone options)
-               (module-stem module filename)
+               (module-stem formats module filename)
                (fs/strip-ext (fs/file-name filename)))]
     (mapv (fn [kind]
             {:kind kind :filename (str stem (suffix kind))
