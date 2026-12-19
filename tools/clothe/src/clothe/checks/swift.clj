@@ -37,6 +37,26 @@
        (set! y 4)
        (+ x y)))")
 
+(def declarations
+  "(defprotocol Named
+     (prop name :- String :get)
+     (describe [:-> String]))
+   (defclass Base []
+     (describe [:-> String] \"base\"))
+   (defclass Child :- Base Named [name :- String]
+     (init [name :- String] (set! self.name name))
+     (^:override describe [:-> String] self.name))
+   (extension Cross (doubledWidth [:-> CGFloat] (* width 2)))
+   (defenum Reply [:case empty :case (message. :code Int :text String)])
+   (def reply :- Reply (message. :code 200 :text \"OK\"))
+   (defenum Line :- String CaseIterable [:case off \"Off\" :case text \"Text\"])
+   (defn answer ([:-> Int] 42) ([_ text :- String :-> String] text))
+   (def numbers [1 2 3])
+   (def twice (numbers.map #(* % 2)))
+   (def sorted (numbers.sorted :by #(> %1 %2)))
+   (def addOne (fn [x :- Int :-> Int] (+ x 1)))
+   (def upper (.map [\"a\" \"b\"] (fn [s] (.uppercased s))))")
+
 (defn check! [dir]
   (let [path (compiler/language-file "swift.md")
         swift (spec/load-spec path)
@@ -46,7 +66,9 @@
         source (fs/file dir "cross.swift")
         exe (fs/file dir "cross")]
     (assert cross)
-    (doseq [invalid ["(def a '(x 1))" "(def a [1 :label])" "(def a :- [A B] [])"
+    (doseq [invalid ["(def f #(+ % #(* % 2)))" "(def f #(print %&))"
+                     "(defenum Bad [:case invalid :other x])" "(defclass A [] (init [:-> Int] 1))"
+                     "(def a '(x 1))" "(def a [1 :label])" "(def a :- [A B] [])"
                      "(def x (get-in t [key ?]))" "(defn f [] (let [a] (print a)))"
                      "(defstruct X [a :-])" "(defstruct X :- [])"
                      "(defstruct X [] (prop x :- Int))"
@@ -63,7 +85,14 @@
                        (defn scaled [_ h :- CGFloat :by factor :- CGFloat :-> CGFloat]
                          (let [c :- Cross (Cross.at :height h)]
                            (c.scaledWidth :by factor)))"))
-               "precondition(lungs(at: -1) == 0 && lungs(at: 12) == 0)
+               (compiler/compile-source swift declarations)
+               "precondition(Child(name: \"test\").describe() == \"test\")
+                precondition(Cross.at(height: 8).doubledWidth() == 8)
+                precondition(Line.allCases.count == 2 && Line.off.rawValue == \"Off\")
+                precondition(answer() == 42 && answer(\"ok\") == \"ok\")
+                precondition(twice == [2, 4, 6] && sorted == [3, 2, 1] && addOne(3) == 4)
+                precondition(upper == [\"A\", \"B\"])
+                precondition(lungs(at: -1) == 0 && lungs(at: 12) == 0)
                 precondition(abs(lungs(at: 2) - 0.5) < 1e-12)
                 precondition(lungs(at: 4) == 1 && lungs(at: 5) == 1 && lungs(at: 11) == 0)
                 precondition(change() == 7 && greeting(\"pair\") == \"onetwo\")

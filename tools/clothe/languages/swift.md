@@ -7,7 +7,7 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 (ns clothe.swift
   (:require [clojure.string :as str]
             [clothe.common :as common :refer [block braces identifier type-name]]
-            [clothe.compile :refer [expr require-form statement *form*]]
+            [clothe.compile :refer [expr require-form statement *form* *dialect*]]
             [clothe.reader :as reader]))
 ```
 
@@ -16,7 +16,8 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 - [Types, values and bindings](#types-values-and-bindings)
 - [Argument labels and access paths](#argument-labels-and-access-paths)
 - [Function signatures](#function-signatures)
-- [Structs](#structs)
+- [Closures and overloads](#closures-and-overloads)
+- [Structs, classes and enums](#structs-classes-and-enums)
 - [Control flow](#control-flow)
 
 ## Types, values and bindings
@@ -64,10 +65,16 @@ var language: String? = nil
 (defn tuple [emit xs]
   (str "(" (labeled emit xs) ")"))
 
+(def ^:dynamic *short?* false)
+
 (defn variable [x]
   (let [s (str x)]
-    (if (str/includes? s "->")
-      (common/variable x)
+    (cond
+      (str/includes? s "->") (common/variable x)
+      (and *short?* (str/starts-with? s "%"))
+      (let [[_ index suffix] (re-matches #"%(\d*)(.*)" s)]
+        (str "$" (dec (if (empty? index) 1 (parse-long index))) suffix))
+      :else
       (do (require-form (re-matches #"\.?[A-Za-z_][\w-]*[?!]?(?:\.(?:[A-Za-z_][\w-]*|\d+)[?!]?)*" s)
                         "Expected a Swift name or member chain" x)
           (str/replace s "-" "_")))))
@@ -283,7 +290,103 @@ func twice(_ x: Int) -> Int {
            (braces (body forms (not (contains? #{nil "Void"} result))))))))
 ```
 
-## Structs
+## Closures and overloads
+
+Each signature of an overload produces its own Swift function. Closure
+parameters have no external labels. Swift supplies the positional names
+`$0`, `$1` and so on for shorthand closures.
+
+```clojure input
+;; input
+(defn answer ([:-> Int] 42) ([_ text :- String :-> String] text))
+(def doubled (numbers.map #(* % 2)))
+(def addOne (fn [x :- Int :-> Int] (+ x 1)))
+```
+
+```swift output
+// output
+func answer() -> Int {
+    return 42
+}
+
+func answer(_ text: String) -> String {
+    return text
+}
+
+let doubled = numbers.map({ ($0 * 2) })
+
+let addOne = { (x: Int) -> Int in return (x + 1) }
+```
+
+```clojure implementation
+;; implementation
+(defn functions [id params & forms]
+  (if (seq? params)
+    (str/join "\n\n"
+      (for [overload (cons params forms)]
+        (do (require-form (and (seq? overload) (vector? (first overload))) "Expected a signature and body" overload)
+            (apply function id overload))))
+    (apply function id params forms)))
+
+(defn read-token [s loc]
+  (if (re-matches #"(?:%(?:[1-9]\d*)?(?:\.\w+)*|[@~][A-Za-z_][\w-]*)" s)
+    (with-meta (symbol s) loc)
+    (reader/fail loc (str "Unexpected token " s))))
+
+(defn read-short [_ items loc]
+  (when (some #(and (seq? %) (= 'swift/short (first %))) (tree-seq coll? seq items))
+    (reader/fail loc "Nested shorthand closures are unavailable"))
+  (list 'swift/short (apply list items)))
+
+(defn short-closure [form]
+  (binding [*short?* true]
+    (str "{ " (statement form) " }")))
+
+(defn capture [entry]
+  (if (vector? entry)
+    (let [[mode id] entry]
+      (require-form (and (= 2 (count entry)) (#{:unowned :weak} mode)) "Expected a capture mode and name" entry)
+      (str (name mode) " " (identifier id)))
+    (identifier entry)))
+
+(defn closure [params & forms]
+  (require-form (and (vector? params) (seq forms)) "Expected closure parameters and body" params)
+  (let [captures (:captures (meta *form*))
+        typed? (some keyword? params)
+        [args result] (if typed? (signature params) [(map identifier params) nil])
+        names (str/join ", " args)
+        header (str (when (seq captures) (str "[" (str/join ", " (map capture captures)) "] "))
+                    (if typed? (str "(" names ")") names)
+                    (when result (str " -> " result)))
+        tail (last forms)
+        effect? (and (seq? tail) (get-in *dialect* [:statements (first tail)])
+                     (not (#{'if 'cond 'let 'do} (first tail))))
+        value? (if result (not= result "Void") (not effect?))
+        lines (if (and (not result) (= 1 (count forms)) value?
+                       (not (and (seq? tail) (#{'let 'do} (first tail)))))
+                (expr tail)
+                (body forms value?))]
+    (str "{ " (when (seq header) (str (str/trim header) " in ")) lines " }")))
+```
+
+## Structs, classes and enums
+
+The same member declarations work in classes, structs and enums. The
+experimental forms `defprotocol`, `extension` and `defactor` reuse this syntax.
+Use `swift*` for unsupported members such as property observers.
+
+```clojure input
+;; input
+(defenum Reply [:case empty :case (message. :code Int :text String)])
+```
+
+```swift output
+// output
+enum Reply {
+    case empty
+    case message(code: Int, text: String)
+}
+```
 
 The field vector declares stored properties. Use `^:var` on mutable fields and
 `^:static` on method or computed property names. Swift supplies the memberwise
@@ -318,38 +421,96 @@ struct Cross: Equatable {
 ```clojure implementation
 ;; implementation
 (defn metadata [annotation loc]
-  (if (#{:static :var} annotation)
-    {annotation true}
-    (reader/fail loc "Expected ^:static or ^:var")))
+  (cond
+    (#{:static :var :override :required :convenience :mutating} annotation) {annotation true}
+    (and (symbol? annotation) (str/starts-with? (str annotation) "@")) {:attribute (str annotation)}
+    (and (map? annotation) (every? #{:captures :objc :static :override :var} (keys annotation))) annotation
+    :else (reader/fail loc "Expected Swift modifiers, captures or an attribute")))
+
+(defn modifiers [form id]
+  (let [attrs (merge (meta form) (meta id))]
+    (str (when (:objc attrs) "@objc ")
+         (when-let [attr (:attribute attrs)] (str attr " "))
+         (apply str (for [k [:override :required :convenience :static :mutating] :when (attrs k)]
+                      (str (name k) " "))))))
 
 (defn field [[x sep t]]
   (require-form (and (= sep :-) t (not (:static (meta x)))) "Expected stored field name :- type" x)
   (str (if (:var (meta x)) "var " "let ") (identifier x) ": " (swift-type t)))
 
-(defn member [form]
+(defn constructor? [form]
+  (and (seq? form) (symbol? (first form)) (str/ends-with? (str (first form)) ".")))
+
+(defn enum-cases [items]
+  (loop [[directive id & more :as xs] (seq items), lines []]
+    (if (empty? xs)
+      lines
+      (let [value? (and (seq more) (not= :case (first more)))
+            payload? (constructor? id)]
+        (require-form (and (= directive :case) (not (and value? payload?))) "Expected :case and a case declaration" xs)
+        (recur (if value? (next more) more)
+               (conj lines
+                     (str "case "
+                          (if payload?
+                            (str (identifier (symbol (str/replace (str (first id)) #"\.$" "")))
+                                 (tuple swift-type (rest id)))
+                            (identifier id))
+                          (when value? (str " = " (expr (first more)))))))))))
+
+(defn alias-decl [id t]
+  (str "typealias " (identifier id) " = " (swift-type t)))
+
+(declare container)
+
+(defn member [protocol? form]
   (require-form (seq? form) "Expected a Swift member" form)
   (let [[head x sep t & forms] form
         property? (and (= head 'prop) (not (vector? x)))
         id (if property? x head)]
     (require-form (not (:var (meta id))) "Use ^:var on stored fields" form)
-    (str (when (:static (meta id)) "static ")
-         (if property?
+    (str (modifiers form id)
+         (cond
+           property?
            (do (require-form (= sep :-) "Expected prop name :- type body" form)
-               (str "var " (identifier x) ": " (swift-type t) " " (braces (body forms true))))
+               (str "var " (identifier x) ": " (swift-type t) " "
+                    (if protocol?
+                      (do (require-form (#{[:get] [:get :set]} (vec forms)) "Expected property accessors" form)
+                          (str "{ " (str/join " " (map name forms)) " }"))
+                      (braces (body forms true)))))
+           (= head 'swift*) (apply raw (rest form))
+           (and (#{'struct 'class 'enum} head) (not (vector? x))) (apply container form)
+           (= head 'typealias) (apply alias-decl (rest form))
+           (= head 'deinit)
+           (do (require-form (= [] x) "Expected deinit []" form) (str "deinit " (block (nnext form))))
+           (#{'init 'init? 'init!} head)
+           (let [[args result] (signature x)]
+             (require-form (nil? result) "Initializer has no result annotation" form)
+             (str head "(" (str/join ", " args) ")" (when-not protocol? (str " " (block (nnext form))))))
+           protocol?
+           (let [[args result] (signature x)]
+             (require-form (= 2 (count form)) "Protocol requirements have no body" form)
+             (str "func " (identifier head) "(" (str/join ", " args) ")" (when result (str " -> " result))))
+           :else
            (do (require-form (vector? x) "Expected a method signature" form)
                (apply function form))))))
 
-(defn structure [id & items]
+(defn container [kind id & items]
   (let [header? (= :- (first items))
-        [protocols [fields & members]] (if header?
-                                        (split-with #(or (symbol? %) (string? %)) (rest items))
-                                        [nil items])]
+        [protocols tail] (if header?
+                           (split-with #(or (symbol? %) (string? %)) (rest items))
+                           [nil items])
+        [fields & members] (if (#{'protocol 'extension} kind) (cons [] tail) tail)]
     (require-form (or (not header?) (seq protocols)) "Expected a conformance after :-" id)
-    (require-form (vector? fields) "Expected a stored field vector" id)
-    (let [lines (concat (map field (partition-all 3 fields)) (map member members))]
-      (str "struct " (identifier id)
+    (require-form (vector? fields) "Expected a field or enum case vector" id)
+    (let [lines (concat (if (= kind 'enum) (enum-cases fields) (map field (partition-all 3 fields)))
+                        (map #(member (= kind 'protocol) %) members))]
+      (str kind " " (identifier id)
            (when header? (str ": " (str/join ", " (map swift-type protocols))))
            " " (if (seq lines) (braces (str/join "\n" lines)) "{}")))))
+
+(defn declaration [kind]
+  (fn [id & items]
+    (str (modifiers *form* id) (apply container kind id items))))
 ```
 
 ## Control flow
@@ -373,6 +534,7 @@ if ready {
 {:id :swift
  :identifier variable
  :literal literal
+ :readers {:token read-token "#(" read-short}
  :prefixes {"'" 'quote}
  :metadata-target? #(or (simple-symbol? %) (seq? %) (vector? %))
  :call call
@@ -381,13 +543,19 @@ if ready {
  :types '{void "Void" int "Int" double "Double" float "Float" bool "Bool"}
  :metadata metadata
  :module {'import (fn [id] (str "import " (variable id))) 'def global 'swift* raw
-          'deftypealias (fn [id t] (str "typealias " (identifier id) " = " (swift-type t)))
-          'defn function 'defstruct structure}
+          'deftypealias alias-decl
+          'defn functions
+          'defstruct (declaration 'struct)
+          'defclass (declaration 'class)
+          'defenum (declaration 'enum)
+          'defprotocol (declaration 'protocol)
+          'defactor (declaration 'actor)
+          'extension (declaration 'extension)}
  :signature (fn [f result args] (str "func " f "(" args ") -> " result))
  :parameter (fn [x t] (str "_ " x ": " t))
  :local (fn [kind x t value] (str (name kind) " " x ": " t (when value (str " = " value))))
 
- :expressions (merge common/expressions access)
+ :expressions (merge common/expressions access {'fn closure 'swift/short short-closure})
  :statements
  (merge common/statements
         {'let let-block
