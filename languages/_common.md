@@ -7,7 +7,7 @@ C and Swift share calls, member selection and operators. These examples use C.
 (ns clothe.common
   "Translations shared by the C and Swift examples."
   (:require [clothe.reader :as reader]
-            [clothe.compile :refer [*dialect* expr statement require-form]]
+            [clothe.compile :refer [*dialect* *form* expr statement require-form]]
             [clojure.string :as str]))
 ```
 
@@ -309,6 +309,14 @@ The target and the assigned value are expressions. The enclosing dialect supplie
 pixels[i].alpha = 1;
 ```
 
+Both `doseq` and `dotimes` process bindings from left to right. Each
+binding starts a nested loop. Directives apply to everything that follows
+them in the vector and to the body.
+
+- `:when test` runs the remaining forms only if the test succeeds.
+- `:while test` stops the innermost loop so far when the test fails.
+- `:let [name value ...]` binds locals using the target's binding syntax.
+
 ```clojure implementation
 ;; implementation
 (defn assign [target value]
@@ -330,6 +338,24 @@ pixels[i].alpha = 1;
    'break (fn [] (str "break" (:end *dialect*)))
    'continue (fn [] (str "continue" (:end *dialect*)))})
 
+;; Each target consumes one binding. Expand the rest inside its loop scope.
+(defn iteration-body [tail forms]
+  (require-form (seq forms) "Expected a loop body" *form*)
+  (let [[op value & more] tail
+        nested (fn [x] (with-meta x (meta *form*)))]
+    (cond
+      (empty? tail) forms
+      (#{:when :while :let} op)
+      (do (require-form (next tail) (str "Expected a value after " op) *form*)
+          (when (= op :let)
+            (require-form (and (vector? value) (seq value)) "Expected :let bindings" *form*))
+          (let [body (iteration-body more forms)]
+            (case op
+              :when [(nested (list* 'when value body))]
+              :while (cons (nested (list 'when (list 'not value) '(break))) body)
+              :let [(nested (list* 'let value body))])))
+      :else [(nested (list* (first *form*) (vec tail) forms))])))
+
 (defn counted-loop [header]
   (fn [pairs & forms]
     (require-form (and (vector? pairs) (<= 2 (count pairs))) "Expected an index and bound" pairs)
@@ -339,5 +365,5 @@ pixels[i].alpha = 1;
           more (vec (drop (if typed? 4 2) pairs))]
       (require-form (some? bound) "Expected a loop bound" pairs)
       (str (header (identifier i) (type-name (if typed? t 'int)) (expr bound))
-           " " (block (if (seq more) [(list* 'dotimes more forms)] forms))))))
+           " " (block (iteration-body more forms))))))
 ```

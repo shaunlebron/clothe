@@ -770,12 +770,22 @@ default: print("Other")
     :else [(pattern x existing?) more]))
 
 (defn iteration [query & forms]
-  (require-form (and (vector? query) (= :case (first query))) "Expected [:case pattern sequence]" query)
-  (let [[p [source & tail :as items]] (take-pattern (rest query) false)]
-    (require-form (and (seq items) (or (empty? tail) (and (= 2 (count tail)) (= :when (first tail)))))
-                  "Expected a sequence and optional :when filter" query)
-    (str "for case " p " in " (expr source)
-         (when (seq tail) (str " where " (expr (second tail)))) " " (block forms))))
+  (require-form (and (vector? query) (seq query)) "Expected doseq bindings" *form*)
+  (let [[p [source & tail :as items]]
+        (cond
+          (= :case (first query))
+          (let [[pattern more] (take-pattern (rest query) false)]
+            [(str "case " pattern) more])
+
+          (= :- (second query))
+          [(str (binding-name (first query)) ": " (swift-type (nth query 2 nil))) (drop 3 query)]
+
+          :else [(binding-name (first query)) (rest query)])
+        where? (and (= :when (first tail)) (= 2 (count tail)))]
+    (require-form (seq items) "Expected a sequence" query)
+    (str "for " p " in " (expr source)
+         (when where? (str " where " (expr (second tail)))) " "
+         (block (common/iteration-body (when-not where? tail) forms)))))
 
 (defn switch [matching? subject & clauses]
   (require-form (seq clauses) "Expected switch clauses" subject)

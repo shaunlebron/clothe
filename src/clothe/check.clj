@@ -118,6 +118,13 @@
                         (var total 0)
                         (dotimes [i n] (when (> i 0) (set! total (+ total (* i i)))))
                         total)
+                      (defn loop-total :- int []
+                        (var total 0)
+                        (dotimes [i 5 :when (not= i 2)
+                                  :let [limit :- int i]
+                                  j 5 :while (< j limit)]
+                          (set! total (+ total j 1)))
+                        total)
                       (defn positive-root :- double [x :- double]
                         (sqrt (#?(:c fmax :swift max) x 0.0)))\n" choose))
     (let [sample (:out (p/shell {:out :string :shutdown p/destroy}
@@ -145,7 +152,7 @@
      double mix(double a, double b, double t) { return a + (b-a)*t; }"
     "int main(void) {
          return width() != 7 || calls != 1 || choose(2) != 4 || choose(-2) != 2 || sum_squares(4) != 14 ||
-                sum_squares(-1) != 0 || positive_root(-1) != 0 ||
+                loop_total() != 17 || sum_squares(-1) != 0 || positive_root(-1) != 0 ||
                 fabs(flex_latitude(1, 0.5) - (atan(sinh(1.0)) + 1)/2) > 1e-12;
      }"
     ["clang" "-std=c11" "-Wall" "-Werror"])
@@ -160,6 +167,7 @@
      func mix(_ a: real, _ b: real, _ t: real) -> real { a + (b-a)*t }"
     "precondition(width() == 7 && calls == 1)
      precondition(choose(2) == 4 && choose(-2) == 2)
+     precondition(loop_total() == 17)
      precondition(sum_squares(4) == 14 && sum_squares(-1) == 0 && positive_root(-1) == 0)
      precondition(abs(flex_latitude(1, 0.5) - (atan(sinh(1.0)) + 1)/2) < 1e-12)"
     ["swiftc" "-warnings-as-errors" "-module-cache-path" (str (fs/path dir "cache"))]))
@@ -2223,6 +2231,33 @@ int main(void) {
 ;; Test runner
 ;;——————————————————————————————————————————————————————————————————————————————
 
+(defn iteration-tests []
+  (let [swift (spec/load-spec (compiler/language-file "swift.md"))]
+    (doseq [d (conj (vec (vals compiler/dialects)) swift)
+            op '[dotimes doseq]
+            :when (get-in d [:statements op])]
+      (let [kind (:id d)
+            emit (fn [code]
+                   (compiler/compile-source d
+                     (case kind
+                       :cs (str "(defclass Demo (Run :- void [] " code "))")
+                       :swift (str "(defn run [] " code ")")
+                       (str "(defn run :- void [] " code ")"))))
+            [outer inner] (cond
+                            (= op 'dotimes) ["i 3" "j 4"]
+                            (= kind :swift) ["i rows" ":case j cols"]
+                            (= kind :cs) ["i rows" "j :- int cols"]
+                            :else ["i :- int rows" "j :- int cols"])
+            loop-form #(str "(" op " [" outer " " % "] (visit i j))")
+            local (if (= kind :swift) "a :- Int i" "a :- int i")
+            short (str "(" op " [" outer " :when ready :let [" local "] "
+                       inner " :while (< j a)] (visit i j))")
+            nested (str "(" op " [" outer "] (when ready (let [" local "] ("
+                        op " [" inner "] (when (not (< j a)) (break)) (visit i j)))))")]
+        (assert (= (emit short) (emit nested)) [kind op])
+        (doseq [bad [":when" ":while" ":let" ":let x" ":let []" ":let [a]" ":unknown x"]]
+          (assert (fails? #(emit (loop-form bad))) [kind op bad]))))))
+
 (defn csharp-tests []
   (let [emit #(compiler/compile-source (compiler/dialect :cs) %)
         text (emit "#[A] #[B C] (defclass X
@@ -2251,6 +2286,7 @@ int main(void) {
 
 (defn check! [dir]
   (spec-tests dir)
+  (iteration-tests)
   (csharp-tests)
   (fragment-tests)
   (host-tests-fragments dir)

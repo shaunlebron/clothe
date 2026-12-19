@@ -131,6 +131,7 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | Clothe extends the counted loop to nested indices in binding order. |
+| `:when`, `:while`, `:let` | Clojure iteration directives | Both `doseq` and `dotimes` support nested bindings. In order, directives filter the remaining body, stop the current loop or bind locals for subsequent forms. See [Assignments and loops](languages/_common.md#assignments-and-loops). |
 | `(doseq [wall :- HWWall*, walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(> Polygon const &)` | Clothe’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |

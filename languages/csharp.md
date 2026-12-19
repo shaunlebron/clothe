@@ -247,6 +247,26 @@ for (int i = 0; (i < 6); i++) {
 }
 ```
 
+A `doseq` binding can infer its type or specify one with `:-`.
+
+```clojure input statement
+;; input statement
+(doseq [row rows
+        :when row.Visible
+        item :- Item, row.Items]
+  (Visit item))
+```
+```csharp output
+// output
+foreach (var row in rows) {
+    if (row.Visible) {
+        foreach (Item item in row.Items) {
+            Visit(item);
+        }
+    }
+}
+```
+
 ```clojure input statement
 ;; input statement
 (yield :return nil)
@@ -272,6 +292,26 @@ yield return null;
     (check (or (= 1 (count init)) (and typed? (empty? init))) "Expected one local binding" items)
     (str (modifiers mods) (if typed? (type-name (second args)) "var")
          " " (identifier n) (when (seq init) (str sep (expr (first init)))))))
+
+(defn take-binding [items]
+  (let [size (if (= :- (second items)) 4 2)]
+    (check (and (simple-symbol? (first items)) (>= (count items) size))
+           "Expected name, optional type and value" *form*)
+    (split-at size items)))
+
+(defn let-block [items & forms]
+  (check (and (vector? items) (seq forms)) "Expected let bindings and body" *form*)
+  (loop [xs items, lines []]
+    (if (seq xs)
+      (let [[binding more] (take-binding xs)]
+        (recur more (conj lines (str (local binding " = ") ";"))))
+      (block (concat lines (map statement forms))))))
+
+(defn iteration [items & forms]
+  (check (vector? items) "Expected doseq bindings" *form*)
+  (let [[binding more] (take-binding items)]
+    (str "foreach (" (local binding " in ") ") "
+         (body (common/iteration-body more forms)))))
 
 (defn directive [op & args]
   (check (case op (if elif) (= 1 (count args)) (else endif) (empty? args) false)
@@ -309,7 +349,8 @@ yield return null;
                 (str "for (" t " " i " = 0; (" i " < " bound "); " i "++)")))
    'cs/for (fn [[init test step] & xs]
              (str "for (" (statement init) " " (expr test) "; " (expr step) ") " (body xs)))
-   'doseq (fn [binding & xs] (str "foreach (" (local binding " in ") ") " (body xs)))
+   'doseq iteration
+   'let let-block
    'with-open (fn [binding & xs] (str "using (" (local binding " = ") ") " (body xs)))
    'try try-body
    'cs/directive directive})

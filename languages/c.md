@@ -425,7 +425,7 @@ for (int i = 0; i < 3; ++i) {
         _ (check (and (vector? items) (seq forms)) "Expected loop bindings and body" *form*)
         [x spec bound more] (if range?
                               (let [[x sep spec bound & more] items]
-                                (check (and (native?) (= sep :-) bound (zero? (mod (count items) 4)))
+                                (check (and (native?) (= sep :-) bound)
                                        "Expected [item :- type, collection]" *form*)
                                 [x (types/expand-type spec) bound more])
                               (types/take-binding items *form*))
@@ -446,7 +446,7 @@ for (int i = 0; i < 3; ++i) {
     (str (when old? (str "{\n" pad (type-name t) " " i ";\n" pad))
          "for (" header ") "
          (binding [*ctx* (assoc *ctx* :in-loop true) *env* (conj *env* x) *pad* pad]
-           (block (if (seq more) [(with-meta (list* op (vec more) forms) (meta *form*))] forms)))
+           (block (common/iteration-body more forms)))
          (when old? (str "\n" *pad* "}")))))
 ```
 
