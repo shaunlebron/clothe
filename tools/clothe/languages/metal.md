@@ -1,11 +1,14 @@
 # Metal
 
-Metal extends the [C shader subset](c.md#dialect).
+Metal extends the [shared shader handlers](_shader.md). Use quoted types
+for address-space qualifiers such as `"constant Options &"` and `"device Pair *"`.
 
 ```clojure implementation
 ;; implementation
 (ns clothe.metal
   (:require [clothe.c :as c]
+            [clothe.shader :as shader]
+            [clothe.c-types :as types]
             [clothe.compile :refer [*form*]]
             [clothe.cpp :refer [scoped-name]]
             [clothe.syntax :refer [check identifier]]))
@@ -114,8 +117,13 @@ tex.read(pos)
 (defn using-namespace [id]
   (str "using namespace " (identifier id) ";\n"))
 
-(-> (c/shader :metal c/variable)
+(-> (shader/base :metal c/variable)
+    (assoc-in [:readers :number] c/read-number)
     (assoc :overloads? true
+           :type-handlers types/value-types
+           :array-initializers? true
+           :unsigned-type 'unsigned
+           :macro-value c/macro-value
            :metadata metadata
            :binding-suffix binding-suffix
            :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'do} (first %))) forms))

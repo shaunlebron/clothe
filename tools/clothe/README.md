@@ -421,7 +421,9 @@ Use structured types for pointers and callbacks.
 Native locals use the same callback spelling as parameters and fields.
 For example, `(var :static start :- (* (fn void [])))` stores a function
 pointer without requiring a separate typedef.
-Clothe passes quoted types through without translating or checking qualifiers.
+Clothe preserves quoted type spellings. GLSL rejects pointer and reference
+markers even in quoted types. Metal uses quoted spellings for address spaces,
+such as `"device Pair *"`. See [shared shader forms](languages/_shader.md).
 
 ### Threading types
 

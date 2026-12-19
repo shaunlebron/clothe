@@ -37,7 +37,8 @@ also needs recognition in the shared scanner and delimiter table.
 The base reader recognizes ordinary integers, decimal fractions and
 exponents. [C](languages/c.md#numeric-literals) registers `:number` for
 suffixes and leading-dot decimals, and `:symbol` for [pointer shorthand](languages/c.md#pointer-shorthand).
-Shaders reuse the numeric handler. Without a symbol handler, `*p` stays a
+Metal reuses the numeric handler. GLSL limits the suffixes it accepts.
+Without a symbol handler, `*p` stays a
 symbol and the language's identifier rules decide whether it is valid.
 
 The active language validates `^` annotations with `:metadata`. Languages
@@ -218,6 +219,13 @@ Define each feature in the language Markdown file that owns it. When several
 languages share a feature, let each opt in by importing a helper or composing
 handler maps. Check inherited behavior too. A shared type parser should
 accept C++ templates only for languages that select that syntax.
+
+[Shader forms](languages/_shader.md) selects statements and declarations
+for GLSL and Metal. Each language builds its own `:type-handlers` map from
+[C-family type handlers](languages/_c_types.md#type-handlers). C combines
+`value-types` and `pointer-types`. Both shaders select `value-types`.
+The same parser checks the type in `(var p :- int*)` and `(var p :- int* q)`.
+Only languages that include the pointer handler can compile either form.
 
 Add an executable example for the language that supports the feature.
 If another language could inherit it accidentally, test that the other

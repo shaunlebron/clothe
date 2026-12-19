@@ -64,14 +64,14 @@
 
 ;; Dialects are trusted compiler code. Only the source goes through the data reader.
 (defn language-file [name] (fs/file spec/root "languages" name))
-(def shared-specs ["_common.md" "_c_types.md"])
-(doseq [file shared-specs] (spec/load-spec (language-file file)))
-
-(def native-specs ["c.md" "cpp.md" "objc.md" "objcpp.md" "header.md" "glsl.md" "metal.md"])
+;; Load helpers before the language specs that require them.
+(def spec-files ["_common.md" "_c_types.md" "c.md" "cpp.md" "objc.md"
+                 "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md"])
 
 (def dialects
-  (into {} (for [file native-specs
-                 :let [language (spec/load-spec (language-file file))]]
+  (into {} (for [file spec-files
+                 :let [language (spec/load-spec (language-file file))]
+                 :when (not (str/starts-with? file "_"))]
              [(:id language) language])))
 
 (defn read-forms [source kind]

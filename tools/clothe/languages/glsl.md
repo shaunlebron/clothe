@@ -1,11 +1,14 @@
 # GLSL
 
-Start with the [C shader subset](c.md#dialect).
+Start with the [shared shader handlers](_shader.md). GLSL selects arrays
+and value types. It accepts unsuffixed numbers, unsigned integers (`u`)
+and floats (`f`). The same rules apply to local and global declarations.
 
 ```clojure implementation
 ;; implementation
 (ns clothe.glsl
   (:require [clothe.c :as c]
+            [clothe.shader :as shader]
             [clothe.compile :refer [*form* expr]]
             [clothe.output :as output]
             [clothe.reader :as reader]
@@ -88,6 +91,16 @@ uniform float gain;
 
 ```clojure implementation
 ;; implementation
+(defn type-spelling [t]
+  (check (not (re-find #"[*&]" t)) "Expected a GLSL value type" *form*)
+  (types/checked-spelling t))
+
+(defn read-number [language text loc]
+  (let [value (c/read-number language text loc)]
+    (when (and value (not (contains? #{nil "" "u" "f"} (:suffix value))))
+      (reader/fail loc (str "Unsupported GLSL numeric suffix in " text)))
+    value))
+
 (defn check-global [x]
   (let [t (types/tag x)]
     (check (or (types/spelled-type? t) (types/type-symbol t))
@@ -118,12 +131,13 @@ if (alpha < cutoff) {
 
 ```clojure implementation
 ;; implementation
-(-> (c/shader :glsl identifier)
+(-> (shader/base :glsl identifier)
+    (assoc-in [:readers :number] read-number)
     (assoc :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'var} (first %))) forms))
            :compact? preamble?
            :standalone standalone :previous-output? previous-output?
            :unsigned-type 'uint
-           :array-initializers? false
+           :type-handlers (assoc types/value-types :spelling type-spelling)
            :check-global check-global
            :include-pattern #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.glsl"
            :macro-value expr

@@ -20,6 +20,7 @@
 - [Bindings and literal types](#bindings-and-literal-types)
 - [Function signatures](#function-signatures)
 - [Declarations](#declarations)
+- [Type handlers](#type-handlers)
 
 ## Type expressions
 
@@ -52,6 +53,9 @@ typedef const Byte *Buffer;
 
 (defn pointer-op? [op]
   (and (simple-symbol? op) (re-matches #"\*+" (name op))))
+
+(defn type-handler [kind]
+  (get-in *dialect* [:type-handlers kind]))
 
 (defn pointer-form? [t]
   (and (seq? t) (= 2 (count t)) (pointer-op? (first t))))
@@ -125,17 +129,26 @@ typedef const Byte *Buffer;
   (if (symbol? t) t (:named t)))
 
 ;; One opaque declaration prefix. Clothe still places the name and dimensions.
-(defn type-spelling [t]
+(defn checked-spelling [t]
   (when (string? t)
     (check (and (re-matches #"[A-Za-z_][A-Za-z_0-9 (),=.:*<>&+-]*" t)
                 (= t (str/trim t)))
            "Expected a single target-specific type spelling without a name or dimensions" t)
     {:spelling t}))
 
+(defn type-spelling [t]
+  (when (string? t)
+    (when-let [parse (type-handler :spelling)] (parse t))))
+
 (defn spelled-type? [t]
   (if (:element t) (recur (:element t)) (boolean (:spelling t))))
 
 (defn array-type [t & [static?]]
+  (let [parse (type-handler :array)]
+    (check parse "Array types are unavailable" t)
+    (parse t static?)))
+
+(defn array-declarator [t static?]
   (check (and (vector? t) (<= 2 (count t))
               (every? #(or (reader/positive-integer? %) (and static? (simple-symbol? %))) (rest t)))
          "Expected [element-type length ...] with positive lengths or named static constants" t)
@@ -179,9 +192,12 @@ float (*row)[4];
 (defn binding-type [t]
   (or (type-spelling t)
       (when (simple-symbol? t) t)
-      (struct-type t)
+      (when-let [parse (type-handler :struct)] (parse t))
       (extended-type t)
-      (when (pointer-form? t) (pointer-type t))
+      (when (pointer-form? t)
+        (let [parse (type-handler :pointer)]
+          (check parse "Pointer types are unavailable" t)
+          (parse t)))
       (when (const-form? t)
         (when-let [base (binding-type (second t))]
           (assoc (if (symbol? base) {:named base} base) :const true)))))
@@ -251,7 +267,8 @@ unsigned height = 32;
         (check type "Expected name :- type value or name literal" (if (symbol? x) x form))
         [x type sep (nnext args)]))))
 
-(declare callback-type)
+(defn callback-type [t]
+  (when-let [parse (type-handler :callback)] (parse t)))
 
 (defn bindings [items form]
   (loop [xs (seq items) pairs []]
@@ -304,9 +321,9 @@ void visit(int (*f)(float));
 ;; implementation
 ;; A callback signature has unnamed parameter types. The pointer stars
 ;; surround the declared name, separate from any stars in the return type.
-(defn callback-type [t]
+(defn callback-declarator [t]
   (if (const-form? t)
-    (when-let [callback (callback-type (second t))]
+    (when-let [callback (callback-declarator (second t))]
       (assoc callback :const true))
     (when (and (pointer-form? t) (seq? (second t)) (= 'fn (first (second t))))
       (let [[op spec] t
@@ -420,4 +437,26 @@ typedef float Row[4];
   (str (declaration name) "("
        (if (and (:native? *dialect*) (empty? params)) "void" (str/join ", " (map declaration params)))
        ")"))
+```
+
+## Type handlers
+
+Names and `const` use the shared grammar. Each language chooses its other
+declarators. An array asks the active language to parse its element, so
+nesting a pointer in an array cannot bypass that language's rules.
+
+```clojure input
+;; input
+(declare buffers :- [(* float) 2])
+```
+
+```c output
+// output
+float *buffers[2];
+```
+
+```clojure implementation
+;; implementation
+(def value-types {:array array-declarator :spelling checked-spelling})
+(def pointer-types {:pointer pointer-type :callback callback-declarator})
 ```

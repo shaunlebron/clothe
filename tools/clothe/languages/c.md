@@ -47,7 +47,6 @@ C builds on [common forms](_common.md) and [C-family types](_c_types.md). Each b
 - [Global variables](#global-variables)
 - [Structures and enums](#structures-and-enums)
 - [Module rules](#module-rules)
-- [Shared shader declarations](#shared-shader-declarations)
 - [Dialect](#dialect)
 
 ## Reader forms
@@ -386,10 +385,7 @@ int square(int x) {
 
 (defn local [source x value table]
   (check-fresh *env* x)
-  (let [t (tag x)]
-    (check (or table (native?) (not (or (:pointer t) (:callback t))))
-           "Expected a native-only module" x)
-    (str (specifiers source) (declaration x) " = " (initializer table value source) ";")))
+  (str (specifiers source) (declaration x) " = " (initializer table value source) ";"))
 
 (defn storage [form]
   (let [[_ x sep raw values] form
@@ -403,7 +399,7 @@ int square(int x) {
       (and (= 4 (count form)) (= :- sep))
       (let [[x spec] (types/storage-type x spec)
             t (if (vector? spec) (types/array-type spec true)
-                (or (when (native?) (types/callback-type spec)) (types/binding-type spec)))]
+                (or (types/callback-type spec) (types/binding-type spec)))]
         (check (and (simple-symbol? x) t (not= 'void t) (not (tag x))) "Expected a storage declaration" form)
         (check-fresh *env* x)
         [x (str (specifiers form) (declaration (vary-meta x assoc :tag t)) ";")])
@@ -588,7 +584,8 @@ while (ready) {
     (apply (common/statements op) args)))
 
 (def statements
-  {'set! assignment
+  {'cond (fn [& _] (statement (s/expand-cond *form* false)))
+   'set! assignment
    'set-in! assignment
    'if (fn [test yes no] (str "if " (condition test) " " (block [yes]) " else " (block [no])))
    'when (fn [test & forms] (str "if " (condition test) " " (block forms)))
@@ -1045,78 +1042,56 @@ __declspec(dllimport) int load(void);
       (clothe/definition form))))
 ```
 
-## Shared shader declarations
-
-Shaders accept typed interface variables and can include generated shader fragments from the same output language.
-
-```clojure implementation
-;; implementation
-(defn shader-include [path]
-  (check (and (string? path) (re-matches #"[a-zA-Z0-9_-]+\.[a-z]+" path)
-              (= (fs/extension path) (name (target))))
-         "Expected a shader include for the current output" *form*)
-  (str "#_include \"" path "\"\n"))
-
-(defn shader-variable [arg & more]
-  (check (and (#{2 3} (count more)) (= :- (first more))) "Expected a shader variable" *form*)
-  (apply global-variable arg more))
-```
-
 ## Dialect
 
-Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start with a smaller set of forms.
+Native dialects extend the C map. [Shader forms](_shader.md) reuse only
+the shared module machinery and the handlers they select explicitly.
 
 ```clojure implementation
 ;; implementation
-(def dialect
-  {:id :c
-   :target :c
-   :native? true
-   :pointer-members? true
-   :unsigned-type 'unsigned :float-type 'double
-   :previous-section #(str (fs/strip-ext (fs/strip-ext %)) ".h.clo")
-   :constructors? true
-   :array-initializers? true
-   :members vector
+(defn fragment [forms]
+  (check-module *dialect* nil forms)
+  (s/emit-forms *dialect* forms {}))
+
+(def module-base
+  {:members vector
    :prepare prepare
-   :metadata metadata
-   :reader-errors {"pp" "Write a preprocessor directive as #(...)"}
    :check-module check-module
-   :valid-module? native-module?
-   :include-pattern #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.(?:h|inc))?"
-   :conditional-directives '#{pp/include pp/import pp/when pp/if}
-   :flag-condition flag-condition
-   :macro-value macro-value
-   :readers {:symbol read-symbol :number read-number
-             "#(" read-directive
-             "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
-   :identifier variable
-   :literal literal
-   :call call
-   :check-call check-call
+   :reader-errors {"pp" "Write a preprocessor directive as #(...)"}
+   :fragment fragment
    :end ";"
-   :fragment #(s/emit-forms *dialect* % {})
-   :module {'defn function 'declare forward 'typedef type-alias 'var global-variable
-            'static_assert assertion '_Static_assert assertion 'enum enumeration 'defstruct structure
-            'pp/include include-file 'pp/import include-file 'pp/define define 'pp/undef undefine
-            'pp/when header-condition 'pp/if module-if}
-   :expressions native-expressions
-   :statements (assoc statements 'cond (fn [& _] (statement (s/expand-cond *form* false))))
    :definition definition})
 
-(defn shader [id callee]
-  (assoc dialect
-         :id id :target id :previous-section nil :float-type 'float :native? false :constructors? false
-         :pointer-members? false
-         :expressions expressions
-         :module {'defn function 'var shader-variable 'pp/include include-file
-                  'pp/_include shader-include 'pp/define define 'pp/undef undefine}
-         :readers (select-keys (:readers dialect) ["#(" :number])
-         :call (fn [op args]
-                 (check (simple-symbol? op) "Expected a shader operation" *form*)
-                 (invoke (callee op) args))
-         :statements (select-keys (:statements dialect)
-                       '[set! set-in! if cond when while dotimes break continue return])))
+(def dialect
+  (merge module-base
+      {:id :c
+       :type-handlers (merge types/value-types types/pointer-types {:struct types/struct-type})
+       :target :c
+       :native? true
+       :pointer-members? true
+       :unsigned-type 'unsigned :float-type 'double
+       :previous-section #(str (fs/strip-ext (fs/strip-ext %)) ".h.clo")
+       :constructors? true
+       :array-initializers? true
+       :metadata metadata
+       :valid-module? native-module?
+       :include-pattern #"(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+(?:\.(?:h|inc))?"
+       :conditional-directives '#{pp/include pp/import pp/when pp/if}
+       :flag-condition flag-condition
+       :macro-value macro-value
+       :readers {:symbol read-symbol :number read-number
+                 "#(" read-directive
+                 "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
+       :identifier variable
+       :literal literal
+       :call call
+       :check-call check-call
+       :module {'defn function 'declare forward 'typedef type-alias 'var global-variable
+                'static_assert assertion '_Static_assert assertion 'enum enumeration 'defstruct structure
+                'pp/include include-file 'pp/import include-file 'pp/define define 'pp/undef undefine
+                'pp/when header-condition 'pp/if module-if}
+       :expressions native-expressions
+       :statements statements}))
 
 dialect
 ```

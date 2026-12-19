@@ -53,9 +53,12 @@
                  "```c implementation\n42\n```" "```clojure\n42\n```"]]
       (spit path bad)
       (assert (fails? #(spec/load-spec path)) bad)))
-  (doseq [name (concat compiler/shared-specs ["DESIGN.md" "swift.md"] compiler/native-specs)]
+  (doseq [name (concat ["DESIGN.md" "swift.md"] compiler/spec-files)]
     (let [path (if (= name "DESIGN.md") (file name) (compiler/language-file name))
-          dialect (if (or (= name "DESIGN.md") (some #{name} compiler/shared-specs)) (compiler/dialect :c) (spec/load-spec path))
+          dialect (case name
+                    ("DESIGN.md" "_common.md" "_c_types.md") (compiler/dialect :c)
+                    "_shader.md" (compiler/dialect :glsl)
+                    (spec/load-spec path))
           blocks (mapv #(check-label path %) (spec/blocks path))
           examples (remove #(= "implementation" (:role %)) blocks)]
       (assert (seq examples) (str path " needs an example"))
@@ -1285,7 +1288,10 @@ int main(void) {
       (assert (fails? #(compiler/compile-source swift (str "(defn f :- int [] " token ")"))) token)))
   (assert (= ["0xFF" "012" "-2" "1.25" "1e-3"]
              (mapv :text (read-forms "0xFF 012 -2 1.25 1e-3" :swift))))
-  (doseq [kind [:c :cpp :m :mm :h :glsl :metal]]
+  (assert (= [nil "u" "f" ""] (mapv :suffix (read-forms "0xFF 0xFFu -2F .5" :glsl))))
+  (doseq [literal ["1ULL" "42uLL" "1L" "1e-2L"]]
+    (assert (fails? #(read-forms literal :glsl)) literal))
+  (doseq [kind [:c :cpp :m :mm :h :metal]]
     (let [numbers (read-forms "0xFF 0xFFu 42uLL -2F .5 1e-2L" kind)]
       (assert (= ["0xFF" "0xFFu" "42uLL" "-2.0F" ".5" "1e-2L"] (mapv :text numbers)))
       (assert (= [nil "u" "ull" "f" "" "l"] (mapv :suffix numbers)))))
@@ -1694,6 +1700,31 @@ int main(void) {
                                     "offset(scale(x, count), 2.0)"
                                     "offset(scale(x, gain), 2.0)")) code))))
 
+(defn shader-composition-tests []
+  (let [glsl (compiler/dialect :glsl)
+        metal (compiler/dialect :metal)
+        c (compiler/dialect :c)
+        emit compiler/compile-source
+        local (fn [args] (str "(defn f :- void [] (var p :- " args ") (return))"))]
+    ;; Pointers require the handler even when the enclosing type is an array.
+    (doseq [args ["int*" "int* q" "(* int)" "(> int *)" "(* (fn int []))"
+                  "[(* int) 2]" "(const (* int))"]]
+      (assert (re-find #"\*(?:const )?p" (emit c (local args))) args)
+      (doseq [language [glsl metal (assoc c :type-handlers (:type-handlers metal))]]
+        (assert (fails? #(emit language (local args))) args)))
+    (doseq [source [(local "\"float *\"") "(var p :- int*)"
+                    "(defn f :- int* [] q)" "(defn f :- void [p :- int*] (return))"
+                    "(defn f :- void [] (let [p :- int* q] (return)))"
+                    "(defn f :- void [] (var x 1ULL) (return))"]]
+      (assert (fails? #(emit glsl source)) source))
+    (assert (str/includes? (emit glsl (local "[float 2]")) "float p[2];"))
+    (assert (str/includes? (emit metal "(defn f :- void [p :- \"device Pair *\"] (return))")
+                           "device Pair * p"))
+    (doseq [kind [:glsl :metal :h]]
+      (assert (fails? #(emit (compiler/dialect kind) "(defn ^:constructor f :- void [] (return))"))))
+    (assert (str/includes? (emit c "(defn ^:constructor f :- void [] (return))")
+                           "__attribute__((constructor))"))))
+
 (defn shader-target-tests []
   (let [emit #(compiler/compile-source (compiler/dialect %1) %2)]
     (assert (str/includes? (emit :c "(defn precision :- int [] 6)
@@ -2026,6 +2057,7 @@ int main(void) {
   (type-boundary-tests)
   (dialect-tests)
   (independent-output-tests)
+  (shader-composition-tests)
   (shader-target-tests)
   (cond-tests)
   (project-tests dir)
