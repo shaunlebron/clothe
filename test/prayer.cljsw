@@ -2,17 +2,17 @@
 (import AppKit)
 
 (defstruct Cross
-  [^:var titleHalf :- CGFloat, ^:var titleY :- CGFloat
-   ^:var beamHalf :- CGFloat, ^:var beamY :- CGFloat
-   ^:var footHalf :- CGFloat, ^:var footLeftY :- CGFloat
-   ^:var footRightY :- CGFloat, ^:var footThick :- CGFloat]
+  [:var titleHalf :- CGFloat, :var titleY :- CGFloat
+   :var beamHalf :- CGFloat, :var beamY :- CGFloat
+   :var footHalf :- CGFloat, :var footLeftY :- CGFloat
+   :var footRightY :- CGFloat, :var footThick :- CGFloat]
   (swift* "static let height: CGFloat = 10")
   (swift* "static let large = Cross(titleHalf: 1.5, titleY: 8, beamHalf: 2.5, beamY: 6,
                           footHalf: 1.5, footLeftY: 3, footRightY: 1.5, footThick: 1)")
   (swift* "static let small = Cross(titleHalf: 1.875, titleY: 7.9375, beamHalf: 3.75, beamY: 5.75,
                           footHalf: 1.875, footLeftY: 3.53125, footRightY: 2.21875, footThick: 1.06)")
 
-  (^:static at [height :- CGFloat :-> Cross]
+  (:static at [height :- CGFloat :-> Cross]
     (let [x (min (max (/ (log (/ height 16)) (log (/ 96 16))) 0) 1)
           t (* x x (- 3 (* 2 x)))
           mix (fn [a :- CGFloat, b :- CGFloat :-> CGFloat]
@@ -39,13 +39,13 @@
 
 (defclass Backdrop :- NSView []
   (swift* "var drawContent: (CGContext) -> Void = { _ in }")
-  (^:override draw [_ dirtyRect :- NSRect]
+  @objc (:override draw [_ dirtyRect :- NSRect]
     (guard :let [ctx NSGraphicsContext.current?.cgContext] :else (return))
     (drawContent ctx)))
 
-^@MainActor
+@MainActor
 (defclass StatusTarget :- NSObject []
-  ^@objc (choosePrayer [_ sender :- NSMenuItem] (print sender.title)))
+  @objc (choosePrayer [_ sender :- NSMenuItem] (print sender.title)))
 
 (def action (selector StatusTarget/choosePrayer [_]))
 (precondition (= (NSStringFromSelector action) "choosePrayer:"))

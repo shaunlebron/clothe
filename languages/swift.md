@@ -25,17 +25,18 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 
 ## Types, values and bindings
 
-A vector holds array elements, a map holds dictionary entries, and a list in
-type position describes a tuple. Quote a literal tuple or use `tuple` to evaluate
+A vector holds array elements and a map holds dictionary entries. Tuple
+types require `(tuple ...)`, including labeled tuples. Quote a literal tuple
+or use `tuple` to evaluate
 its elements. A string in type position passes through as Swift type syntax.
 
 ```clojure input
 ;; input
 (import Foundation)
-(deftypealias Words (:breathIn String :breathOut String))
+(deftypealias Words (tuple :breathIn String :breathOut String))
 (def words :- {String Words} {})
-(def points :- [(Int Int)] ['(1 2) (tuple 3 4)])
-(def ^:var language :- String? nil)
+(def points :- [(tuple Int Int)] ['(1 2) (tuple 3 4)])
+(def :var language :- String? nil)
 (def ids :- #<Set Int> (#<Set Int>))
 ```
 
@@ -88,7 +89,69 @@ let ids: Set<Int> = Set<Int>()
 (defn tuple-items [items]
   (if (= 'tuple (first items)) (rest items) items))
 
+(defn attribute? [x]
+  (or (and (symbol? x) (str/starts-with? (str x) "@"))
+      (and (seq? x) (= 'swift/attribute (first x)))))
+
+;; Attach attributes in source order. Declaration keywords stay in the
+;; sequence because Swift also uses keywords as external argument labels.
+(defn read-items [items]
+  (loop [[x & more :as xs] (seq items), attrs [], out []]
+    (cond
+      (empty? xs)
+      (do (require-form (empty? attrs) "Expected a target after Swift attribute" (first attrs))
+          out)
+      (attribute? x) (recur more (conj attrs x) out)
+      (or (empty? attrs) (keyword? x)) (recur more attrs (conj out x))
+      :else
+      (do (require-form (or (simple-symbol? x) (seq? x) (vector? x))
+                        "Expected a Swift declaration or type after attribute" x)
+          (recur more [] (conj out (vary-meta x assoc ::attributes attrs)))))))
+
+(defn attribute [x]
+  (if (symbol? x)
+    (str x)
+    (let [form (second x)
+          [id & args] (when (seq? form) form)]
+      (require-form (and (simple-symbol? id) (seq args)) "Expected @(name arguments ...)" x)
+      (str "@" (identifier id) "("
+           (if (= id 'available)
+             (do (require-form (= 3 (count args)) "Expected @(available platform version *)" x)
+                 (str (identifier (first args)) " " (expr (second args)) ", " (last args)))
+             (labeled #(if (or (= '* %) (str/starts-with? (str %) "\\.")) (str %) (expr %)) args))
+           ")"))))
+
+(declare swift-type parameter-type)
+
+(defn function-type [[_ & items :as form] parameter?]
+  (let [[signature & extra] items
+        attrs (concat (::attributes (meta form)) (::attributes (meta signature)))
+        [params [_ result & tail]] (split-with #(not= :-> %) (when (vector? signature) signature))
+        [args effects] (split-with (complement keyword?) params)
+        names (map attribute attrs)]
+    (require-form (and result (empty? extra) (empty? tail)
+                       (contains? #{[] [:async] [:throws] [:async :throws]} (vec effects)))
+                  "Expected (fn [types ... :-> result])" form)
+    (when (some #{"@escaping" "@autoclosure"} names)
+      (require-form parameter? "Expected a direct closure parameter" form))
+    (when (some #{"@autoclosure"} names)
+      (require-form (empty? args) "An autoclosure takes no arguments" form))
+    (str (apply str (map #(str % " ") names))
+         (tuple parameter-type args)
+         (apply str (map #(str " " (name %)) effects))
+         " -> " (swift-type result))))
+
+(defn parameter-type [t]
+  (cond
+    (and (seq? t) (#{'inout 'consuming 'borrowing} (first t)))
+    (do (require-form (= 2 (count t)) "Expected one parameter type" t)
+        (str (first t) " " (swift-type (second t))))
+    (and (seq? t) (= 'fn (first t))) (function-type t true)
+    :else (swift-type t)))
+
 (defn swift-type [t]
+  (when (::attributes (meta t))
+    (require-form (and (seq? t) (= 'fn (first t))) "Expected a function type after attribute" t))
   (cond
     (common/generic? t) (common/generic-text (variable (:base t)) swift-type (:args t))
     (string? t) t
@@ -98,7 +161,11 @@ let ids: Set<Int> = Set<Int>()
     (and (map? t) (not (record? t)))
     (do (require-form (= 1 (count t)) "Expected one dictionary type pair" t)
         (let [[k v] (first t)] (str "[" (swift-type k) ": " (swift-type v) "]")))
-    (seq? t) (tuple swift-type (tuple-items t))
+    (seq? t)
+    (case (first t)
+      tuple (tuple swift-type (rest t))
+      fn (function-type t false)
+      (require-form false "Unknown Swift type form. Write tuple types as (tuple ...)" t))
     (simple-symbol? t)
     (let [s (str t)]
       (if (re-find #"[?!]$" s)
@@ -136,17 +203,19 @@ let ids: Set<Int> = Set<Int>()
 
 (defn bindings [pairs mutable?]
   (require-form (and (vector? pairs) (seq pairs)) "Expected Swift bindings" pairs)
-  (loop [[x & more :as xs] (seq pairs), lines []]
+  (loop [xs (seq pairs), lines []]
     (if (empty? xs)
       lines
-      (let [typed? (= :- (first more))
+      (let [flag? (= :var (first xs))
+            [x & more] (if flag? (rest xs) xs)
+            typed? (= :- (first more))
             values (if typed? (drop 2 more) more)
             value (first values)]
         (require-form (seq values) "Expected a binding initializer" x)
         (require-form (not (and (seq? x) (= '_ value))) "Tuple binding requires a source" x)
         (recur (next values)
                (conj lines
-                     (str (if (or mutable? (:var (meta pairs)) (:var (meta x))) "var " "let ")
+                     (str (if (or mutable? flag? (:var (meta pairs)) (:var (meta x))) "var " "let ")
                           (binding-name x)
                           (when typed? (str ": " (swift-type (second more))))
                           (when-not (= '_ value) (str " = " (expr value))))))))))
@@ -155,6 +224,11 @@ let ids: Set<Int> = Set<Int>()
   (let [lines (bindings (vec items) false)]
     (require-form (= 1 (count lines)) "Expected one definition" items)
     (first lines)))
+
+(defn let-parts [items]
+  (let [mutable? (= :var (first items))
+        [pairs & forms] (if mutable? (rest items) items)]
+    [(bindings pairs mutable?) forms]))
 
 (declare conditions)
 
@@ -165,7 +239,8 @@ let ids: Set<Int> = Set<Int>()
     (str/join "\n"
       (concat (map statement (butlast forms))
               (cond
-                (= op 'let) (concat (bindings (second tail) false) [(body (nnext tail) result?)])
+                (= op 'let) (let [[lines forms] (let-parts (rest tail))]
+                              (concat lines [(body forms result?)]))
                 (= op 'do) [(body (rest tail) result?)]
                 (or (not result?) (#{'return 'match 'case} op)) [(statement tail)]
                 (= op 'cond) [(body [(common/branches (rest tail))] true)]
@@ -177,8 +252,9 @@ let ids: Set<Int> = Set<Int>()
                         " else " (braces (body [no] true)))])
                 :else [(str "return " (expr tail))])))))
 
-(defn let-block [pairs & forms]
-  (str "do " (braces (str/join "\n" (conj (bindings pairs false) (body forms false))))))
+(defn let-block [& items]
+  (let [[lines forms] (let-parts items)]
+    (str "do " (braces (str/join "\n" (conj lines (body forms false)))))))
 ```
 
 ## Argument labels and access paths
@@ -272,6 +348,21 @@ app?.controllers["main"]?.refresh(1)
 
 ## Function signatures
 
+Keep external labels before the local parameter name. Put `inout`,
+`borrowing` or `consuming` around a parameter type. Use `fn` for a
+function type. Its attributes prefix the whole function type, and
+`:async` and `:throws` precede `:->`.
+
+```clojure input
+;; input
+(defn register [_ handler :- @escaping @Sendable (fn [(inout Int) :async :throws :-> Void])])
+```
+
+```swift output
+// output
+func register(_ handler: @escaping @Sendable (inout Int) async throws -> Void) {}
+```
+
 Sqwift signatures use the parameter name as the default label. Prefix a name with
 `_` to omit its label or a keyword to change it. A final `:->` introduces the
 result type. Omitting it declares a function without a result.
@@ -321,7 +412,7 @@ func twice(_ x: Int) -> Int {
                          "Labels require an individual function parameter" params)
            (require-form (not-any? #{'_} names) "Expected a local parameter name" params)
            (recur tail (into args (for [local names]
-                                   (str prefix (identifier local) ": " (swift-type t))))))))))
+                                   (str prefix (identifier local) ": " (parameter-type t))))))))))
 
 (defn function [f params & forms]
   (if (= params :-)
@@ -374,7 +465,7 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
     (apply function id params forms)))
 
 (defn read-token [s loc]
-  (if (re-matches #"(?:%(?:[1-9]\d*)?(?:\.\w+)*|[@~][A-Za-z_][\w-]*)" s)
+  (if (re-matches #"(?:\\\.[A-Za-z_][\w.]*|%(?:[1-9]\d*)?(?:\.\w+)*|[@~][A-Za-z_][\w-]*)" s)
     (with-meta (symbol s) loc)
     (reader/fail loc (str "Unexpected token " s))))
 
@@ -417,9 +508,29 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
 
 ## Structs, classes and enums
 
+Place Swift attributes before the declaration. The reader stores them in
+order on the form. Modifiers like `:override` stay inside the declaration.
+
+```clojure input
+;; input
+@MainActor
+(defclass Canvas :- NSView []
+  @objc (:override draw [_ dirtyRect :- NSRect]
+    (super.draw dirtyRect)))
+```
+
+```swift output
+// output
+@MainActor class Canvas: NSView {
+    @objc override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+    }
+}
+```
+
 The same member declarations work in classes, structs and enums. The
 experimental forms `defprotocol`, `extension` and `defactor` reuse this syntax.
-Use `swift*` for stored initializers, observers, setters, subscripts and
+Use `swift*` for observers, setters, subscripts and
 other declarations without a dedicated form. [Cross](../test/prayer.cljsw)
 and [TouchesView](../test/touches.cljsw) show native integration.
 
@@ -437,7 +548,7 @@ enum Reply {
 ```
 
 The field vector declares stored properties. Use `:var` before a mutable field group, as in `[:var x y :- Int]`, and
-`^:static` on method or computed property names. Swift supplies the memberwise
+`:static` on method or computed property names. Swift supplies the memberwise
 initializer. The optional `:-` header lists conformances.
 
 ```clojure input
@@ -445,7 +556,7 @@ initializer. The optional `:-` header lists conformances.
 (defstruct Cross :- Equatable [beamHalf beamY :- CGFloat]
   (prop width :- CGFloat (* 2 beamHalf))
   (scaledWidth [:by factor :- CGFloat :-> CGFloat] (* width factor))
-  (^:static at [height :- CGFloat :-> Cross]
+  (:static at [height :- CGFloat :-> Cross]
     (Cross :beamHalf (/ height 4) :beamY (/ height 2))))
 ```
 
@@ -478,25 +589,40 @@ struct Cross: Equatable {
                   (every? string? (:swift-attributes annotation))))) annotation
     :else (reader/fail loc "Expected Swift modifiers, captures or an attribute")))
 
+(def modifier-order
+  [:private :fileprivate :internal :public :open :final :override :required :convenience :static :mutating])
+
+(defn declaration-items [items]
+  (let [[flags [id & tail]] (split-with keyword? items)]
+    (require-form (and (simple-symbol? id) (every? (conj (set modifier-order) :var) flags))
+                  "Expected Swift modifiers and a declaration name" items)
+    (cons (vary-meta id merge (zipmap flags (repeat true))) tail)))
+
 (defn modifiers [form id]
   (let [attrs (merge (meta form) (meta id))]
-    (str (apply str (map #(str % " ") (:swift-attributes attrs)))
+    (str (apply str (for [x (concat (::attributes (meta form)) (::attributes (meta id)))]
+                      (str (attribute x) " ")))
+         (apply str (map #(str % " ") (:swift-attributes attrs)))
          (when (:objc attrs) "@objc ")
          (when-let [attr (:attribute attrs)] (str attr " "))
-         (apply str (for [k [:override :required :convenience :static :mutating] :when (attrs k)]
+         (apply str (for [k modifier-order :when (attrs k)]
                       (str (name k) " "))))))
 
 (defn stored-fields [fields]
   (loop [xs (seq fields), lines []]
     (if xs
-      (let [mutable? (= :var (first xs))
-            [names t tail] (common/typed-group (if mutable? (rest xs) xs))]
-        (recur tail
+      (let [[flags rest-fields] (split-with keyword? xs)
+            [names t tail] (common/typed-group rest-fields)
+            init? (and (seq tail) (not (or (keyword? (first tail)) (symbol? (first tail)))))]
+        (require-form (or (not init?) (not (next names))) "Initialize fields separately" xs)
+        (recur (if init? (next tail) tail)
                (into lines
                  (for [x names]
-                   (do (require-form (not (:static (meta x))) "Expected stored field name :- type" x)
-                       (str (if (or mutable? (:var (meta x))) "var " "let ")
-                            (identifier x) ": " (swift-type t)))))))
+                   (let [id (first (declaration-items (concat flags [x])))]
+                     (require-form (not (:static (meta x))) "Use :static before the field name" x)
+                     (str (modifiers nil id) (if (:var (meta id)) "var " "let ")
+                          (identifier id) ": " (swift-type t)
+                          (when init? (str " = " (expr (first tail))))))))))
       lines)))
 
 (defn constructor? [form]
@@ -525,10 +651,15 @@ struct Cross: Equatable {
 
 (defn member [protocol? form]
   (require-form (seq? form) "Expected a Swift member" form)
-  (let [[head x sep t & forms] form
+  (let [form (with-meta
+               (if (and (= 'prop (first form)) (not (vector? (second form))))
+                 (cons 'prop (declaration-items (rest form)))
+                 (declaration-items form))
+               (meta form))
+        [head x sep t & forms] form
         property? (and (= head 'prop) (not (vector? x)))
         id (if property? x head)]
-    (require-form (not (:var (meta id))) "Use ^:var on stored fields" form)
+    (require-form (not (:var (meta id))) "Use :var on stored fields" form)
     (str (modifiers form id)
          (cond
            property?
@@ -569,9 +700,12 @@ struct Cross: Equatable {
            (when header? (str ": " (str/join ", " (map swift-type protocols))))
            " " (if (seq lines) (braces (str/join "\n" lines)) "{}")))))
 
-(defn declaration [kind]
-  (fn [id & items]
-    (str (modifiers *form* id) (apply container kind id items))))
+(defn declaration [emit]
+  (fn [& items]
+    (let [[id & tail] (declaration-items items)]
+      (require-form (or (= 'def (first *form*)) (not (:var (meta id))))
+                    "Use :var on a binding" id)
+      (str (modifiers *form* id) (apply emit id tail)))))
 ```
 
 ## Patterns and iteration
@@ -735,8 +869,11 @@ if case let text as String = item, (!text.isEmpty) {
 
 Top-level Swift code may mix declarations and statements. Compile a file with
 `bb compile languages/swift.md file.cljsw` from the Clothe directory.
-Use `^@objc` on a method or the equivalent `^{:swift-attributes ["@objc"]}`.
-The target Swift compiler checks availability, types and overloads.
+Write `@objc (:override draw [_ rect :- NSRect] ...)` for an attributed method. Use `@(name args...)`
+for attributes with arguments. The reader attaches consecutive attributes
+to the next form in source order.
+For example, `@(available iOS 17.0 *) @discardableResult (defn start [:-> Bool] true)`
+emits both attributes before the function. The target Swift compiler checks availability, types and overloads.
 
 A simple expression `if` emits a ternary. Conditional queries work in
 statements and in the final `if` or `cond` of a result-bearing function.
@@ -784,8 +921,8 @@ if ready {
  :identifier variable
  :literal literal
  :generic-type swift-type
- :readers {"#<" common/read-generic :token read-token "#(" read-short}
- :prefixes {"'" 'quote}
+ :readers {:items read-items "#<" common/read-generic :token read-token "#(" read-short}
+ :prefixes {"'" 'quote "@" 'swift/attribute}
  :metadata-target? #(or (simple-symbol? %) (seq? %) (vector? %))
  :call call
  :end ""
@@ -794,16 +931,16 @@ if ready {
  :metadata metadata
  :fragment fragment
  :module {'import (fn [id] (str "import " (variable id)))
-          'def (fn [x & more] (str (modifiers *form* x) (apply global x more)))
+          'def (declaration global)
           'swift* raw
-          'deftypealias alias-decl
-          'defn (fn [f & more] (str (modifiers *form* f) (apply functions f more)))
-          'defstruct (declaration 'struct)
-          'defclass (declaration 'class)
-          'defenum (declaration 'enum)
-          'defprotocol (declaration 'protocol)
-          'defactor (declaration 'actor)
-          'extension (declaration 'extension)}
+          'deftypealias (declaration alias-decl)
+          'defn (declaration functions)
+          'defstruct (declaration (partial container 'struct))
+          'defclass (declaration (partial container 'class))
+          'defenum (declaration (partial container 'enum))
+          'defprotocol (declaration (partial container 'protocol))
+          'defactor (declaration (partial container 'actor))
+          'extension (declaration (partial container 'extension))}
  :signature (fn [f result args] (str "func " f "(" args ") -> " result))
  :parameter (fn [x t] (str "_ " x ": " t))
  :local (fn [kind x t value] (str (name kind) " " x ": " t (when value (str " = " value))))

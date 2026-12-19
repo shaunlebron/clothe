@@ -119,6 +119,26 @@ In a `:globals` clause, start each defining filename on its own line.
 For a file with both `:reads` and `:writes`, align the keys under the filename
 when wrapping. See the [namespace example](README.md#embedding-functions-in-a-native-host).
 
+## Attributes and modifiers
+
+Place a native prefix attribute immediately before the complete form it
+describes. Keep declaration modifiers inside. If the declaration has no
+enclosing form, as with a field in a vector, prefix the field name and
+its modifiers. Keep the native marker and capitalization.
+
+```clojure
+@MainActor
+(defclass Canvas :- NSView []
+  @objc (:override draw [_ rect :- NSRect] (super.draw rect)))
+
+@(available iOS 17.0 *) @discardableResult
+(defn ready [:-> Bool] true)
+```
+
+Swift tuple types require `(tuple ...)`. Write a closure parameter as
+`handler :- @escaping @Sendable (fn [Int :-> Void])`. Leave argument labels
+before the parameter name.
+
 ## Clothe syntax vectors
 
 Use `def` at module scope and `var` for local storage. Fields and parameters

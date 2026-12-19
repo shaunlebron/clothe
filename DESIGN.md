@@ -220,6 +220,11 @@ languages share a feature, let each opt in by importing a helper or composing
 handler maps. Check inherited behavior too. A shared type parser should
 accept C++ templates only for languages that select that syntax.
 
+For a native prefix attribute, preserve its marker and attach it to the
+whole following form as reader metadata. Keep stacked attributes in source
+order. Modifiers stay inside the declaration. A language opts into this
+through its own reader, as in [Swift](languages/swift.md#fragment-emission).
+
 Add a symbol to the [core vocabulary](languages/_common.md#core-vocabulary)
 only when every language should reserve it. A language can implement a
 form without adding its name to that set. See [reserved forms and native
@@ -300,7 +305,8 @@ Neither test needs a Sqwift checkout.
 
 [Swift](languages/swift.md) remains a fragment target. Its own signature
 vectors use Swift argument labels, and a bare binding defaults to `let`.
-Use `^:var` for mutable Sqwift bindings. Shared result-first signatures
+Use `:var` for mutable Swift bindings, `(tuple ...)` for tuple types and
+`@objc` or `@(name args...)` before an attributed declaration. Shared result-first signatures
 retain positional arguments and explicit types for calculated locals.
 Swift reads a `stride` bound once. C reads the loop bound on each iteration.
 Keep shared loop bounds stable.

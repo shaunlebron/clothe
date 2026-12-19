@@ -101,6 +101,9 @@
     (with-meta (handler language value loc) loc)
     (fail loc (str "Reader form " open " is unavailable in " (:id language)))))
 
+(defn read-items [language items]
+  (if-let [finish (get-in language [:readers :items])] (finish items) items))
+
 (defn collection-value [language open items loc]
   (case open
     ("#?(" "#?@(") items
@@ -167,7 +170,8 @@
                   (let [[text loc :as token] (next-token (= open "#<"))]
                     (cond
                       (nil? token) (fail start (str "Unclosed " open ", expected " close))
-                      (= text close) (collection-value (language kind) open items (span start loc))
+                      (= text close) (collection-value (language kind) open
+                                                       (read-items (language kind) items) (span start loc))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))
                       :else
                       ;; Each branch value belongs to the immediately preceding output key.
@@ -177,4 +181,4 @@
       (loop [forms []]
         (if-let [token (next-token)]
           (if (= output ::header) [(form output token)] (recur (append-form output forms token)))
-          forms)))))
+          (read-items (language output) forms))))))

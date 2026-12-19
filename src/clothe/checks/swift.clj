@@ -3,6 +3,7 @@
             [babashka.process :as p]
             [clojure.string :as str]
             [clothe.compile :as compiler]
+            [clothe.reader :as reader]
             [clothe.spec :as spec]))
 
 ;; The timing functions from Sqwift's examples/prayer.swift.
@@ -25,16 +26,19 @@
        0))")
 
 (def values
-  "(deftypealias Words (:first String :last String))
+  "(deftypealias Words (tuple :first String :last String))
    (def names :- [Words] ['(\"one\" \"two\") (tuple :first \"three\" :last \"four\")])
+   @discardableResult
    (defn greeting [_ key :- String :-> String]
      (let [table :- {String Words} {\"pair\" (get names 0)}
            (tuple a b) (get-in table [key ! .self])]
        (+ a b)))
    (defn optional [_ maybe :- \"(Int, Int)?\" :-> Int]
      (if [:let [(tuple a b) maybe]] (+ a b) 0))
+   (defn mutate [_ x :- (inout Int)] (set! x (+ x 1)))
+   (defn register [_ handler :- @escaping @Sendable (fn [(inout Int) :async :throws :-> Void])])
    (defn change [:-> Int]
-     (let ^:var [x 1 y :- Int 2]
+     (let :var [x 1 y :- Int 2]
        (set! x (+ x y))
        (set! y 4)
        (+ x y)))")
@@ -47,7 +51,7 @@
      (describe [:-> String] \"base\"))
    (defclass Child :- Base Named [name :- String]
      (init [name :- String] (set! self.name name))
-     (^:override describe [:-> String] self.name))
+     (:override describe [:-> String] self.name))
    (extension Cross (doubledWidth [:-> CGFloat] (* width 2)))
    (defenum Reply [:case empty :case (message. :code Int :text String)])
    (def reply :- Reply (message. :code 200 :text \"OK\"))
@@ -67,7 +71,7 @@
      (guard :let maybe [n (Int maybe)] :when (> n 0) :else (return 0))
      n)
    (defn countOK [_ replies :- [Reply] :-> Int]
-     (let [^:var total 0]
+     (let [:var total 0]
        (doseq [:case (message. :code c :text text) replies :when (= c 200)]
          (set! total (+ total text.count)))
        total))
@@ -76,7 +80,7 @@
    (defn classify [_ n :- Int :-> String]
      (case n 0 (return \"zero\") (return \"other\")))
    (defn countdown [_ n :- Int :-> Int]
-     (let [^:var remaining n]
+     (let [:var remaining n]
        (while [(> remaining 0) :when true] (set! remaining (- remaining 1)))
        remaining))
    (defn invoke [_ key :- String :-> Int]
@@ -102,7 +106,28 @@
                       (when (and (= role "input") (str/includes? text "(defstruct Cross ")) text))
                     (spec/blocks path))]
     (assert cross)
-    (doseq [invalid ["(def f (fn [:name x :- Int] x))" "(def a (call-in f [?]))"
+    (let [emit #(compiler/compile-source swift %)
+          source "@(available iOS 17.0 *) @discardableResult (defn ready [:-> Bool] true)"
+          [form] (reader/read-forms {:swift swift} source :swift)]
+      (assert (= 'defn (first form)))
+      (assert (= 2 (count (:clothe.swift/attributes (meta form)))))
+      (assert (str/starts-with? (emit source) "@available(iOS 17.0, *) @discardableResult func ready() -> Bool"))
+      (assert (= (emit "(defclass View [] @objc (:override draw [_ r :- NSRect]))")
+                 (emit "(defclass View [] (@objc :override draw [_ r :- NSRect]))")))
+      (assert (str/includes? (emit "(defn f [_ cb :- @(convention c) (fn [Int32 :-> Void])])")
+                             "@convention(c) (Int32) -> Void"))
+      (assert (str/includes? (emit "(defstruct X [@State :private :var n :- Int, 0])")
+                             "@State private var n: Int = 0"))
+      (assert (str/includes? (emit "(defn f [:var x :- (inout Int)])") "func f(var x: inout Int)"))
+      (assert (= "typealias Pair = (Int, (x: Int, y: Int))\n"
+                 (emit "(deftypealias Pair (tuple Int (tuple :x Int :y Int)))"))))
+    (doseq [invalid ["(deftypealias Pair (Int Int))" "(defn f [x :- (:a Int :b Int)])"
+                     "(defn f [:-> [(Int Int)]] 1)" "@objc" "@(bad)"
+                     "(defn f [x :- [(inout Int)]])" "(defn f [x :- (consuming (borrowing Int))])"
+                     "(defn f [x :- @autoclosure (fn [Int :-> Int])])"
+                     "(deftypealias Bad @escaping (fn [Int :-> Int]))"
+                     "(defn bad [x :- @escaping Int])"
+                     "(def f (fn [:name x :- Int] x))" "(def a (call-in f [?]))"
                      "(def f #(+ % #(* % 2)))" "(def f #(print %&))"
                      "(defenum Bad [:case invalid :other x])" "(defclass A [] (init [:-> Int] 1))"
                      "(defn f [] (guard [ready] :else (return)))"
@@ -123,7 +148,7 @@
                (compiler/compile-source swift values)
                (compiler/compile-source swift
                  (str cross "\n"
-                      "(defstruct Counter [^:var value :- Int])
+                      "(defstruct Counter [:var value :- Int])
                        (defn scaled [_ h :- CGFloat :by factor :- CGFloat :-> CGFloat]
                          (let [c :- Cross (Cross.at :height h)]
                            (c.scaledWidth :by factor)))"))
