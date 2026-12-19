@@ -273,7 +273,7 @@ existing meaning before choosing syntax.
 | What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. Clothe adds no runtime, allocator or collection model. |
 | What should Clothe know? | Lexical scope, source positions, declaration syntax and function arity. The target compilers resolve expression types. |
 | Who understands a host header? | Its native compiler. Clothe accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
-| Where do declaration types come from? | Only direct literals supply a type in `var`, `let` and `loop`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
+| Where do declaration types come from? | Only direct literals supply a type in `def`, `var`, `let` and `loop`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | Does `let` imply `const`? | No. Write `:const` explicitly when the native declaration needs it. |
 | Can every form target every language? | Each output uses its own dialect after reader conditionals are resolved. For example, a C branch may declare a pointer and a GLSL branch may declare a uniform in the same module. |
@@ -618,7 +618,7 @@ the lock. A reference keeps the same slot throughout the wait. The C++ spelling
 each invocation reads the shared capture array again. An Objective-C
 block installs the hook once. Both forms reuse Clothe function signatures.
 Emit headers and functions in source order so Unity sees `backendReady`
-and the view map exists before `(var :static installed :- bool (start))` runs.
+and the view map exists before `(def :static installed :- bool (start))` runs.
 
 ## C++ qualified calls
 
@@ -810,7 +810,7 @@ Portal 2 material context through push and pop. The template-free
 [host](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/live.m.clo) delegates the camera layout to
 [layout.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/layout.h.clo). C11 `_Static_assert` and
 `offsetof` let Clang check the guest offsets. The two Half-Life 2 words use
-`(var :_Thread_local ...)` so other translation units can reach them. The overscan constants use C’s file-local `static const`. [Controls](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/controls.h.clo)
+`(def :_Thread_local ...)` so other translation units can reach them. The overscan constants use C’s file-local `static const`. [Controls](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/portal/flex/controls.h.clo)
 keeps the SDL window reference weak in function-local static storage.
 A saved AppKit block reads that slot each time the monitor receives an event.
 
@@ -839,7 +839,7 @@ A strong local holds the layer only while the callback uses it.
 
 ## Per-thread encoder state
 
-[ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Flex.mm.clo) uses `(var :static :thread_local ...)`
+[ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Flex.mm.clo) uses `(def :static :thread_local ...)`
 for private C++ thread-local state. Each Wine worker can be partway through a
 different command list. The ARC qualifiers follow Clang's native spelling
 and the Clothe type constructors. `objc/weak` clears a deallocated command
@@ -867,7 +867,7 @@ the cast from `IMP` on the same function pointer type.
 ## Native input callbacks
 
 [Walk](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/walk.h.clo) retains a pointer to the game's
-previous direction. In `(var :static last-direction :- (> float const *))`,
+previous direction. In `(def :static last-direction :- (> float const *))`,
 `const` qualifies the floats. Rebinding the pointer is legal. Writing
 through it is an error. Keep the calling convention on the function name with
 `^{:attributes [used noinline preserve_all]}`.
@@ -1018,13 +1018,13 @@ an unsigned operand and another unsigned or int operand preserve the
 unsigned result, including wraparound of a frame serial. Use an explicit cast when the
 signedness of a variable matters.
 
-File-level `var` defines storage independently of function linkage. A native
+File-level `def` defines storage independently of function linkage. A native
 header with such a definition needs a single owning translation unit.
 [Doom’s scene](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/scene.h.clo) keeps its helpers private,
 while [sprite construction](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/sprite_mesh.h.clo) reads
 the same view state through `extern`. Use `bool` on both sides of that declaration.
 In [Quake II](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q2/flex/software.h.clo),
-`var` defines the basis that other renderer files read. File-level
+`def` defines the basis that other renderer files read. File-level
 `static` keeps menu state private. The upload buffer and capacity are
 function-local statics. Preserve the cast to `size_t` before multiplication
 so the width and height are multiplied at the native allocation width.
@@ -1033,7 +1033,7 @@ A function-local `static` scalar keeps its value across calls. The host
 compiler checks whether the initializer is legal. This keeps timers such as
 `(var :static released -1000.0)` beside the transition they track.
 
-After `defn`, `var` and `declare`, take leading keywords and strings up
+After `defn`, `def`, `var` and `declare`, take leading keywords and strings up
 to the first symbol. Apply the same rule at the start of each `let` binding. Emit keywords without their colon and quote strings.
 This covers storage, function specifiers, shader stages, language linkage
 and host macros without a list of recognized identifiers.

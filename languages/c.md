@@ -693,6 +693,9 @@ int choose(int visible) {
             [x code]
             (binding [*env* env]
               (cond
+                (= 'def op)
+                (check false "Use var for local storage and def at module scope" form)
+
                 (#{'let 'do} op)
                 [nil (scoped form returning (or more (and (:gnu89? *ctx*) (seq lines)
                                                          (= 'let op) (seq (second form)))))]
@@ -873,9 +876,9 @@ Global declarations return the names they introduce along with the generated tex
 
 ```clojure input
 ;; input
-(var :static count :- int 0)
-(var mask 0xFFu)
-(var scale 2f)
+(def :static count :- int 0)
+(def mask 0xFFu)
+(def scale 2f)
 ```
 
 ```c output
@@ -986,6 +989,8 @@ A native module may consist entirely of declarations. A constructor belongs on a
 
 (defn prepare [forms options]
   (check (not (contains? options :native-types)) "Use Name* for a native pointer or (> Name struct *) for a struct tag" :native-types)
+  (doseq [form forms :when (and (seq? form) (= 'var (first form)))]
+    (check false "Use def for module storage and var for locals" form))
   (mapcat types/declaration-forms forms))
 
 (defn native-module? [forms]
@@ -1045,7 +1050,7 @@ the shared module machinery and the handlers they select explicitly.
        :literal literal
        :call call
        :check-call check-call
-       :module {'defn function 'declare forward 'typedef type-alias 'var global-variable
+       :module {'defn function 'declare forward 'typedef type-alias 'def global-variable
                 'static_assert assertion '_Static_assert assertion 'enum enumeration 'defstruct structure
                 'pp/include include-file 'pp/import include-file 'pp/define define 'pp/undef undefine
                 'pp/when header-condition 'pp/if module-if}

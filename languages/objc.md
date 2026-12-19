@@ -43,7 +43,7 @@ A protocol narrows an object type. ARC ownership qualifies storage or the object
 ;; input
 (typedef Texture :- #<id MTLTexture>)
 (typedef Names :- (* #<NSArray NSString*>))
-(var :static owner :- (objc/weak id))
+(def :static owner :- (objc/weak id))
 (typedef Slot :- (> Texture objc/strong *))
 ```
 

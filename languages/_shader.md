@@ -25,7 +25,7 @@ from the same output language. This example uses GLSL.
 ```clojure input
 ;; input
 #(_include "light.glsl")
-(var uv :- "in vec2")
+(def uv :- "in vec2")
 ```
 
 ```glsl output
@@ -61,7 +61,7 @@ Each shader language adds its own types, numeric reader and module rules.
           :expressions c/expressions
           :statements (select-keys c/statements
                         '[set! set-in! if cond when while dotimes break continue return])
-          :module {'defn c/function 'var shader-variable 'pp/include c/include-file
+          :module {'defn c/function 'def shader-variable 'pp/include c/include-file
                    'pp/_include shader-include 'pp/define c/define 'pp/undef c/undefine}
           :readers {"#(" c/read-directive}
           :call (fn [op args]

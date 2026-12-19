@@ -121,6 +121,9 @@ when wrapping. See the [namespace example](README.md#embedding-functions-in-a-na
 
 ## Clothe syntax vectors
 
+Use `def` at module scope and `var` for local storage. Fields and parameters
+are implicit declarations in their vectors.
+
 Adjacent fields, parameters and uninitialized variables can share a type,
 as in `[x y :- float, n :- int]`. Keep a name with its own initializer,
 argument label or attribute separate.
@@ -151,8 +154,8 @@ in the [design notes](LANGUAGE.md#type-markers).
 
 Prefer the structured type DSL when it already expresses a type clearly.
 Use a quoted native spelling for target-specific qualifiers, as in
-`(var uv :- "in vec2")`. Keep dimensions in the array vector, as in
-`(var colors :- ["uniform vec4" 8])`.
+`(def uv :- "in vec2")`. Keep dimensions in the array vector, as in
+`(def colors :- ["uniform vec4" 8])`.
 
 Use `bool` directly for native Boolean values, including callback signatures
 and pointers. Write `int` when the host requires an integer flag.

@@ -31,7 +31,7 @@ Keep version and extension directives ahead of precision and variable declaratio
 #(version 300 es)
 #(extension GL_EXT_clip_cull_distance :enable)
 (glsl/precision highp float)
-(var uv :- "in vec2")
+(def uv :- "in vec2")
 ```
 
 ```glsl output
@@ -119,7 +119,7 @@ if (alpha < cutoff) {
 ;; implementation
 (-> (shader/base :glsl identifier)
     (assoc-in [:readers :number] read-number)
-    (assoc :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'var} (first %))) forms))
+    (assoc :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'def} (first %))) forms))
            :compact? preamble?
            :standalone standalone :previous-output? previous-output?
            :unsigned-type 'uint

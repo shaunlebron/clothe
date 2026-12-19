@@ -218,12 +218,12 @@ C translation unit. Run `bb --config tools/clothe/bb.edn generate --common` to g
   {:outputs [:c]})
 
 #(include "emscripten.h")
-(var :static angle :- float)
+(def :static angle :- float)
 
 (defn :EMSCRIPTEN_KEEPALIVE degrees :- float [] angle)
 ```
 
-After `defn`, `declare` or `var`, Clothe reads keywords and strings up to
+After `defn`, `declare`, `def` or `var`, Clothe reads keywords and strings up to
 the name symbol. It emits them in order, stripping the colon from each
 keyword and keeping strings quoted. The host compiler checks the resulting
 specifiers. Plain forms get no implicit specifiers, even in headers.
@@ -231,13 +231,17 @@ Here the macro makes Emscripten retain and export `degrees` as `_degrees`.
 
 ### Native definitions and prototypes
 
+Use `def` for storage at module or C++ namespace scope. Use `var` inside
+functions, even for a local `:static`. Fields and parameters stay in their
+declaration vectors without either form.
+
 [Quake II](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/q2/flex/software.h.clo) defines its renderer in a
 header included by one translation unit.
 
 ```clojure
 (declare :extern q2-flex-upload :- void [slot :- int, w :- int, h :- int, pixels :- (> void const *)])
-(var flex-face -1)
-(var :static flex-menu :- qboolean)
+(def flex-face -1)
+(def :static flex-menu :- qboolean)
 ```
 
 - `declare` takes a parameter vector after the type for a function.
@@ -245,12 +249,12 @@ header included by one translation unit.
   `(declare :extern speed :- float)` emits `extern float speed;`.
   A vector in the type position describes an array, as in
   `(declare :extern samples :- [float 4])`.
-- `var` defines storage. Use `(var :static ...)` for a private copy per
+- `def` defines storage. Use `(def :static ...)` for a private copy per
   translation unit. For a shared variable, define it once and use
   `(declare :extern ...)` elsewhere. Omitting `:extern` on a variable
   declaration can define storage. File-scope tables use the same initializer
   as local arrays, with one value per element in each dimension.
-  For example, `(var :static axes :- [(const int) 2 3] [[1 2 3] [-3 2 1]])`.
+  For example, `(def :static axes :- [(const int) 2 3] [[1 2 3] [-3 2 1]])`.
 - Inside a function, `(var :static rgba :- Uint32*)` starts as a
   null pointer and persists between calls. `(cast w :- size_t)` converts
   before multiplication. `(const vec3_t)` qualifies a native parameter.
@@ -273,7 +277,7 @@ Chains such as `camera->position.x` and computed receivers such as
 evaluated once per access. Use `set!` for writes. The native compiler
 checks member names, access operators and const restrictions.
 
-In `var`, `let` and `loop`, omit `:- type` only for a direct
+In `def`, `var`, `let` and `loop`, omit `:- type` only for a direct
 numeric or Boolean literal. Names, calls and arithmetic require an explicit
 type. Where the target supports deduction, `(var x :- auto (compute))`
 leaves it to the target compiler. Each `doseq` item still requires a type.
@@ -363,8 +367,8 @@ program one variable, while `static` gives each translation unit its own.
 
 ```clojure
 (cpp/namespace marathon
-  (var :inline scale 1.0)
-  (var :inline endpoint 0.0)
+  (def :inline scale 1.0)
+  (def :inline endpoint 0.0)
   #(include "mesh.h"))
 ```
 
@@ -411,9 +415,9 @@ identifier and any array dimensions.
 
 ```clojure
 (ns example.glsl {:outputs [:glsl]})
-(var uv :- "in vec2")
-(var colors :- ["uniform vec4" 8])
-(var color :- "layout(location = 0) out highp vec4")
+(def uv :- "in vec2")
+(def colors :- ["uniform vec4" 8])
+(def color :- "layout(location = 0) out highp vec4")
 
 (defn main :- void []
   (set! color (get colors 0)))
@@ -653,7 +657,7 @@ The enclosing function's locals are visible inside. A return exits the block.
 Clang handles capture and ownership. Keep captured local bindings read-only.
 In C++, `(cpp/lambda :- bool [] …)` uses the same signature and emits
 a lambda with value capture (`[=]`). At file scope an explicitly typed
-`var :static` can call a function to initialize its value. Headers, declarations
+`def :static` can call a function to initialize its value. Headers, declarations
 and functions retain source order.
 
 Use `objc/block` in translation units with native block support. See
@@ -673,11 +677,11 @@ For a borrowed reference that must retain its original ARC semantics,
 the object nor clears itself when the owner releases it. Only use the
 reference while an independent owner keeps the object alive.
 
-For C11 or Objective-C, `(var :static :_Thread_local current :- int)`
+For C11 or Objective-C, `(def :static :_Thread_local current :- int)`
 emits `static _Thread_local int current;`. Omit `:static` for external
-linkage, as in `(var :_Thread_local slot :- int)`.
+linkage, as in `(def :_Thread_local slot :- int)`.
 
-`(var :static :thread_local state :- PassState)` emits `static thread_local PassState state;`
+`(def :static :thread_local state :- PassState)` emits `static thread_local PassState state;`
 in C++ or Objective-C++. Each thread gets its own instance. See
 [ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Flex.mm.clo) for the difference between per-command
 state and shared Metal resources.
@@ -884,17 +888,17 @@ Keep file-scope declarations in dependency order, as in
 
 ```clojure
 #(include :<> "mutex")
-(var :static :constexpr portName :- (> char const *) "VHF")
+(def :static :constexpr portName :- (> char const *) "VHF")
 #(include "Options.h" :refer [Options])
 (static_assert (= (sizeof Options) 48))
 ```
 
-`(var :static :constexpr ...)` emits a private definition with a required
+`(def :static :constexpr ...)` emits a private definition with a required
 initializer. Use an explicit type except for direct numeric and Boolean
 literals. Clang checks whether the value is constant and evaluates
 `static_assert` using the target's actual type layout. In C11 use
 `(_Static_assert condition "diagnostic")`. For a file-local read-only scalar,
-write `(var :static scale :- (const float) 1.25f)`. The type constructor
+write `(def :static scale :- (const float) 1.25f)`. The type constructor
 also accepts host types such as `(const Count)` in local and file-scope
 bindings. `(> Count const *)` qualifies the value and `(> Count * const)`
 qualifies the pointer. Use `:const` for a declaration prefix.

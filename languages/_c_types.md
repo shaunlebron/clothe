@@ -249,8 +249,8 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
       (let [[specs args] (if (= 'let (first form)) (split-specifiers xs) [nil xs])
             [x spec value more] (take-binding args form)
             [x t] (storage-type x (expand-type spec))
-            type (or (when (#{'var 'let} (first form)) (callback-type t))
-                     (binding-type t) (when (#{'var 'let} (first form)) (binding-op t)))]
+            type (or (when (#{'def 'var 'let} (first form)) (callback-type t))
+                     (binding-type t) (when (#{'def 'var 'let} (first form)) (binding-op t)))]
         (check (and (simple-symbol? x) (not (tag x)) type) "Expected a binding name and type" form)
         (recur more (conj pairs [(vary-meta x assoc :tag type :specifiers (vec specs)) value]))))))
 
@@ -264,7 +264,7 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
 
 ;; Keep declaration positions stable for signature and binding analysis.
 (defn declaration-form [form]
-  (if (and (seq? form) (#{'defn 'var 'declare} (first form)))
+  (if (and (seq? form) (#{'defn 'def 'var 'declare} (first form)))
     (let [[specs args] (split-specifiers (rest form))]
       (check (simple-symbol? (first args)) "Expected a declaration name" form)
       (with-meta (cons (first form) args) (assoc (meta form) :specifiers (vec specs))))
@@ -272,7 +272,7 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
 
 (defn declaration-forms [raw]
   (let [form (declaration-form raw)]
-    (if-let [[names t] (when (and (seq? form) (#{'var 'declare} (first form)))
+    (if-let [[names t] (when (and (seq? form) (#{'def 'var 'declare} (first form)))
                          (common/storage-group (rest form)))]
       (for [x names] (with-meta (list (first form) x :- t) (meta form)))
       [form])))
