@@ -206,7 +206,25 @@ contains another `if`, that call to `expr` selects this same handler.
 Both return strings. The [compiler](src/clothe/compile.clj) needs no second
 walk to turn expression or statement nodes into text.
 
+## Language boundaries
+
+Keep the compiler core limited to behavior shared by all languages. Before
+putting a rule there, ask whether an unrelated target such as Python would
+need the same rule. For example, tracking source locations belongs in the
+reader. Interpreting `*p` as a pointer dereference belongs in [C](languages/c.md#pointer-shorthand).
+
+Define each feature in the language Markdown file that owns it. When several
+languages share a feature, let each opt in by importing a helper or composing
+handler maps. Check inherited behavior too. A shared type parser should
+accept C++ templates only for languages that select that syntax.
+
+Add an executable example for the language that supports the feature.
+If another language could inherit it accidentally, test that the other
+language rejects it or preserves its own interpretation.
+
 ## Add a dialect
+
+Review [Language boundaries](#language-boundaries) when choosing which handlers to reuse.
 
 Start with a concrete example like [Metal aggregates](languages/metal.md#aggregates).
 The first word on a fence selects syntax highlighting. The rest tells
