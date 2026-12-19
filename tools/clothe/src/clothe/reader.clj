@@ -83,7 +83,9 @@
         (if-let [handler (get-in language [:readers :symbol])]
           (handler language x loc)
           (with-meta x loc)))
-      :else (fail loc (str "Unexpected token " text)))))
+      :else (if-let [read-token (get-in language [:readers :token])]
+              (read-token text loc)
+              (fail loc (str "Unexpected token " text))))))
 
 (def closing {"#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
 
@@ -126,6 +128,12 @@
             (form [kind [text loc]]
               (cond
                 (closing text) (group kind text loc)
+                (get-in (language kind) [:prefixes text])
+                (let [token (next-token)]
+                  (when-not token (fail loc (str "Expected a form after " text)))
+                  (let [value (form kind token)]
+                    (with-meta (list (get-in (language kind) [:prefixes text]) value)
+                      (span loc (or (meta value) (second token))))))
                 (re-find #"^[@L]\"" text)
                 (read-extension (language kind) (subs text 0 2) (string-value (subs text 1) loc) loc)
                 (= text "^")
@@ -134,10 +142,13 @@
                       validate (:metadata (language kind))
                       attrs (if validate (validate annotation loc)
                                 (fail loc (str "Metadata is unavailable in " kind)))
-                      [name end] (next-token)
-                      x (when name (atom-value (language kind) reserved name end))]
-                  (when-not (simple-symbol? x) (fail loc "Expected a name after metadata"))
-                  (with-meta x (merge (span loc end) attrs)))
+                      [name end :as target] (next-token)
+                      accepts? (:metadata-target? (language kind))
+                      x (when target
+                          (if accepts? (form kind target)
+                            (atom-value (language kind) reserved name end)))]
+                  (when-not ((or accepts? simple-symbol?) x) (fail loc "Expected a name after metadata"))
+                  (with-meta x (merge (meta x) (span loc (or (meta x) end)) attrs)))
                 :else (atom-value (language kind) reserved text loc)))
             (append-form [kind items [text loc :as token]]
               (if (#{"#?(" "#?@("} text)

@@ -7,18 +7,152 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 (ns clothe.swift
   (:require [clojure.string :as str]
             [clothe.common :as common :refer [block braces identifier type-name]]
-            [clothe.compile :refer [expr require-form]]
+            [clothe.compile :refer [expr require-form statement *form*]]
             [clothe.reader :as reader]))
 ```
 
 ## Table of Contents
 
-- [Argument labels](#argument-labels)
+- [Types, values and bindings](#types-values-and-bindings)
+- [Argument labels and access paths](#argument-labels-and-access-paths)
 - [Function signatures](#function-signatures)
 - [Structs](#structs)
 - [Control flow](#control-flow)
 
-## Argument labels
+## Types, values and bindings
+
+A vector holds array elements, a map holds dictionary entries, and a list in
+type position describes a tuple. Quote a literal tuple or use `tuple` to evaluate
+its elements. A string in type position passes through as Swift type syntax.
+
+```clojure input
+;; input
+(import Foundation)
+(deftypealias Words (:breathIn String :breathOut String))
+(def words :- {String Words} {})
+(def points :- [(Int Int)] ['(1 2) (tuple 3 4)])
+(def ^:var language :- String? nil)
+```
+
+```swift output
+// output
+import Foundation
+
+typealias Words = (breathIn: String, breathOut: String)
+
+let words: [String: Words] = [:]
+
+let points: [(Int, Int)] = [(1, 2), (3, 4)]
+
+var language: String? = nil
+```
+
+```clojure implementation
+;; implementation
+(defn label [k]
+  (identifier (symbol (name k))))
+
+(defn labeled [emit items]
+  (loop [[x & more :as xs] (seq items), values []]
+    (cond
+      (empty? xs) (str/join ", " values)
+      (keyword? x)
+      (do (require-form (and (not (#{:- :->} x)) (seq more)) "Expected a label and value" x)
+          (recur (next more) (conj values (str (label x) ": " (emit (first more))))))
+      :else (recur more (conj values (emit x))))))
+
+(defn tuple [emit xs]
+  (str "(" (labeled emit xs) ")"))
+
+(defn variable [x]
+  (let [s (str x)]
+    (if (str/includes? s "->")
+      (common/variable x)
+      (do (require-form (re-matches #"\.?[A-Za-z_][\w-]*[?!]?(?:\.(?:[A-Za-z_][\w-]*|\d+)[?!]?)*" s)
+                        "Expected a Swift name or member chain" x)
+          (str/replace s "-" "_")))))
+
+(defn swift-type [t]
+  (cond
+    (string? t) t
+    (vector? t)
+    (do (require-form (= 1 (count t)) "Expected one array element type" t)
+        (str "[" (swift-type (first t)) "]"))
+    (and (map? t) (not (record? t)))
+    (do (require-form (= 1 (count t)) "Expected one dictionary type pair" t)
+        (let [[k v] (first t)] (str "[" (swift-type k) ": " (swift-type v) "]")))
+    (seq? t) (tuple swift-type t)
+    (simple-symbol? t)
+    (let [s (str t)]
+      (if (re-find #"[?!]$" s)
+        (str (swift-type (symbol (subs s 0 (dec (count s))))) (last s))
+        (if (str/includes? s ".") (variable t) (type-name t))))
+    :else (require-form false "Expected a Swift type" t)))
+
+(defn literal [x]
+  (cond
+    (nil? x) "nil"
+    (string? x) (pr-str x)
+    (vector? x) (str "[" (str/join ", " (map expr x)) "]")
+    (map? x) (str "[" (if (empty? x) ":"
+                       (str/join ", " (for [[k v] x] (str (expr k) ": " (expr v))))) "]")
+    :else (require-form false "Expected a Swift value" x)))
+
+(defn quoted [x]
+  (cond
+    (seq? x) (tuple quoted x)
+    (or (reader/numeric-literal? x) (boolean? x) (string? x) (nil? x)) (expr x)
+    :else (require-form false "Expected literal tuple elements" x)))
+
+(defn raw [s]
+  (require-form (string? s) "Expected Swift source text" s)
+  s)
+
+(defn binding-name [x]
+  (if (seq? x)
+    (do (require-form (<= 2 (count x)) "Expected a tuple binding" x)
+        (tuple binding-name x))
+    (identifier x)))
+
+(defn bindings [pairs mutable?]
+  (require-form (and (vector? pairs) (seq pairs)) "Expected Swift bindings" pairs)
+  (loop [[x & more :as xs] (seq pairs), lines []]
+    (if (empty? xs)
+      lines
+      (let [typed? (= :- (first more))
+            values (if typed? (drop 2 more) more)
+            value (first values)]
+        (require-form (seq values) "Expected a binding initializer" x)
+        (require-form (not (and (seq? x) (= '_ value))) "Tuple binding requires a source" x)
+        (recur (next values)
+               (conj lines
+                     (str (if (or mutable? (:var (meta pairs)) (:var (meta x))) "var " "let ")
+                          (binding-name x)
+                          (when typed? (str ": " (swift-type (second more))))
+                          (when-not (= '_ value) (str " = " (expr value))))))))))
+
+(defn global [& items]
+  (let [lines (bindings (vec items) false)]
+    (require-form (= 1 (count lines)) "Expected one definition" items)
+    (first lines)))
+
+(defn body [forms result?]
+  (require-form (seq forms) "Expected a Swift body" forms)
+  (let [tail (last forms)
+        op (when (seq? tail) (first tail))]
+    (str/join "\n"
+      (concat (map statement (butlast forms))
+              (cond
+                (= op 'let) (concat (bindings (second tail) false) [(body (nnext tail) result?)])
+                (= op 'do) [(body (rest tail) result?)]
+                (or (not result?) (= op 'return)) [(statement tail)]
+                :else [(str "return " (expr tail))])))))
+
+(defn let-block [pairs & forms]
+  (str "do " (braces (str/join "\n" (conj (bindings pairs false) (body forms false))))))
+```
+
+## Argument labels and access paths
 
 Keywords label the following argument. The same rule covers constructors, ordinary functions and dotted method calls.
 
@@ -34,18 +168,62 @@ cross.scaledWidth(by: 2)
 
 ```clojure implementation
 ;; implementation
-(defn label [k]
-  (identifier (symbol (name k))))
+(defn path [root steps invoke?]
+  (require-form (and (vector? steps) (seq steps)) "Expected a nonempty path" steps)
+  (loop [s (expr root), [x & more :as xs] (seq steps), marker? false]
+    (cond
+      (empty? xs) s
+      (#{'? '!} x)
+      (do (require-form (and (not marker?) (or (seq more) (and invoke? (> (count steps) 1)))) "Misplaced optional marker" steps)
+          (recur (str s x) more true))
+      (and (symbol? x) (str/starts-with? (str x) "?."))
+      (do (require-form (not marker?) "Repeated optional marker" steps)
+          (recur (str s "?" (variable (symbol (subs (str x) 1)))) more false))
+      (and (symbol? x) (str/starts-with? (str x) "."))
+      (recur (str s (variable x)) more false)
+      :else (recur (common/selector s x) more false))))
+
+(defn single-path [root x]
+  (require-form (not (or (#{'? '!} x) (str/starts-with? (str x) "?.")))
+                "Optional markers require a path vector" x)
+  (path root [x] false))
+
+(defn constructor [head]
+  (let [s (str head)
+        base (subs s 0 (dec (count s)))]
+    (str (when-not (str/includes? base ".") ".") (variable (symbol base)))))
 
 (defn call [f args]
   (require-form (symbol? f) "Expected a function name" f)
-  (loop [[x & more :as xs] (seq args), values []]
+  (let [s (str f)]
     (cond
-      (empty? xs) (str (common/variable f) "(" (str/join ", " values) ")")
-      (keyword? x)
-      (do (require-form (seq more) "Expected a value after argument label" x)
-          (recur (next more) (conj values (str (label x) ": " (expr (first more))))))
-      :else (recur more (conj values (expr x))))))
+      (str/ends-with? s ".") (str (constructor f) (tuple expr args))
+      (str/starts-with? s ".")
+      (do (require-form (seq args) "Expected a method receiver" f)
+          (str (expr (first args)) (variable f) (tuple expr (rest args))))
+      :else (str (variable f) (tuple expr args)))))
+
+(defn selector [method labels]
+  (require-form (and (qualified-symbol? method) (vector? labels)) "Expected Type/method and labels" method)
+  (str "#selector(" (identifier (symbol (namespace method))) "." (identifier (symbol (name method)))
+       "(" (apply str (map #(str (if (keyword? %) (label %) (identifier %)) ":") labels)) "))"))
+
+(def access
+  {'get single-path
+   'get-in (fn [x steps] (path x steps false))
+   'call (fn [x step & args] (str (single-path x step) (tuple expr args)))
+   'call-in (fn [x steps & args] (str (path x steps true) (tuple expr args)))
+   'tuple (fn [& xs] (tuple expr xs))
+   'quote quoted
+   'selector selector
+   'swift* raw
+   '?? (common/binary "??")
+   'as? (fn [v t] (str "(" (expr v) " as? " (swift-type t) ")"))
+   'as! (fn [v t] (str "(" (expr v) " as! " (swift-type t) ")"))
+   'try? (fn [x] (str "(try? " (expr x) ")"))
+   'try! (fn [x] (str "(try! " (expr x) ")"))
+   'await (fn [x] (str "(await " (expr x) ")"))
+   'inout (fn [x] (str "&" (expr x)))})
 ```
 
 ## Function signatures
@@ -89,12 +267,12 @@ func twice(_ x: Int) -> Int {
       (empty? xs) [args nil]
       (= x :->)
       (do (require-form (= 1 (count more)) "Expected one result type after :->" params)
-          [args (type-name (first more))])
+          [args (swift-type (first more))])
       :else
       (let [prefix (cond (= x '_) "_ " (keyword? x) (str (label x) " "))
             [local sep t & tail] (if prefix more xs)]
         (require-form (and (= sep :-) t) "Expected parameter :- type" params)
-        (recur tail (conj args (str prefix (identifier local) ": " (type-name t))))))))
+        (recur tail (conj args (str prefix (identifier local) ": " (swift-type t))))))))
 
 (defn function [f params & forms]
   (if (= params :-)
@@ -102,7 +280,7 @@ func twice(_ x: Int) -> Int {
     (let [[args result] (signature params)]
       (str "func " (identifier f) "(" (str/join ", " args) ")"
            (when result (str " -> " result)) " "
-           (braces (common/body forms (not (contains? #{nil "Void"} result))))))))
+           (braces (body forms (not (contains? #{nil "Void"} result))))))))
 ```
 
 ## Structs
@@ -146,18 +324,18 @@ struct Cross: Equatable {
 
 (defn field [[x sep t]]
   (require-form (and (= sep :-) t (not (:static (meta x)))) "Expected stored field name :- type" x)
-  (str (if (:var (meta x)) "var " "let ") (identifier x) ": " (type-name t)))
+  (str (if (:var (meta x)) "var " "let ") (identifier x) ": " (swift-type t)))
 
 (defn member [form]
   (require-form (seq? form) "Expected a Swift member" form)
-  (let [[head x sep t & body] form
+  (let [[head x sep t & forms] form
         property? (and (= head 'prop) (not (vector? x)))
         id (if property? x head)]
     (require-form (not (:var (meta id))) "Use ^:var on stored fields" form)
     (str (when (:static (meta id)) "static ")
          (if property?
            (do (require-form (= sep :-) "Expected prop name :- type body" form)
-               (str "var " (identifier x) ": " (type-name t) " " (braces (common/body body true))))
+               (str "var " (identifier x) ": " (swift-type t) " " (braces (body forms true))))
            (do (require-form (vector? x) "Expected a method signature" form)
                (apply function form))))))
 
@@ -170,7 +348,7 @@ struct Cross: Equatable {
     (require-form (vector? fields) "Expected a stored field vector" id)
     (let [lines (concat (map field (partition-all 3 fields)) (map member members))]
       (str "struct " (identifier id)
-           (when header? (str ": " (str/join ", " (map type-name protocols))))
+           (when header? (str ": " (str/join ", " (map swift-type protocols))))
            " " (if (seq lines) (braces (str/join "\n" lines)) "{}")))))
 ```
 
@@ -193,21 +371,27 @@ if ready {
 ```clojure implementation
 ;; implementation
 {:id :swift
- :identifier common/variable
+ :identifier variable
+ :literal literal
+ :prefixes {"'" 'quote}
+ :metadata-target? #(or (simple-symbol? %) (seq? %) (vector? %))
  :call call
  :end ""
  :scope "do "
  :types '{void "Void" int "Int" double "Double" float "Float" bool "Bool"}
  :metadata metadata
- :module {'defn function 'defstruct structure}
+ :module {'import (fn [id] (str "import " (variable id))) 'def global 'swift* raw
+          'deftypealias (fn [id t] (str "typealias " (identifier id) " = " (swift-type t)))
+          'defn function 'defstruct structure}
  :signature (fn [f result args] (str "func " f "(" args ") -> " result))
  :parameter (fn [x t] (str "_ " x ": " t))
  :local (fn [kind x t value] (str (name kind) " " x ": " t (when value (str " = " value))))
 
- :expressions common/expressions
+ :expressions (merge common/expressions access)
  :statements
  (merge common/statements
-        {'if (fn [test yes no]
+        {'let let-block
+         'if (fn [test yes no]
                (str "if " (expr test) " " (block [yes]) " else " (block [no])))
          'when (fn [test & forms] (str "if " (expr test) " " (block forms)))
          'while (fn [test & forms] (str "while " (expr test) " " (block forms)))
