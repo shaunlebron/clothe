@@ -75,20 +75,6 @@ in vec2 uv;
 
 Keep consecutive declarations together. A GLSL macro can expand to an expression, and a version test can guard a definition.
 
-```clojure input
-;; input
-#(when (>= __VERSION__ 130) #(define textureCube texture))
-(var gain :- "uniform float")
-```
-
-```glsl output
-// output
-#if (__VERSION__ >= 130)
-#define textureCube texture
-#endif
-uniform float gain;
-```
-
 ```clojure implementation
 ;; implementation
 (defn type-spelling [t]

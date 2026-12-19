@@ -61,7 +61,6 @@
                     (spec/load-spec path))
           blocks (mapv #(check-label path %) (spec/blocks path))
           examples (remove #(= "implementation" (:role %)) blocks)]
-      (assert (seq examples) (str path " needs an example"))
       (doseq [[input output] (partition-all 2 examples)]
         (let [where (str path ":" (:line input))]
           (assert (= ["input" "output"] [(:role input) (:role output)])
@@ -1733,6 +1732,9 @@ int main(void) {
     (assert (str/includes? (emit :glsl "#(when (defined GL_ES) (glsl/precision mediump float))
                                        (var uv :- \"in vec2\")")
                            "precision mediump float;"))
+    (assert (= "#if (__VERSION__ >= 130)\n#define textureCube texture\n#endif\nuniform float gain;\n"
+               (emit :glsl "#(when (>= __VERSION__ 130) #(define textureCube texture))
+                            (var gain :- \"uniform float\")")))
     (assert (fails? #(emit :glsl "(precision highp float) (var uv :- \"in vec2\")"))))
   (let [source "(ns shader {:outputs [:glsl :metal]})
                 (var #?(:glsl :const :metal :constant) k :- float 1.0)
@@ -1815,6 +1817,8 @@ int main(void) {
         (assert (seq (emit kind source)) [kind source])
         (assert (fails? #(emit kind source)) [kind source])))
     (doseq [kind [:mm :h]]
+      (assert (str/includes? (emit kind "(defn make :- View* [] (cpp/new View #[window :contentView]))")
+                             "return new View([window contentView]);"))
       (assert (= "using Items = std::vector<id<Texture>>;\n"
                  (emit kind "(using Items :- (std/vector (id Texture)))"))))
     (doseq [kind [:c :m]]

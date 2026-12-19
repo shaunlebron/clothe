@@ -75,7 +75,7 @@ float sample(float x [[stage_in]]) {
 
 ## Namespaces and calls
 
-Use a qualified name for a scoped value and a selector for a method.
+Use a qualified name for a scoped value. Method calls reuse [C's indirect call handler](c.md#callables-and-pointers).
 
 ```clojure input
 ;; input
@@ -100,16 +100,6 @@ metal/linear
 ```cpp output
 // output
 metal::linear
-```
-
-```clojure input expression
-;; input expression
-(call-in tex [.read] pos)
-```
-
-```cpp output
-// output
-tex.read(pos)
 ```
 
 ```clojure implementation

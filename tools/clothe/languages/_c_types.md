@@ -25,16 +25,7 @@
 ## Type expressions
 
 A suffix applies to a name. A type thread applies each constructor in order.
-
-```clojure input
-;; input
-(typedef Buffer :- (> Byte const *))
-```
-
-```c output
-// output
-typedef const Byte *Buffer;
-```
+For example, `(> Byte const *)` builds a pointer to a constant byte.
 
 ```clojure implementation
 ;; implementation
@@ -162,17 +153,7 @@ typedef const Byte *Buffer;
 
 ## Pointers and storage
 
-A pointer to an array needs parentheses around the name.
-
-```clojure input
-;; input
-(declare row :- (* [float 4]))
-```
-
-```c output
-// output
-float (*row)[4];
-```
+A pointer to an array needs parentheses around the name. See [Declarations](#declarations).
 
 ```clojure implementation
 ;; implementation
@@ -219,20 +200,7 @@ float (*row)[4];
 
 ## Bindings and literal types
 
-An explicit type follows `:-`. A literal can supply its own type.
-
-```clojure input
-;; input
-(var width 16)
-(var height :- unsigned 32)
-```
-
-```c output
-// output
-int width = 16;
-
-unsigned height = 32;
-```
+An explicit type follows `:-`. A literal can supply its own type, as in `(var width 16)`.
 
 ```clojure implementation
 ;; implementation
@@ -307,16 +275,6 @@ unsigned height = 32;
 
 Each parameter has a name and a type. A callback type only lists the types.
 
-```clojure input
-;; input
-(declare visit :- void [f :- (* (fn int [float]))])
-```
-
-```c output
-// output
-void visit(int (*f)(float));
-```
-
 ```clojure implementation
 ;; implementation
 ;; A callback signature has unnamed parameter types. The pointer stars
@@ -376,11 +334,17 @@ Place the name inside a function pointer and before any array dimensions.
 ```clojure input
 ;; input
 (typedef Row :- [float 4])
+(declare row :- (* [float 4]))
+(declare visit :- void [f :- (* (fn int [float]))])
 ```
 
 ```c output
 // output
 typedef float Row[4];
+
+float (*row)[4];
+
+void visit(int (*f)(float));
 ```
 
 ```clojure implementation
@@ -444,16 +408,6 @@ typedef float Row[4];
 Names and `const` use the shared grammar. Each language chooses its other
 declarators. An array asks the active language to parse its element, so
 nesting a pointer in an array cannot bypass that language's rules.
-
-```clojure input
-;; input
-(declare buffers :- [(* float) 2])
-```
-
-```c output
-// output
-float *buffers[2];
-```
 
 ```clojure implementation
 ;; implementation

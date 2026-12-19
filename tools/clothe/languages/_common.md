@@ -25,20 +25,8 @@ These unqualified names belong to Clothe in every language. Each language
 chooses its own syntax and implementation. If a form is unavailable, report
 an error instead of calling a host function with the same name.
 
-For example, `when` controls whether `draw` runs. An ordinary call would
-evaluate its arguments first.
-
-```clojure input statement
-;; input statement
-(when ready (draw))
-```
-
-```c output
-// output
-if (ready) {
-    draw();
-}
-```
+For example, `(when ready (draw))` controls whether `draw` runs. An ordinary
+call would evaluate its arguments first.
 
 ```clojure implementation
 ;; implementation
@@ -67,16 +55,6 @@ also accept an arrow for pointer members. Other selectors index the previous val
 ```c output
 // output
 camera.faces[i].width
-```
-
-```clojure input expression
-;; input expression
-(sample-at x (+ y 1))
-```
-
-```c output
-// output
-sample_at(x, (y + 1))
 ```
 
 ```clojure implementation

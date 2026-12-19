@@ -25,17 +25,8 @@ Add messages, classes and blocks to [C](c.md).
 
 `#[...]` starts a message when the first item is a receiver. A leading
 keyword selects a method name instead. `@"..."` reads an Objective-C string.
+See [Messages and selectors](#messages-and-selectors) for the emitted text.
 Objective-C++ inherits these forms.
-
-```clojure input expression
-;; input expression
-#[window :width]
-```
-
-```objective-c output
-// output
-[window width]
-```
 
 ```clojure implementation
 ;; implementation

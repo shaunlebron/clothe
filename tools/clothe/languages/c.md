@@ -54,16 +54,7 @@ C builds on [common forms](_common.md) and [C-family types](_c_types.md). Each b
 `#(...)` reads a preprocessor directive. The first symbol selects the
 directive and the remaining forms supply its arguments. Shaders use the
 same spelling with their own allowed declarations and directives.
-
-```clojure input
-;; input
-#(include "camera.h")
-```
-
-```c output
-// output
-#include "camera.h"
-```
+See [Includes and macros](#includes-and-macros) for the emitted text.
 
 ```clojure implementation
 ;; implementation
@@ -87,29 +78,10 @@ same spelling with their own allowed declarations and directives.
 
 ## Pointer shorthand
 
-A leading star dereferences a name and an ampersand takes its address.
+The reader expands `*p` to `(deref p)` and `&p` to `(addr p)`.
+See [Callables and pointers](#callables-and-pointers) for the emitted expressions.
 A star on its own remains an operator. A suffix like `int*` belongs to
 the [type grammar](_c_types.md#type-expressions).
-
-```clojure input expression
-;; input expression
-*p
-```
-
-```c output
-// output
-(*p)
-```
-
-```clojure input expression
-;; input expression
-&view->eye.x
-```
-
-```c output
-// output
-(&view->eye.x)
-```
 
 ```clojure implementation
 ;; implementation
@@ -131,19 +103,6 @@ the [type grammar](_c_types.md#type-expressions).
 Keep the original spelling and normalize the suffix for type inference.
 Read ordinary numbers first so the final `F` in `0xFF` remains a hex digit.
 The shorthand `2f` needs a decimal point in the generated code.
-
-```clojure input
-;; input
-(var mask 0xFFu)
-(var scale 2f)
-```
-
-```c output
-// output
-unsigned mask = 0xFFu;
-
-float scale = 2.0f;
-```
 
 ```clojure implementation
 ;; implementation
@@ -172,16 +131,6 @@ float scale = 2.0f;
 
 Native C-family languages opt into pointer members for direct paths and selectors.
 The arrow in `->faces` selects a field. The separate `->` form threads an expression.
-
-```clojure input expression
-;; input expression
-(get-in camera [->faces i .width])
-```
-
-```c output
-// output
-camera->faces[i].width
-```
 
 ```clojure input expression
 ;; input expression
@@ -287,6 +236,16 @@ A compound literal includes its type when used as a value.
 ## Callables and pointers
 
 A closure starts a new return context. An indirect call selects the callee before printing the arguments.
+
+```clojure input expression
+;; input expression
+*p
+```
+
+```c output
+// output
+(*p)
+```
 
 ```clojure input expression
 ;; input expression
@@ -869,14 +828,14 @@ A forward declaration can name a variable or a function. The parameter vector di
 ```clojure input
 ;; input
 (typedef Count :- unsigned)
-(declare size :- Count [])
+(declare ^:dllimport size :- Count [])
 ```
 
 ```c output
 // output
 typedef unsigned Count;
 
-Count size(void);
+__declspec(dllimport) Count size(void);
 ```
 
 ```clojure implementation
@@ -910,11 +869,17 @@ Global declarations return the names they introduce along with the generated tex
 ```clojure input
 ;; input
 (var :static count :- int 0)
+(var mask 0xFFu)
+(var scale 2f)
 ```
 
 ```c output
 // output
 static int count = 0;
+
+unsigned mask = 0xFFu;
+
+float scale = 2.0f;
 ```
 
 ```clojure implementation
@@ -989,16 +954,6 @@ enum { Left, Right = 2 };
 ## Module rules
 
 A native module may consist entirely of declarations. A constructor belongs on a source function with no parameters and a void result. A DLL import belongs on a function prototype.
-
-```clojure input
-;; input
-(declare ^:dllimport load :- int [])
-```
-
-```c output
-// output
-__declspec(dllimport) int load(void);
-```
 
 ```clojure implementation
 ;; implementation

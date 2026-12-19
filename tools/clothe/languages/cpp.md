@@ -139,6 +139,7 @@ using Count = unsigned;
 ## Allocation, lambdas and ranges
 
 Capture by value and put the result type after the parameter list.
+For `doseq`, reuse the [C iteration handler](c.md#iteration) with a range binding.
 
 ```clojure input expression
 ;; input expression
@@ -159,18 +160,6 @@ new Point(x, y)
 // output
 [=](int x) -> int {
     return (x + 1);
-}
-```
-
-```clojure input statement
-;; input statement
-(doseq [x :- int, values] (draw x))
-```
-
-```cpp output
-// output
-for (int x : values) {
-    draw(x);
 }
 ```
 

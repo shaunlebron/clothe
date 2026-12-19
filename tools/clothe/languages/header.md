@@ -1,7 +1,6 @@
 # Headers
 
 Headers can be included from every native language. They use the [Objective-C++](objcpp.md) handlers with the `:h` reader key. Constructor functions belong in source files.
-Standalone headers use `#pragma once` unless the project specifies a guard.
 
 ```clojure implementation
 ;; implementation
@@ -11,15 +10,7 @@ Standalone headers use `#pragma once` unless the project specifies a guard.
             [clojure.string :as str]))
 ```
 
-```clojure input
-;; input
-(declare width :- int [])
-```
-
-```c output
-// output
-int width(void);
-```
+Standalone headers use `#pragma once` unless the project specifies a guard.
 
 ```clojure implementation
 ;; implementation

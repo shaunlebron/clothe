@@ -232,9 +232,14 @@ for GLSL and Metal. Each language builds its own `:type-handlers` map from
 The same parser checks the type in `(var p :- int*)` and `(var p :- int* q)`.
 Only languages that include the pointer handler can compile either form.
 
-Add an executable example for the language that supports the feature.
-If another language could inherit it accidentally, test that the other
-language rejects it or preserves its own interpretation.
+Use input/output pairs only when they demonstrate code emitted by the
+adjacent implementation. Explain reader transformations, vocabulary sets,
+validation helpers and handler registries in prose. A file that only
+combines existing handlers needs no example.
+
+Keep rejection cases and checks across language boundaries in the
+[compiler tests](src/clothe/check.clj). Test that another language rejects
+the feature or preserves its own interpretation.
 
 ## Add a dialect
 
