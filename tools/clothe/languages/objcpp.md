@@ -19,6 +19,18 @@ Add [Objective-C](objc.md) handlers to [C++](cpp.md). A message can supply an ar
 new View([window contentView])
 ```
 
+Protocol types work inside C++ template arguments. [Headers](header.md) inherit the same combination.
+
+```clojure input
+;; input
+(using Items :- (std/vector (id Texture)))
+```
+
+```objective-c++ output
+// output
+using Items = std::vector<id<Texture>>;
+```
+
 ```clojure implementation
 ;; implementation
 (def dialect (assoc (objc/with-objc cpp/dialect) :id :mm))

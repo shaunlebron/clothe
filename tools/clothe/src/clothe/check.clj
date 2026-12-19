@@ -1745,6 +1745,29 @@ int main(void) {
       (assert (try (emit (str "(defn f :- int [] " body ")")) false
                    (catch clojure.lang.ExceptionInfo _ true))))))
 
+(defn type-boundary-tests []
+  (let [emit (fn [kind source] (compiler/emit kind (read-forms source kind) {}))
+        cpp ["(defn f :- void [v :- View&] (return))"
+             "(defn f :- void [v :- (& View)] (return))"
+             "(defn f :- void [v :- (> View const &)] (return))"
+             "(defn f :- void [v :- (Box int)] (return))"
+             "(defn f :- void [v :- (std/vector int)] (return))"
+             "(defn f :- void [v :- gfx/Point] (return))"]
+        objc ["(defn f :- void [v :- (id Texture)] (return))"
+              "(defn f :- void [v :- (objc/weak id)] (return))"
+              "(defn f :- void [v :- (> Texture objc/strong *)] (return))"]]
+    (doseq [kind [:c :cpp :m :mm :h :metal :glsl]
+            [supported forms] [[#{:cpp :mm :h} cpp] [#{:m :mm :h} objc]]
+            source forms]
+      (if (supported kind)
+        (assert (seq (emit kind source)) [kind source])
+        (assert (fails? #(emit kind source)) [kind source])))
+    (doseq [kind [:mm :h]]
+      (assert (= "using Items = std::vector<id<Texture>>;\n"
+                 (emit kind "(using Items :- (std/vector (id Texture)))"))))
+    (doseq [kind [:c :m]]
+      (assert (fails? #(emit kind "(defn f :- int [] (std/max 1 2))"))))))
+
 (defn dialect-tests []
   (let [failure (fn [f] (try (f) nil (catch clojure.lang.ExceptionInfo e e)))
         compile-one (fn [kind body]
@@ -1978,6 +2001,7 @@ int main(void) {
   (conversion-tests dir)
   (assignment-tests dir)
   (specifier-tests)
+  (type-boundary-tests)
   (dialect-tests)
   (independent-output-tests)
   (shader-target-tests)

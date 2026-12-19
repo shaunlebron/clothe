@@ -462,7 +462,7 @@ and `(get-in argv [4 0])` reads its first character.
 Write `p :- (> float const *)` for `const float *p`, or
 `p :- (> camera struct const *)` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
-In a native C++ type position, use `(std/vector float)` for
+In a [C++ type position](languages/cpp.md#scoped-names-and-templates), use `(std/vector float)` for
 `std::vector<float>` or `(Box int)` for `Box<int>`. Type constructors
 `*`, `&`, `const`, `fn` and `struct` have their own grammar.
 For example, `[(std/array float 6) 2]` declares a C array of two
@@ -639,6 +639,7 @@ and functions retain source order.
 Use `objc/block` in translation units with native block support. See
 [Manifold Garden's controls](../../src/manifold/Controls.h.clo).
 
+See [Objective-C protocols and ownership](languages/objc.md#protocols-and-ownership).
 Use `(> Texture objc/strong *)` for a pointer to a strong object slot,
 as in `Texture __strong *`. The object type inside the qualifier here
 is an alias. Clang checks ownership and manages writes through the pointer.

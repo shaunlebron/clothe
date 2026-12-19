@@ -1,6 +1,8 @@
 # C-family types
 
 [C](c.md) and its derived languages use these functions to read type annotations and print declarations.
+[C++](cpp.md#scoped-names-and-templates) adds scoped names, templates and references.
+[Objective-C](objc.md#protocols-and-ownership) adds protocols and ownership qualifiers.
 
 ```clojure implementation
 ;; implementation
@@ -48,18 +50,16 @@ typedef const Byte *Buffer;
   (when (and (seq? t) (= 'typedef (first t)) (= 2 (count t)) (host-name? (second t)))
     (second t)))
 
-(defn scoped-name [x]
-  (if-let [ns (namespace x)]
-    (str/join "::" (map #(identifier (symbol %)) (conj (str/split ns #"\." -1) (name x))))
-    (identifier x)))
-
 (defn pointer-op? [op]
   (and (simple-symbol? op) (re-matches #"\*+" (name op))))
 
 (defn pointer-form? [t]
   (and (seq? t) (= 2 (count t)) (pointer-op? (first t))))
 
-(def arc-qualifiers {'objc/strong "__strong" 'objc/weak "__weak" 'objc/unsafe-unretained "__unsafe_unretained"})
+(defn qualifier [form position]
+  (when (seq? form)
+    (when-let [handler (get-in *dialect* [:qualifiers (first form)])]
+      (handler form position))))
 
 (defn- const-form? [t]
   (and (seq? t) (= 'const (first t)) (= 2 (count t))))
@@ -74,11 +74,13 @@ typedef const Byte *Buffer;
 (defn- expand-type-form [form suffix?]
   (cond
     (::reader/prefix (meta form))
-    (check false "Put the pointer or reference suffix after the type name" form)
+    (check false "Put the type suffix after the type name" form)
 
     (simple-symbol? form)
-    (if-let [[_ base op] (re-matches #"([A-Za-z_][\w-]*)(\*+|&)" (name form))]
-      (do (check suffix? "Use a type suffix alone or at the start of a type thread" form)
+    (if-let [[_ base op] (re-matches #"([A-Za-z_][\w-]*)([^\w-]+)" (name form))]
+      (do (check (or (pointer-op? (symbol op)) (get-in *dialect* [:binding-ops (symbol op)]))
+                 "Unsupported type suffix" form)
+          (check suffix? "Use a type suffix alone or at the start of a type thread" form)
           (with-meta (list (symbol op) (symbol base)) (meta form)))
       form)
 
@@ -91,8 +93,8 @@ typedef const Byte *Buffer;
                 (with-meta
                   (cond
                     (= 'const step) (const-type t)
-                    (or (pointer-op? step) (#{'struct '&} step)
-                        (arc-qualifiers step)) (list step t)
+                    (or (pointer-op? step) (= 'struct step)
+                        (get-in *dialect* [:binding-ops step]) (get-in *dialect* [:qualifiers step])) (list step t)
                     (and (vector? step) (seq step)) (into [t] step)
                     :else (check false "Expected a unary type constructor or dimensions" form))
                   (meta form)))
@@ -104,12 +106,18 @@ typedef const Byte *Buffer;
 (defn expand-type [form]
   (expand-type-form form true))
 
-;; Reserve built-in constructors before interpreting a list as a template.
-(defn template-type [t]
-  (when (and (seq? t) (symbol? (first t))
-             (not (or (pointer-op? (first t)) (arc-qualifiers (first t))
-                      (#{'const 'struct 'typedef 'fn '&} (first t)))))
-    {:template (first t) :arguments (rest t)}))
+;; Resolve built-in constructors before the language's general type syntax.
+(defn extended-type [t]
+  (cond
+    (qualified-symbol? t)
+    (when-let [scoped (:scoped-name *dialect*)] {:spelling (scoped t)})
+
+    (and (seq? t) (symbol? (first t)))
+    (let [op (first t)]
+      (when-not (or (pointer-op? op) (#{'const 'struct 'typedef 'fn} op)
+                    (get-in *dialect* [:binding-ops op]) (get-in *dialect* [:qualifiers op]))
+        (when-let [handler (or (get-in *dialect* [:type-forms op]) (:type-application *dialect*))]
+          {:spelling (handler t)})))))
 
 (declare binding-type)
 
@@ -141,7 +149,7 @@ typedef const Byte *Buffer;
 
 ## Pointers and storage
 
-Ownership qualifies the storage location. A pointer to an array needs parentheses around the name.
+A pointer to an array needs parentheses around the name.
 
 ```clojure input
 ;; input
@@ -156,11 +164,9 @@ float (*row)[4];
 ```clojure implementation
 ;; implementation
 (defn pointer-type [[op item]]
-  (let [t (cond
-            (and (seq? item) (arc-qualifiers (first item)))
-            (do (check (and (= 2 (count item)) (host-name? (second item)))
-                       "Expected an ARC-qualified object alias" item)
-                {:pointer (second item) :ownership (arc-qualifiers (first item))})
+  (let [q (qualifier item :pointer)
+        t (cond
+            q {:pointer (second item) :qualifier q}
             (vector? item)
             (do (check (= op '*) "Expected one pointer to an array" item)
                 {:pointer (array-type item)})
@@ -174,22 +180,21 @@ float (*row)[4];
   (or (type-spelling t)
       (when (simple-symbol? t) t)
       (struct-type t)
-      (template-type t)
+      (extended-type t)
       (when (pointer-form? t) (pointer-type t))
       (when (const-form? t)
         (when-let [base (binding-type (second t))]
           (assoc (if (symbol? base) {:named base} base) :const true)))))
 
-(declare reference-type)
+(defn binding-op [t]
+  (when (seq? t)
+    (when-let [handler (get-in *dialect* [:binding-ops (first t)])]
+      (handler t))))
 
-;; ARC ownership qualifies the storage. Reads use the underlying object type.
 (defn storage-type [x t]
-  (if-let [qualifier (and (seq? t) (arc-qualifiers (first t)))]
-    (let [object (second t)]
-      (check (and (simple-symbol? x) (= 2 (count t))
-                  (or (host-name? object) (pointer-form? object) (template-type object)))
-             "Expected one object type after an ARC qualifier" t)
-      [(vary-meta x assoc :arc qualifier) object])
+  (if-let [q (qualifier t :storage)]
+    (do (check (simple-symbol? x) "Expected a storage name" x)
+        [(vary-meta x assoc :qualifier q) (second t)])
     [x t]))
 
 (defn- split-specifiers [items]
@@ -256,7 +261,7 @@ unsigned height = 32;
             [x spec value more] (take-binding args form)
             [x t] (storage-type x (expand-type spec))
             type (or (when (#{'var 'let} (first form)) (callback-type t))
-                     (binding-type t) (when (#{'var 'let} (first form)) (reference-type t)))]
+                     (binding-type t) (when (#{'var 'let} (first form)) (binding-op t)))]
         (check (and (simple-symbol? x) (not (tag x)) type) "Expected a binding name and type" form)
         (recur more (conj pairs [(vary-meta x assoc :tag type :specifiers (vec specs)) value]))))))
 
@@ -267,13 +272,6 @@ unsigned height = 32;
 
 (defn value-name? [t]
   (and (simple-symbol? t) (not= 'void t)))
-
-(defn reference-type [t]
-  (when (and (seq? t) (= '& (first t)) (= 2 (count t)))
-    (let [base (binding-type (second t))]
-      (check (and base (not= 'void (type-symbol base))
-                  (not (:element (:pointer base)))) "Expected a reference target" t)
-      {:reference base})))
 
 ;; Keep declaration positions stable for signature and binding analysis.
 (defn declaration-form [form]
@@ -327,7 +325,7 @@ void visit(int (*f)(float));
           (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
           (let [[x t] (storage-type x (expand-type t))
                 type (or (callback-type t) (binding-type t)
-                         (when (symbol? form) (reference-type t))
+                         (when (symbol? form) (binding-op t))
                          (when (vector? t) (array-type t static?)))]
             (check type "Invalid parameter or field type" t)
             (vary-meta x assoc :tag type)))
@@ -342,12 +340,12 @@ void visit(int (*f)(float));
 (defn signature [native? env f result params form]
   (let [[f params] (callable-signature f result params)
         valid? #(or (value-name? (type-symbol %)) (spelled-type? %)
-                    (and native? (or (:struct %) (:template %) (:pointer %))))
+                    (and native? (or (:struct %) (:pointer %))))
         ids (map identifier params)]
     (check (or (valid? (tag f)) (= 'void (tag f))) "Invalid return type" f)
     (doseq [p params]
       (check (or (valid? (tag p))
-                 (and native? (or (:callback (tag p)) (:reference (tag p)) (:element (tag p)))))
+                 (and native? (or (:callback (tag p)) (:element (tag p)))))
              "Invalid parameter type or missing array length" p)
       (check-fresh env p))
     (check (= (count ids) (count (set ids))) "Duplicate parameter" form)
@@ -372,38 +370,23 @@ typedef float Row[4];
 ;; implementation
 (declare type-name)
 
-;; A plain star or ampersand touches the name. A qualifier needs a space.
+;; A plain star touches the name. A qualifier needs a space.
 (defn- type-space [t]
-  (when-not (or (:reference t) (and (:pointer t) (not (:const t)))) " "))
+  (when-not (or (:tight? t) (and (:pointer t) (not (:const t)))) " "))
 
 (defn callback-declaration [{:keys [result params callback const]} id]
   (str (type-name result) (type-space result)
        "(" callback (when const "const ") id ")("
        (if (empty? params) "void" (str/join ", " (map type-name params))) ")"))
 
-(defn cpp-type-id [arg]
-  (if (symbol? arg)
-    (scoped-name arg)
-    (if-let [callback (callback-type arg)]
-      (callback-declaration callback "")
-      (let [t (binding-type arg)]
-        (check t "Expected a native C++ type" arg)
-        (type-name t)))))
-
-(defn template-argument [arg]
-  (if (reader/integer-literal? arg) (:text arg) (cpp-type-id arg)))
-
 (defn type-name [t]
   (cond
     (:pointer t) (let [base (:pointer t)]
                    (str (type-name base)
-                        (when-let [ownership (:ownership t)] (str " " ownership))
+                        (when-let [q (:qualifier t)] (str " " q))
                         (type-space base) "*" (when (:const t) "const")))
-    (:reference t) (str (type-name (:reference t)) " &")
     (:const t) (str "const " (type-name (or (:named t) (dissoc t :const))))
     (:spelling t) (:spelling t)
-    (:template t) (str (scoped-name (:template t)) "<"
-                       (str/join ", " (map template-argument (:arguments t))) ">")
     (:struct t) (str "struct " (identifier (:struct t)))
     :else (identifier t)))
 
@@ -426,7 +409,7 @@ typedef float Row[4];
       (:element t) (array-declaration (identifier x) t)
       (:element (:pointer t))
       (array-declaration (str "(*" (when (:const t) "const ") (identifier x) ")") (:pointer t))
-      :else (str (when-let [q (:arc (meta x))] (str q " ")) (type-name t)
+      :else (str (when-let [q (:qualifier (meta x))] (str q " ")) (type-name t)
                  (type-space t) (identifier x)))))
 
 (defn declaration [x]

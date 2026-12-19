@@ -90,7 +90,7 @@ uniform float gain;
 ;; implementation
 (defn check-global [x]
   (let [t (types/tag x)]
-    (check (and (or (types/spelled-type? t) (types/type-symbol t)) (not (:arc (meta x))))
+    (check (or (types/spelled-type? t) (types/type-symbol t))
            "Expected a shader interface type" *form*)))
 
 (defn flag-condition [test]

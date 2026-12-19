@@ -9,13 +9,14 @@ Add messages, classes and blocks to [C](c.md).
             [clothe.compile :refer [*form* expr]]
             [clothe.reader :as reader]
             [clothe.syntax :refer [check identifier]]
-            [clothe.c-types :refer [declaration tag type-name typed-names]]
+            [clothe.c-types :as types :refer [declaration tag type-name typed-names]]
             [clojure.string :as str]))
 ```
 
 ## Table of Contents
 
 - [Reader forms](#reader-forms)
+- [Protocols and ownership](#protocols-and-ownership)
 - [Messages and selectors](#messages-and-selectors)
 - [Classes](#classes)
 - [Blocks, bridges and scopes](#blocks-bridges-and-scopes)
@@ -40,6 +41,42 @@ Objective-C++ inherits these forms.
 ;; implementation
 (defn read-message [_ items _]
   (cons (if (keyword? (first items)) 'objc/selector 'objc/send) items))
+```
+
+## Protocols and ownership
+
+A protocol narrows an object type. ARC ownership qualifies storage or the object in a pointer slot.
+
+```clojure input
+;; input
+(typedef Texture :- (id MTLTexture))
+(var :static owner :- (objc/weak id))
+(typedef Slot :- (> Texture objc/strong *))
+```
+
+```objective-c output
+// output
+typedef id<MTLTexture> Texture;
+
+static __weak id owner;
+
+typedef Texture __strong *Slot;
+```
+
+```clojure implementation
+;; implementation
+(defn protocol-type [[_ & protocols :as form]]
+  (check (and (seq protocols) (every? simple-symbol? protocols)) "Expected protocol names" form)
+  (str "id<" (str/join ", " (map identifier protocols)) ">"))
+
+(defn ownership [spelling]
+  (fn [[_ object :as form] position]
+    (check (and (= 2 (count form))
+                (or (types/host-name? object)
+                    (and (= :storage position)
+                         (or (types/pointer-form? object) (types/extended-type object)))))
+           "Expected an ARC-qualified object type" form)
+    spelling))
 ```
 
 ## Messages and selectors
@@ -211,6 +248,10 @@ These handlers also apply to [Objective-C++](objcpp.md).
       (update :reader-errors merge
               (zipmap '[objc/send objc/selector]
                       (repeat "Write an Objective-C message or selector as #[...]")))
+      (assoc-in [:type-forms 'id] protocol-type)
+      (assoc :qualifiers {'objc/strong (ownership "__strong")
+                          'objc/weak (ownership "__weak")
+                          'objc/unsafe-unretained (ownership "__unsafe_unretained")})
       (assoc-in [:readers "#["] read-message)
       (assoc-in [:readers "@\""] (fn [_ text _] (reader/->NativeString "@" text)))
       (update :module merge

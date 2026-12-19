@@ -222,8 +222,9 @@ camera.update(dt)
   (check (symbol? op) "Expected a function name" *form*)
   (cond
     (namespace op)
-    (do (check (not= "pp" (namespace op)) "Invalid preprocessor directive" *form*)
-        (invoke (types/scoped-name op) args))
+    (let [scoped (:scoped-name *dialect*)]
+      (check scoped "Expected an unqualified function name" *form*)
+      (invoke (scoped op) args))
 
     (re-find #"->|\." (name op)) (invoke (variable op) args)
     :else
@@ -266,11 +267,11 @@ A compound literal includes its type when used as a value.
 
 (defn aggregate-text [initializer? sep raw fields]
   (let [item (types/expand-type raw)
-        t (or (types/struct-type item) (types/template-type item) (when (types/host-name? item) item))]
+        t (or (types/struct-type item) (types/extended-type item) (when (types/host-name? item) item))]
     (check (and (= :- sep) t (seq fields)) "Expected (init :- Type fields...)" *form*)
     (str (cond
            initializer? ""
-           (not (:template t)) (str "(" (type-name t) ")")
+           (not (:spelling t)) (str "(" (type-name t) ")")
            :else (type-name t))
          "{" (arguments fields) "}")))
 ```
@@ -376,8 +377,7 @@ int square(int x) {
 (defn local [source x value table]
   (check-fresh *env* x)
   (let [t (tag x)]
-    (check (or table (native?) (not (or (:arc (meta x)) (:template t) (:pointer t)
-                                       (:reference t) (:callback t))))
+    (check (or table (native?) (not (or (:pointer t) (:callback t))))
            "Expected a native-only module" x)
     (str (specifiers source) (declaration x) " = " (initializer table value source) ";")))
 
@@ -461,7 +461,7 @@ for (int i = 0; i < 3; ++i) {
                                        "Expected [item :- type, collection]" *form*)
                                 [x (types/expand-type spec) bound more])
                               (types/take-binding items *form*))
-        t (if range? (or (types/reference-type spec) (types/binding-type spec)) (or (types/type-spelling spec) spec))
+        t (if range? (or (types/binding-op spec) (types/binding-type spec)) (or (types/type-spelling spec) spec))
         _ (check (and (simple-symbol? x)
                       (if range? (and t (not= 'void t) (not (tag x)))
                         (and (or (simple-symbol? t) (:spelling t))

@@ -7,7 +7,7 @@ Metal extends the [C shader subset](c.md#dialect).
 (ns clothe.metal
   (:require [clothe.c :as c]
             [clothe.compile :refer [*form*]]
-            [clothe.c-types :refer [scoped-name]]
+            [clothe.cpp :refer [scoped-name]]
             [clothe.syntax :refer [check identifier]]))
 ```
 
