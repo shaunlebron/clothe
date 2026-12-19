@@ -29,6 +29,8 @@ C builds on [common forms](_common.md) and [C-family types](_c_types.md). Each b
 ## Table of Contents
 
 - [Reader forms](#reader-forms)
+- [Pointer shorthand](#pointer-shorthand)
+- [Numeric literals](#numeric-literals)
 - [Variables, literals and calls](#variables-literals-and-calls)
 - [Casts and aggregates](#casts-and-aggregates)
 - [Callables and pointers](#callables-and-pointers)
@@ -82,6 +84,89 @@ same spelling with their own allowed declarations and directives.
     (when-not (contains? module op)
       (reader/fail loc (str "Unknown preprocessor directive " head " in " id)))
     (cons op args)))
+```
+
+## Pointer shorthand
+
+A leading star dereferences a name and an ampersand takes its address.
+A star on its own remains an operator. A suffix like `int*` belongs to
+the [type grammar](_c_types.md#type-expressions).
+
+```clojure input expression
+;; input expression
+*p
+```
+
+```c output
+// output
+(*p)
+```
+
+```clojure input expression
+;; input expression
+&view->eye.x
+```
+
+```c output
+// output
+(&view->eye.x)
+```
+
+```clojure implementation
+;; implementation
+(defn read-symbol [_ x loc]
+  (let [text (str x)
+        op ({\* 'deref \& 'addr} (first text))]
+    (if (and op (> (count text) 1) (not (re-matches #"\*+" text)))
+      (let [operand (subs text 1)]
+        (when-not (and (re-matches #"[A-Za-z_][\w.>-]*" operand)
+                       (not (#{"nil" "true" "false"} operand)))
+          (reader/fail loc "Expected a name or member path after * or &"))
+        (with-meta (list op (with-meta (symbol operand) (update loc :col inc)))
+                   (assoc loc ::reader/prefix true)))
+      (with-meta x loc))))
+```
+
+## Numeric literals
+
+Keep the original spelling and normalize the suffix for type inference.
+Read ordinary numbers first so the final `F` in `0xFF` remains a hex digit.
+The shorthand `2f` needs a decimal point in the generated code.
+
+```clojure input
+;; input
+(var mask 0xFFu)
+(var scale 2f)
+```
+
+```c output
+// output
+unsigned mask = 0xFFu;
+
+float scale = 2.0f;
+```
+
+```clojure implementation
+;; implementation
+(defn suffixed-integer [text]
+  (when-let [[_ digits suffix] (re-matches #"(.+?)([uU](?:ll|LL|l|L)?|(?:ll|LL|l|L)[uU]?)" text)]
+    (when-let [integer (reader/integer-value digits)]
+      (assoc integer :text text :suffix (str/lower-case suffix)))))
+
+(defn floating-literal [text loc]
+  (when-let [[_ digits suffix] (re-matches #"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)([fFlL]?)" text)]
+    (let [short? (not (re-find #"[.eE]" digits))]
+      (when (and (empty? suffix) (not (Double/isFinite (parse-double digits))))
+        (reader/fail loc "Double out of range"))
+      (when (or (not short?) (#{"f" "F"} suffix))
+        (reader/->NumericLiteral (if short? (str digits ".0" suffix) text)
+                                 (str/lower-case suffix) nil)))))
+
+(defn read-number [_ text loc]
+  (let [value (or (reader/number-value text loc) (suffixed-integer text) (floating-literal text loc))]
+    (when-let [n (:magnitude value)]
+      (when (> (.bitLength n) 64) (reader/fail loc "Integer out of range")))
+    value))
 ```
 
 ## Variables, literals and calls
@@ -991,7 +1076,8 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
    :conditional-directives '#{pp/include pp/import pp/when pp/if}
    :flag-condition flag-condition
    :macro-value macro-value
-   :readers {"#(" read-directive
+   :readers {:symbol read-symbol :number read-number
+             "#(" read-directive
              "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
    :identifier variable
    :literal literal
@@ -1013,7 +1099,7 @@ Native dialects extend this map. [GLSL](glsl.md) and [Metal](metal.md) start wit
          :expressions expressions
          :module {'defn function 'var shader-variable 'pp/include include-file
                   'pp/_include shader-include 'pp/define define 'pp/undef undefine}
-         :readers {"#(" read-directive}
+         :readers (select-keys (:readers dialect) ["#(" :number])
          :call (fn [op args]
                  (check (simple-symbol? op) "Expected a shader operation" *form*)
                  (invoke (callee op) args))

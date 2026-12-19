@@ -520,7 +520,7 @@ a void function. The host compiler validates C expressions and conversions.
 
 ## Native literals and math
 
-The reader preserves integer radix, suffix case, decimal digits, exponents
+The [C-family reader](languages/c.md#numeric-literals) preserves integer radix, suffix case, decimal digits, exponents
 and signed zero. The shorthand `1f` emits `1.0f`. Use the suffixes supported
 by the target language.
 

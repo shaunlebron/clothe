@@ -49,26 +49,19 @@
           (str (char (Integer/parseInt (subs escape 1) 16)))
           (fail loc (str "Invalid string escape \\" escape)))))))
 
-(def integer-pattern
-  #"[+-]?(0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)([uU](?:ll|LL|l|L)?|(?:ll|LL|l|L)[uU]?)?")
+(defn integer-value [text]
+  (when-let [[_ digits] (re-matches #"[+-]?(0[xX][0-9A-Fa-f]+|0[0-7]*|[1-9][0-9]*)" text)]
+    (let [hex? (re-find #"^0[xX]" digits)
+          radix (cond hex? 16 (str/starts-with? digits "0") 8 :else 10)]
+      (->NumericLiteral text nil (BigInteger. (if hex? (subs digits 2) digits) radix)))))
 
 (defn number-value [text loc]
-  (if-let [[_ digits suffix] (re-matches integer-pattern text)]
-    (let [hex? (re-find #"^0[xX]" digits)
-          radix (cond hex? 16 (str/starts-with? digits "0") 8 :else 10)
-          n (BigInteger. (if hex? (subs digits 2) digits) radix)]
-      (when (> (.bitLength n) 64) (fail loc "Integer out of range"))
-      (with-meta (->NumericLiteral text (some-> suffix str/lower-case) n) loc))
-    (let [[_ digits suffix] (re-matches #"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)([fFlL]?)" text)
-          short? (and digits (not (re-find #"[.eE]" digits)))]
-      (when (or (not digits) (and short? (not (#{"f" "F"} suffix))))
-        (fail loc (str "Invalid number " text)))
-      (when (and (empty? suffix) (not (Double/isFinite (parse-double digits))))
-        (fail loc "Double out of range"))
-      (with-meta (->NumericLiteral (if short? (str digits ".0" suffix) text)
-                                  (str/lower-case suffix) nil) loc))))
+  (or (integer-value text)
+      (when (re-matches #"[+-]?\d+(?:\.\d*(?:[eE][+-]?\d+)?|[eE][+-]?\d+)" text)
+        (when-not (Double/isFinite (parse-double text)) (fail loc "Double out of range"))
+        (->NumericLiteral text "" nil))))
 
-(defn atom-value [reserved text loc]
+(defn atom-value [language reserved text loc]
   (case text
     "true" true
     "false" false
@@ -76,24 +69,20 @@
     ":<>" :<>
     (cond
       (str/starts-with? text "\"") (string-value text loc)
-      (re-find #"^[+-]?\.?\d" text) (number-value text loc)
+      (re-find #"^[+-]?\.?\d" text)
+      (let [handler (get-in language [:readers :number])
+            value (if handler (handler language text loc) (number-value text loc))]
+        (when-not value (fail loc (str "Invalid number " text)))
+        (with-meta value loc))
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
-      ;; Keep the prefix distinct from explicit deref and addr in type positions.
-      (re-matches #"\*+" text) (with-meta (symbol text) loc)
-      (and (> (count text) 1) (#{\* \&} (first text)))
-      (let [name (subs text 1)
-            op (if (= \* (first text)) 'deref 'addr)]
-        (when-not (re-matches #"[A-Za-z_][\w.>-]*" name)
-          (fail loc "Expected a name or member path after * or &"))
-        (let [operand (atom-value reserved name (update loc :col inc))]
-          (when-not (symbol? operand) (fail loc "Expected a pointer operand"))
-          (with-meta (list op operand) (assoc loc ::prefix true))))
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/"))
       (let [x (symbol text)]
         (when-let [message (or (reserved x) (reserved (namespace x)))]
           (fail loc message))
-        (with-meta x loc))
+        (if-let [handler (get-in language [:readers :symbol])]
+          (handler language x loc)
+          (with-meta x loc)))
       :else (fail loc (str "Unexpected token " text)))))
 
 (def closing {"#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
@@ -146,10 +135,10 @@
                       attrs (if validate (validate annotation loc)
                                 (fail loc (str "Metadata is unavailable in " kind)))
                       [name end] (next-token)
-                      x (when name (atom-value reserved name end))]
+                      x (when name (atom-value (language kind) reserved name end))]
                   (when-not (simple-symbol? x) (fail loc "Expected a name after metadata"))
                   (with-meta x (merge (span loc end) attrs)))
-                :else (atom-value reserved text loc)))
+                :else (atom-value (language kind) reserved text loc)))
             (append-form [kind items [text loc :as token]]
               (if (#{"#?(" "#?@("} text)
                 (into items (select-branch kind text (group kind text loc) loc))

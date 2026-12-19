@@ -157,8 +157,8 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
 (defn literal-type [x]
   (cond
     (boolean? x) 'bool
-    (reader/integer-literal? x) (case (:suffix x) nil 'int "u" 'unsigned nil)
-    (reader/numeric-literal? x) (case (:suffix x) "" 'double "f" 'float nil)))
+    (reader/integer-literal? x) 'int
+    (reader/numeric-literal? x) 'double))
 
 (defn local [kind x t value]
   ((:local *dialect*) kind (identifier x) (type-name t) (when (some? value) (expr value))))

@@ -1276,6 +1276,22 @@ int main(void) {
       (assert (try (emit "" bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))))
 
 (defn reader-tests []
+  (doseq [kind [:c :cpp :m :mm :h]]
+    (assert (= '[(deref p) (addr row) **] (read-forms "*p &row **" kind))))
+  (doseq [kind [:glsl :metal :swift]]
+    (assert (= '[*p &row] (read-forms "*p &row" kind))))
+  (let [swift (spec/load-spec (compiler/language-file "swift.md"))]
+    (doseq [token ["*p" "&row" "1f" "1.0L" ".5" "42UL" "0xFFu"]]
+      (assert (fails? #(compiler/compile-source swift (str "(defn f :- int [] " token ")"))) token)))
+  (assert (= ["0xFF" "012" "-2" "1.25" "1e-3"]
+             (mapv :text (read-forms "0xFF 012 -2 1.25 1e-3" :swift))))
+  (doseq [kind [:c :cpp :m :mm :h :glsl :metal]]
+    (let [numbers (read-forms "0xFF 0xFFu 42uLL -2F .5 1e-2L" kind)]
+      (assert (= ["0xFF" "0xFFu" "42uLL" "-2.0F" ".5" "1e-2L"] (mapv :text numbers)))
+      (assert (= [nil "u" "ull" "f" "" "l"] (mapv :suffix numbers)))))
+  (assert (= '[(deref p)] (read-forms "#?(:swift value :c *p)" :c)))
+  (assert (= "1.0" (:text (first (read-forms "#?(:swift 1.0 :c 1f)" :swift)))))
+  (assert (fails? #(read-forms "#?(:swift 1f :c 1)" :c)))
   (let [source "#?(:c (get-width window) :m #[window :width])"]
     (assert (= '[(get-width window)] (read-forms source :c)))
     (assert (= '[(objc/send window :width)] (read-forms source :m))))

@@ -29,10 +29,17 @@ While reading a body, each `#?` or `#?@` branch temporarily switches to the
 language named by its key.
 
 Each language can add entries to its `:readers` map. A handler receives the
-language map, the collected items or decoded string, and the source location.
+language map, the token or collected value, and the source location.
 It returns a form for the existing compiler. See [C directives](languages/c.md#reader-forms)
 and [Objective-C messages](languages/objc.md#reader-forms). A new delimiter
 also needs recognition in the shared scanner and delimiter table.
+
+The base reader recognizes ordinary integers, decimal fractions and
+exponents. [C](languages/c.md#numeric-literals) registers `:number` for
+suffixes and leading-dot decimals, and `:symbol` for [pointer shorthand](languages/c.md#pointer-shorthand).
+Shaders reuse the numeric handler. Without a symbol handler, `*p` stays a
+symbol and the language's identifier rules decide whether it is valid.
+
 The active language validates `^` annotations with `:metadata`. Languages
 reserve internal reader symbols and namespaces through `:reader-errors`
 so source code cannot bypass the reader by spelling them directly.
