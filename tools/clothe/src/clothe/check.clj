@@ -6,6 +6,7 @@
             [clothe.checks.swift :as swift]
             [clothe.c :as c]
             [clothe.common :as common]
+            [clothe.reader :as reader]
             [clothe.spec :as spec]
             [clothe.syntax :as syntax]
             [clothe.toc :as toc]))
@@ -25,7 +26,8 @@
 (defn example-output [dialect {:keys [context text]}]
   (if-not context
     (compiler/compile-source dialect text)
-    (let [forms (read-forms text (:id dialect))
+    (let [id (:id dialect)
+          forms (reader/read-forms (assoc compiler/dialects id dialect) text id)
           target (:target dialect)]
       (assert (= 1 (count forms)) "Expected a single form")
       (binding [compiler/*dialect* dialect

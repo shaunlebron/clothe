@@ -18,6 +18,8 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 - [Function signatures](#function-signatures)
 - [Closures and overloads](#closures-and-overloads)
 - [Structs, classes and enums](#structs-classes-and-enums)
+- [Patterns and iteration](#patterns-and-iteration)
+- [Conditional queries](#conditional-queries)
 - [Control flow](#control-flow)
 
 ## Types, values and bindings
@@ -143,6 +145,8 @@ var language: String? = nil
     (require-form (= 1 (count lines)) "Expected one definition" items)
     (first lines)))
 
+(declare conditions)
+
 (defn body [forms result?]
   (require-form (seq forms) "Expected a Swift body" forms)
   (let [tail (last forms)
@@ -152,7 +156,14 @@ var language: String? = nil
               (cond
                 (= op 'let) (concat (bindings (second tail) false) [(body (nnext tail) result?)])
                 (= op 'do) [(body (rest tail) result?)]
-                (or (not result?) (= op 'return)) [(statement tail)]
+                (or (not result?) (#{'return 'match 'case} op)) [(statement tail)]
+                (= op 'cond) [(body [(common/branches (rest tail))] true)]
+                (and (= op 'if) (or (vector? (second tail))
+                                    (some #(and (seq? %) (= 'return (first %))) (drop 2 tail))))
+                (let [[_ test yes no] tail]
+                  (require-form (= 4 (count tail)) "Expected two result branches" tail)
+                  [(str "if " (conditions test) " " (braces (body [yes] true))
+                        " else " (braces (body [no] true)))])
                 :else [(str "return " (expr tail))])))))
 
 (defn let-block [pairs & forms]
@@ -513,6 +524,162 @@ struct Cross: Equatable {
     (str (modifiers *form* id) (apply container kind id items))))
 ```
 
+## Patterns and iteration
+
+Patterns bind names with `let`. A trailing dot marks an enum constructor.
+In a `match` pattern, `~name` compares an existing value. A type after `:-`
+tests the value at the start of a pattern or casts the preceding pattern.
+
+```clojure input statement
+;; input statement
+(doseq [:case (message. code text) replies :when (= code 200)]
+  (print text))
+```
+
+```swift output
+// output
+for case .message(let code, let text) in replies where (code == 200) {
+    print(text)
+}
+```
+
+```clojure input statement
+;; input statement
+(match point (~expected y) (print y) (print "Other"))
+```
+
+```swift output
+// output
+switch point {
+case (expected, let y): print(y)
+default: print("Other")
+}
+```
+
+```clojure implementation
+;; implementation
+(declare take-pattern)
+
+(defn pattern-elements [items existing?]
+  (loop [[x & more :as xs] (seq items), out []]
+    (if (empty? xs)
+      (str "(" (str/join ", " out) ")")
+      (let [label? (and (keyword? x) (not= :- x))
+            [part tail] (take-pattern (if label? more xs) existing?)]
+        (recur tail (conj out (str (when label? (str (label x) ": ")) part)))))))
+
+(defn pattern [x existing?]
+  (require-form (not (:var (meta x))) "Pattern captures are immutable" x)
+  (cond
+    (constructor? x) (str (constructor (first x)) (pattern-elements (rest x) existing?))
+    (and (seq? x) (not= 'swift* (first x))) (pattern-elements x existing?)
+    (= x '_) "_"
+    (and existing? (symbol? x) (str/starts-with? (str x) "~")) (identifier (symbol (subs (str x) 1)))
+    (and (symbol? x) (not (str/includes? (str x) "."))) (str "let " (identifier x))
+    :else (expr x)))
+
+(defn take-pattern [[x & more :as xs] existing?]
+  (require-form (seq xs) "Expected a pattern" xs)
+  (cond
+    (= x :-) [(str "is " (swift-type (first more))) (next more)]
+    (= :- (first more)) [(str (pattern x existing?) " as " (swift-type (second more))) (nnext more)]
+    :else [(pattern x existing?) more]))
+
+(defn iteration [query & forms]
+  (require-form (and (vector? query) (= :case (first query))) "Expected [:case pattern sequence]" query)
+  (let [[p [source & tail :as items]] (take-pattern (rest query) false)]
+    (require-form (and (seq items) (or (empty? tail) (and (= 2 (count tail)) (= :when (first tail)))))
+                  "Expected a sequence and optional :when filter" query)
+    (str "for case " p " in " (expr source)
+         (when (seq tail) (str " where " (expr (second tail)))) " " (block forms))))
+
+(defn switch [matching? subject & clauses]
+  (require-form (seq clauses) "Expected switch clauses" subject)
+  (loop [xs clauses, lines []]
+    (if (empty? xs)
+      (str "switch " (expr subject) " {\n" (str/join "\n" lines) "\n}")
+      (if (next xs)
+        (let [[p tail] (if matching? (take-pattern xs true) [(expr (first xs)) (rest xs)])]
+          (require-form (seq tail) "Expected a result after pattern" xs)
+          (recur (next tail) (conj lines (str "case " p ": " (statement (first tail))))))
+        (recur nil (conj lines (str "default: " (statement (first xs)))))))))
+```
+
+## Conditional queries
+
+Guards use flat conditions up to `:else`. Other conditionals take one expression
+or a query vector. Each section preserves the visibility of earlier bindings.
+
+```clojure input statement
+;; input statement
+(guard :let window [screen window.screen] :when screen.isVisible :else (return))
+```
+
+```swift output
+// output
+guard let window, let screen = window.screen, screen.isVisible else {
+    return
+}
+```
+
+```clojure input statement
+;; input statement
+(when [:case text :- String item :when (not text.isEmpty)]
+  (print text))
+```
+
+```swift output
+// output
+if case let text as String = item, (!text.isEmpty) {
+    print(text)
+}
+```
+
+```clojure implementation
+;; implementation
+(def directives #{:let :var :case :when})
+
+(defn section [mode items]
+  (require-form (seq items) "Expected a nonempty query section" mode)
+  (case mode
+    :when (map expr items)
+    :case (let [[p tail] (take-pattern items false)]
+            (require-form (= 1 (count tail)) "Expected one source after the pattern" items)
+            [(str "case " p " = " (expr (first tail)))])
+    (:let :var)
+    (mapcat (fn [x]
+              (if (vector? x)
+                (bindings x (= mode :var))
+                (do (require-form (simple-symbol? x) "Expected a binding name or vector" x)
+                    (bindings [x '_] (= mode :var)))))
+            items)))
+
+(defn conditions [test]
+  (if-not (vector? test)
+    (expr test)
+    (do (require-form (seq test) "Empty conditional query" test)
+        (loop [[x & more :as xs] (seq test), parts []]
+          (if (empty? xs)
+            (str/join ", " parts)
+            (let [mode (or (directives x) :when)
+                  [items tail] (split-with (complement directives) (if (directives x) more xs))]
+              (recur tail (into parts (section mode items)))))))))
+
+(defn guard [& items]
+  (let [[checks [_ & forms]] (split-with #(not= :else %) items)]
+    (require-form (and (seq forms) (not-any? #{:else} forms)) "Expected guard conditions :else body" items)
+    (str "guard " (conditions (vec checks)) " else " (block forms))))
+
+(defn conditional [test yes & no]
+  (require-form (<= (count no) 1) "Expected one optional else branch" no)
+  (str "if " (conditions test) " " (block [yes])
+       (when (seq no)
+         (let [other (first no)]
+           (str " else " (if (and (seq? other) (#{'if 'when} (first other)))
+                           (statement other)
+                           (block no)))))))
+```
+
 ## Control flow
 
 ```clojure input statement
@@ -559,10 +726,14 @@ if ready {
  :statements
  (merge common/statements
         {'let let-block
-         'if (fn [test yes no]
-               (str "if " (expr test) " " (block [yes]) " else " (block [no])))
-         'when (fn [test & forms] (str "if " (expr test) " " (block forms)))
-         'while (fn [test & forms] (str "while " (expr test) " " (block forms)))
+         'if conditional
+         'when (fn [test & forms] (str "if " (conditions test) " " (block forms)))
+         'while (fn [test & forms] (str "while " (conditions test) " " (block forms)))
+         'guard guard
+         'doseq iteration
+         'case (partial switch false)
+         'match (partial switch true)
+         'defer (fn [& forms] (str "defer " (block forms)))
          'dotimes (common/counted-loop
                     (fn [i _ n] (str "for " i " in Swift.stride(from: 0, to: " n ", by: 1)")))})}
 ```

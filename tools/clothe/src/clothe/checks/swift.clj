@@ -57,6 +57,31 @@
    (def addOne (fn [x :- Int :-> Int] (+ x 1)))
    (def upper (.map [\"a\" \"b\"] (fn [s] (.uppercased s))))")
 
+(def queries
+  "(defn extract [_ item :- Any :-> String]
+     (when [:case text :- String item :when (not text.isEmpty)] (return text))
+     \"missing\")
+   (defn parse [_ maybe :- String? :-> Int]
+     (guard :let maybe [n (Int maybe)] :when (> n 0) :else (return 0))
+     n)
+   (defn countOK [_ replies :- [Reply] :-> Int]
+     (let [^:var total 0]
+       (doseq [:case (message. :code c :text text) replies :when (= c 200)]
+         (set! total (+ total text.count)))
+       total))
+   (defn code [_ r :- Reply :-> Int]
+     (match r (message. c _) (return c) .empty (return 0)))
+   (defn classify [_ n :- Int :-> String]
+     (case n 0 (return \"zero\") (return \"other\")))
+   (defn countdown [_ n :- Int :-> Int]
+     (let [^:var remaining n]
+       (while [(> remaining 0) :when true] (set! remaining (- remaining 1)))
+       remaining))
+   (defn firstValue [_ values :- [Int] :-> Int]
+     (cond [:let [x values.first] :when (> x 1)] (return x)
+           values.isEmpty (return 0)
+           :else (return 1)))")
+
 (defn check! [dir]
   (let [path (compiler/language-file "swift.md")
         swift (spec/load-spec path)
@@ -68,6 +93,10 @@
     (assert cross)
     (doseq [invalid ["(def f #(+ % #(* % 2)))" "(def f #(print %&))"
                      "(defenum Bad [:case invalid :other x])" "(defclass A [] (init [:-> Int] 1))"
+                     "(defn f [] (guard :let x))" "(defn f [] (when [:let :when ok] (print)))"
+                     "(defn f [] (when [:case ^:var x y] (print)))"
+                     "(defn f [] (doseq [:case x xs :when a b] (print)))"
+                     "(defn f [] (when [:case p x y] (print)))"
                      "(def a '(x 1))" "(def a [1 :label])" "(def a :- [A B] [])"
                      "(def x (get-in t [key ?]))" "(defn f [] (let [a] (print a)))"
                      "(defstruct X [a :-])" "(defstruct X :- [])"
@@ -86,7 +115,14 @@
                          (let [c :- Cross (Cross.at :height h)]
                            (c.scaledWidth :by factor)))"))
                (compiler/compile-source swift declarations)
-               "precondition(Child(name: \"test\").describe() == \"test\")
+               (compiler/compile-source swift queries)
+               "precondition(extract(\"ok\") == \"ok\" && extract(1) == \"missing\")
+                precondition(parse(\"3\") == 3 && parse(nil) == 0 && parse(\"-1\") == 0)
+                precondition(countOK([reply, .empty, reply]) == 4)
+                precondition(code(reply) == 200 && code(.empty) == 0)
+                precondition(classify(0) == \"zero\" && countdown(4) == 0)
+                precondition(firstValue([]) == 0 && firstValue([9]) == 9)
+                precondition(Child(name: \"test\").describe() == \"test\")
                 precondition(Cross.at(height: 8).doubledWidth() == 8)
                 precondition(Line.allCases.count == 2 && Line.off.rawValue == \"Off\")
                 precondition(answer() == 42 && answer(\"ok\") == \"ok\")
