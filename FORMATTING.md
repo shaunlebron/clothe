@@ -121,6 +121,10 @@ when wrapping. See the [namespace example](README.md#embedding-functions-in-a-na
 
 ## Clothe syntax vectors
 
+Adjacent fields, parameters and uninitialized variables can share a type,
+as in `[x y :- float, n :- int]`. Keep a name with its own initializer,
+argument label or attribute separate.
+
 Put a comma after each `:- type` annotation when another form follows in
 the vector. In a function signature, this separates the type from the next
 parameter. In a binding vector, it separates the type from the

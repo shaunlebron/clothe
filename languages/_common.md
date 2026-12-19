@@ -14,6 +14,7 @@ C and Swift share calls, member selection and operators. These examples use C.
 ## Table of Contents
 
 - [Core vocabulary](#core-vocabulary)
+- [Grouped names](#grouped-names)
 - [Names and calls](#names-and-calls)
 - [Conditions and operators](#conditions-and-operators)
 - [Simple function bodies](#simple-function-bodies)
@@ -40,6 +41,37 @@ call would evaluate its arguments first.
      and or not
      bit-and bit-or bit-shift-left bit-shift-right
      ->})
+```
+
+## Grouped names
+
+In a typed list, `[x y :- float, count :- int]` gives each name its own
+complete type. Languages choose where to accept groups. Write a separate
+declaration for each initializer, argument label or per-name attribute.
+
+```clojure implementation
+;; implementation
+(defn typed-group [items]
+  (let [[names [marker t & tail]] (split-with simple-symbol? items)]
+    (require-form (and (seq names) (= marker :-) t) "Expected name :- type" items)
+    (when (next names)
+      (doseq [x names]
+        (require-form (empty? (dissoc (meta x) :row :col :end-row :end-col))
+                      "Annotate attributed names separately" x)))
+    [names t tail]))
+
+(defn storage-group [items]
+  (when (and (simple-symbol? (second items)) (some #{:-} items))
+    (let [[names t tail] (typed-group items)]
+      (require-form (empty? tail) "Declare initialized variables separately" items)
+      [names t])))
+
+(defn typed-pairs [items]
+  (loop [xs (seq items), pairs []]
+    (if xs
+      (let [[names t tail] (typed-group xs)]
+        (recur tail (into pairs (map #(vector % t) names))))
+      pairs)))
 ```
 
 ## Names and calls
@@ -196,15 +228,20 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
           (require-form type "Expected a type or a literal" x)
           (recur (nnext xs) (conj lines (local :let x type sep))))))))
 
-(defn var-statement
+(defn single-var
   ([x value]
    (let [t (literal-type value)]
      (require-form t "Expected a type or a literal" x)
      (local :var x t value)))
-  ([x sep t] (var-statement x sep t nil))
+  ([x sep t] (single-var x sep t nil))
   ([x sep t value]
    (require-form (= sep :-) "Expected name :- type" x)
    (local :var x t value)))
+
+(defn var-statement [& items]
+  (if-let [[names t] (storage-group items)]
+    (str/join "\n" (map #(local :var % t nil) names))
+    (apply single-var items)))
 
 (defn body [forms result?]
   (require-form (seq forms) "Expected a function body" forms)
@@ -220,11 +257,10 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
                 :else [(statement tail)])))))
 
 (defn function [f sep result params & forms]
-  (require-form (and (= :- sep) (vector? params) (zero? (mod (count params) 3)))
+  (require-form (and (= :- sep) (vector? params))
                 "Expected defn name :- type [parameters] body" f)
-  (let [args (for [[x marker t] (partition 3 params)]
-               (do (require-form (= marker :-) "Expected parameter :- type" x)
-                   ((:parameter *dialect*) (identifier x) (type-name t))))]
+  (let [args (for [[x t] (typed-pairs params)]
+               ((:parameter *dialect*) (identifier x) (type-name t)))]
     (str ((:signature *dialect*) (identifier f) (type-name result) (str/join ", " args))
          " " (braces (body forms (not= 'void result))))))
 ```

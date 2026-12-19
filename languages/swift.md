@@ -311,9 +311,12 @@ func twice(_ x: Int) -> Int {
              [args (swift-type (first more))])
          :else
          (let [prefix (cond (= x '_) "_ " (keyword? x) (str (label x) " "))
-               [local sep t & tail] (if prefix more xs)]
-           (require-form (and (= sep :-) t (not (and closure? prefix))) "Expected parameter :- type" params)
-           (recur tail (conj args (str prefix (identifier local) ": " (swift-type t)))))))))
+               [names t tail] (common/typed-group (if prefix more xs))]
+           (require-form (not (and prefix (or closure? (next names))))
+                         "Labels require an individual function parameter" params)
+           (require-form (not-any? #{'_} names) "Expected a local parameter name" params)
+           (recur tail (into args (for [local names]
+                                   (str prefix (identifier local) ": " (swift-type t))))))))))
 
 (defn function [f params & forms]
   (if (= params :-)
@@ -428,13 +431,13 @@ enum Reply {
 }
 ```
 
-The field vector declares stored properties. Use `^:var` on mutable fields and
+The field vector declares stored properties. Use `:var` before a mutable field group, as in `[:var x y :- Int]`, and
 `^:static` on method or computed property names. Swift supplies the memberwise
 initializer. The optional `:-` header lists conformances.
 
 ```clojure input
 ;; input
-(defstruct Cross :- Equatable [beamHalf :- CGFloat, beamY :- CGFloat]
+(defstruct Cross :- Equatable [beamHalf beamY :- CGFloat]
   (prop width :- CGFloat (* 2 beamHalf))
   (scaledWidth [:by factor :- CGFloat :-> CGFloat] (* width factor))
   (^:static at [height :- CGFloat :-> Cross]
@@ -478,9 +481,18 @@ struct Cross: Equatable {
          (apply str (for [k [:override :required :convenience :static :mutating] :when (attrs k)]
                       (str (name k) " "))))))
 
-(defn field [[x sep t]]
-  (require-form (and (= sep :-) t (not (:static (meta x)))) "Expected stored field name :- type" x)
-  (str (if (:var (meta x)) "var " "let ") (identifier x) ": " (swift-type t)))
+(defn stored-fields [fields]
+  (loop [xs (seq fields), lines []]
+    (if xs
+      (let [mutable? (= :var (first xs))
+            [names t tail] (common/typed-group (if mutable? (rest xs) xs))]
+        (recur tail
+               (into lines
+                 (for [x names]
+                   (do (require-form (not (:static (meta x))) "Expected stored field name :- type" x)
+                       (str (if (or mutable? (:var (meta x))) "var " "let ")
+                            (identifier x) ": " (swift-type t)))))))
+      lines)))
 
 (defn constructor? [form]
   (and (seq? form) (symbol? (first form)) (str/ends-with? (str (first form)) ".")))
@@ -546,7 +558,7 @@ struct Cross: Equatable {
         [fields & members] (if (#{'protocol 'extension} kind) (cons [] tail) tail)]
     (require-form (or (not header?) (seq protocols)) "Expected a conformance after :-" id)
     (require-form (vector? fields) "Expected a field or enum case vector" id)
-    (let [lines (concat (if (= kind 'enum) (enum-cases fields) (map field (partition-all 3 fields)))
+    (let [lines (concat (if (= kind 'enum) (enum-cases fields) (stored-fields fields))
                         (map #(member (= kind 'protocol) %) members))]
       (str kind " " (identifier id)
            (when header? (str ": " (str/join ", " (map swift-type protocols))))

@@ -2070,6 +2070,42 @@ int main(void) {
 ;; Declaration specifiers and aliases
 ;;——————————————————————————————————————————————————————————————————————————————
 
+(defn grouped-name-tests []
+  (let [languages (assoc compiler/dialects :swift (spec/load-spec (compiler/language-file "swift.md")))
+        emit (fn [kind source] (compiler/compile-source (languages kind) source))
+        equivalent (fn [kind grouped expanded]
+                     (assert (= (emit kind grouped) (emit kind expanded)) [kind grouped]))]
+    (doseq [kind [:c :cpp :h :m :mm :glsl :metal]]
+      (equivalent kind "(defn sum :- float [x y :- float, n :- int] (+ x y n))"
+                       "(defn sum :- float [x :- float, y :- float, n :- int] (+ x y n))")
+      (equivalent kind "(defn f :- void [] (var a b :- int))"
+                       "(defn f :- void [] (var a :- int) (var b :- int))"))
+    (equivalent :swift "(defn add :- int [x y :- int] (+ x y))"
+                       "(defn add :- int [x :- int, y :- int] (+ x y))")
+    (equivalent :cpp "(defn f :- void [] (var :volatile x y :- int))"
+                     "(defn f :- void [] (var :volatile x :- int) (var :volatile y :- int))")
+    (equivalent :h "(declare :extern a b :- float*)"
+                   "(declare :extern a :- float*) (declare :extern b :- float*)")
+    (equivalent :c "(var :static a b :- int)"
+                   "(var :static a :- int) (var :static b :- int)")
+    (equivalent :m "(objc/interface Pair :- NSObject [a b :- int])"
+                   "(objc/interface Pair :- NSObject [a :- int, b :- int])")
+    (equivalent :swift "(defstruct Pair [:var x y :- Int, a b :- Float])"
+                       "(defstruct Pair [^:var x :- Int, ^:var y :- Int, a :- Float, b :- Float])")
+    (equivalent :swift "(defn f [x y :- Int, :by z :- Int, :-> Int] (+ x y z))"
+                       "(defn f [x :- Int, y :- Int, :by z :- Int, :-> Int] (+ x y z))")
+    (equivalent :swift "(defn f [] (var a b :- int))"
+                       "(defn f [] (var a :- int) (var b :- int))")
+    (doseq [[kind source] [[:c "(defn f :- void [a a :- int] (return))"]
+                           [:c "(var x y :- int 1)"]
+                           [:c "(defn f :- void [] (var x y :- int) (var y :- int))"]
+                           [:c "(defstruct Pair [a b :-])"]
+                           [:glsl "(var x y :- float*)"]
+                           [:metal "(defn f :- float [^{:metal \"stage_in\"} x y :- float] x)"]
+                           [:swift "(defn f [:by a b :- Int] (print a))"]
+                           [:swift "(defn f [_ a b :- Int] (print a))"]]]
+      (assert (fails? #(emit kind source)) source))))
+
 (defn specifier-tests []
   (let [source "(ns test.h {:outputs [:h]})
                 (declare :extern \"C\" :API read-count :- int [])
@@ -2138,6 +2174,7 @@ int main(void) {
   (alias-tests)
   (conversion-tests dir)
   (assignment-tests dir)
+  (grouped-name-tests)
   (specifier-tests)
   (member-access-tests)
   (type-boundary-tests)

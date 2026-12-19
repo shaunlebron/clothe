@@ -8,6 +8,7 @@
 ;; implementation
 (ns clothe.c-types
   (:require [clothe.compile :refer [*dialect*]]
+            [clothe.common :as common]
             [clothe.reader :as reader]
             [clothe.syntax :refer [check check-fresh identifier]]
             [clojure.string :as str]))
@@ -266,6 +267,13 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
       (with-meta (cons (first form) args) (assoc (meta form) :specifiers (vec specs))))
     form))
 
+(defn declaration-forms [raw]
+  (let [form (declaration-form raw)]
+    (if-let [[names t] (when (and (seq? form) (#{'var 'declare} (first form)))
+                         (common/storage-group (rest form)))]
+      (for [x names] (with-meta (list (first form) x :- t) (meta form)))
+      [form])))
+
 (defn specifiers [form]
   (apply str (for [x (:specifiers (meta form))]
                (str (if (keyword? x) (name x) (pr-str x)) " "))))
@@ -273,7 +281,7 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
 
 ## Function signatures
 
-Each parameter has a name and a type. A callback type only lists the types.
+Adjacent parameters can share a type, as in `[x y :- float]`. A callback type only lists the types.
 
 ```clojure implementation
 ;; implementation
@@ -295,16 +303,15 @@ Each parameter has a name and a type. A callback type only lists the types.
         {:callback (name op) :result (native-type result) :params (mapv native-type params)}))))
 
 (defn typed-names [form args & [static?]]
-  (check (zero? (mod (count args) 3)) "Expected name :- type" form)
-  (mapv (fn [[x sep t]]
-          (check (and (simple-symbol? x) (not (tag x)) (= :- sep)) "Expected name :- type" x)
+  (mapv (fn [[x t]]
+          (check (not (tag x)) "Expected name :- type" x)
           (let [[x t] (storage-type x (expand-type t))
                 type (or (callback-type t) (binding-type t)
                          (when (symbol? form) (binding-op t))
                          (when (vector? t) (array-type t static?)))]
             (check type "Invalid parameter or field type" t)
             (vary-meta x assoc :tag type)))
-        (partition 3 args)))
+        (common/typed-pairs args)))
 
 (defn callable-signature [f raw params]
   (let [result (binding-type (expand-type raw))]

@@ -679,11 +679,10 @@ int choose(int visible) {
       (if wrap? (line form (str "{\n" code *pad* "}")) code))))
 
 (defn body [forms result-name]
-  (loop [env *env*, [raw & more :as remaining] forms, lines []]
+  (loop [env *env*, [form & more :as remaining] (mapcat types/declaration-forms forms), lines []]
     (if-not (seq remaining)
       (apply str lines)
-      (let [form (types/declaration-form raw)
-            op (when (seq? form) (first form))
+      (let [op (when (seq? form) (first form))
             returning (when-not more result-name)
             [x code]
             (binding [*env* env]
@@ -909,7 +908,7 @@ Fields are local to their structure. Enum constants enter the surrounding scope.
 
 ```clojure input
 ;; input
-(defstruct Point [x :- float, y :- float])
+(defstruct Point [x y :- float])
 (enum Left [Right 2])
 ```
 
@@ -981,7 +980,7 @@ A native module may consist entirely of declarations. A constructor belongs on a
 
 (defn prepare [forms options]
   (check (not (contains? options :native-types)) "Use Name* for a native pointer or (> Name struct *) for a struct tag" :native-types)
-  (map types/declaration-form forms))
+  (mapcat types/declaration-forms forms))
 
 (defn native-module? [forms]
   (or (and (= 1 (count forms)) (seq? (first forms)) (= 'pp/if (ffirst forms)))
