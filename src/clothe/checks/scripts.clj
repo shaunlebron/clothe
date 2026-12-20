@@ -29,7 +29,14 @@
     (defn scale [x [by 2]] (* x by))
     (defn positive [items]
       (doseq [x items :when (> x 0)] (yield x)))
+    (defclass Scale []
+      (defn :classmethod twice [cls x] (* 2 x)))
     (def [single] [1])
+    (def [[first (py/spread tail)] last] [[1 2 3] 4])
+    (assert (= (Scale.twice first) (py/floor-div last 2)))
+    (assert (= (py/list [x tail y tail :when (< x y)] (+ x y)) [5]))
+    (assert (py/is-not (py/bind n (bit-xor 4 2)) nil))
+    (assert (= (bit-shift-right (bit-or n 1) 1) 3))
     (def nums (py/list [x (positive [-1 single 3])] (scale x :by 2)))
     (def [a b] (tuple (get nums 0) (get nums 1)))
     (try

@@ -19,6 +19,7 @@ and `set!` for assignment. Python keeps its native function scope, so a
 
 - [Imports and calls](#imports-and-calls)
 - [Sequences and comprehensions](#sequences-and-comprehensions)
+- [Classes and assignments](#classes-and-assignments)
 - [Resources and iteration](#resources-and-iteration)
 
 ## Imports and calls
@@ -73,17 +74,20 @@ def read_text(path, encoding="utf-8"):
 (defn suite [head text] (str head ":\n" (s/indent text)))
 
 (defn function-text [& items]
-  (let [async? (= :async (first items))
-        [n params & forms] (if async? (rest items) items)]
-    (suite (str (when async? "async ") "def " (s/id n) "(" (parameters params) ")")
-           (s/function-body forms))))
+  (let [[mods [n params & forms]] (split-with keyword? items)]
+    (check (and (every? #{:async :classmethod} mods) (= (count mods) (count (set mods))))
+           "Invalid function modifiers" *form*)
+    (str (when (some #{:classmethod} mods) "@classmethod\n")
+         (suite (str (when (some #{:async} mods) "async ") "def " (s/id n) "(" (parameters params) ")")
+                (s/function-body forms)))))
 ```
 
 ## Sequences and comprehensions
 
 Use native zero-based indices. The result of `py/slice` excludes the
-upper bound. Use `nil` for an omitted endpoint. A comprehension accepts
-one binding and an optional filter.
+upper bound. Use `nil` for an omitted endpoint. Comprehensions accept nested bindings
+and `:when` filters. Vectors unpack results, including nested vectors
+and a single `py/spread` rest target per level.
 
 ```clojure input
 ;; input
@@ -99,15 +103,29 @@ def positives(values):
 ```clojure implementation
 ;; implementation
 (defn binding-name [x]
-  (str (s/names x) (when (and (vector? x) (= 1 (count x))) ",")))
+  (if (vector? x)
+    (do (check (seq x) "Expected binding names" *form*)
+        (let [spread? #(and (seq? %) (= 'py/spread (first %)))]
+          (check (<= (count (filter spread? x)) 1) "Multiple rest bindings" *form*)
+          (str (s/comma
+                 (for [n x]
+                   (cond
+                     (vector? n) (str "(" (binding-name n) ")")
+                     (spread? n) (do (check (= 2 (count n)) "Expected rest name" n)
+                                     (str "*" (s/id (second n))))
+                     :else (s/id n))))
+               (when (= 1 (count x)) ","))))
+    (s/id x)))
 
 (defn comprehension [open close binding value]
-  (let [[x source mode test] binding]
-    (check (and (vector? binding)
-                (or (= 2 (count binding)) (and (= 4 (count binding)) (= mode :when))))
-           "Expected [name source] with optional :when" *form*)
-    (str open (expr value) " for " (binding-name x) " in " (expr source)
-         (when mode (str " if " (expr test))) close)))
+  (check (and (vector? binding) (seq binding) (even? (count binding))
+              (not= :when (first binding))) "Expected comprehension bindings" *form*)
+  (str open (expr value)
+       (apply str (for [[x source] (partition 2 binding)]
+                    (if (= :when x)
+                      (str " if " (expr source))
+                      (str " for " (binding-name x) " in " (expr source)))))
+       close))
 
 (defn slice-text [x start stop & step]
   (check (<= (count step) 1) "Expected at most one slice step" *form*)
@@ -115,7 +133,12 @@ def positives(values):
 
 (def expressions
   (merge s/expressions
-    {'and (common/infix "and") 'or (common/infix "or")
+    (select-keys common/expressions '[bit-and bit-or bit-shift-right])
+    {'py/floor-div (common/binary "//")
+     'py/is-not (common/binary "is not")
+     'bit-xor (common/binary "^")
+     'py/bind #(str "(" (s/id %1) " := " (expr %2) ")")
+     'and (common/infix "and") 'or (common/infix "or")
      'not #(str "(not " (expr %) ")")
      'is (common/binary "is") 'in (common/binary "in") 'not-in (common/binary "not in")
      'if #(str "(" (expr %2) " if " (expr %1) " else " (expr %3) ")")
@@ -134,6 +157,33 @@ def positives(values):
      'py/bytes (fn [x]
                  (check (string? x) "Expected a byte string" *form*)
                  (str "b" (pr-str x)))}))
+```
+
+## Classes and assignments
+
+Use `defclass` with a vector of bases and ordinary method definitions.
+The first parameter is explicit. Use `:classmethod` before the name
+for a method bound to the class. In an expression, `py/bind` performs
+Python's assignment expression. `py/floor-div` rounds down.
+
+```clojure input
+;; input
+(defclass Scale []
+  (defn :classmethod half [cls n] (py/floor-div n 2)))
+```
+```python output
+# output
+class Scale():
+    @classmethod
+    def half(cls, n):
+        return (n // 2)
+```
+
+```clojure implementation
+;; implementation
+(defn class-text [n bases & methods]
+  (check (vector? bases) "Expected class bases" *form*)
+  (suite (str "class " (s/id n) (s/args bases)) (s/body methods)))
 ```
 
 ## Resources and iteration
@@ -178,7 +228,7 @@ def dimensions(path):
    :binding binding-name
    :literal (partial s/literal "None" "[" "]" #(str %1 ": " %2))
    :expressions expressions
-   :module {'import import-module 'defn function-text 'def (partial s/local "")}
+   :module {'defclass class-text 'import import-module 'defn function-text 'def (partial s/local "")}
    :statements
    (merge s/statements
      {'var (partial s/local "")
