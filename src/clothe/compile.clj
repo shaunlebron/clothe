@@ -26,7 +26,7 @@
 (defn expr [x]
   (cond
     (reader/numeric-literal? x) (:text x)
-    (boolean? x) (str x)
+    (boolean? x) ((:boolean *dialect* str) x)
     (symbol? x) ((:identifier *dialect*) x)
     (seq? x)
     (let [head (first x)
@@ -66,7 +66,8 @@
 (defn language-file [name] (fs/file spec/root "languages" name))
 ;; Load helpers before the language specs that require them.
 (def spec-files ["_common.md" "_c_types.md" "c.md" "cpp.md" "objc.md"
-                 "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md" "csharp.md"])
+                 "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md" "csharp.md"
+                 "_scripts.md" "lua.md" "python.md" "javascript.md"])
 
 (def dialects
   (into {} (for [file spec-files

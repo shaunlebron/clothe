@@ -1019,6 +1019,7 @@ the shared module machinery and the handlers they select explicitly.
 
 (def module-base
   {:members vector
+   :declared-name #(when (and (seq? %) (= 'defn (first %))) (identifier (second %)))
    :prepare prepare
    :check-module check-module
    :reader-errors {"pp" "Write a preprocessor directive as #(...)"}

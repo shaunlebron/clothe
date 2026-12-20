@@ -89,12 +89,11 @@
     (cond-> (assoc ctx :globals names)
       function (assoc-in [:functions function] arity))))
 
-(defn emit-forms [{:keys [definition prepare valid-module? compact? overloads?]} forms options]
+(defn emit-forms [{:keys [definition prepare valid-module? compact? overloads? declared-name]} forms options]
   (let [forms (prepare forms options)
         ctx {:options options :globals #{} :functions {}
              :single? (= 1 (count forms))
-             :declared (into #{} (keep #(when (and (seq? %) (= 'defn (first %)))
-                                          (identifier (second %)))) forms)}]
+             :declared (when declared-name (into #{} (keep declared-name) forms))}]
     (check (valid-module? forms) "Expected a function, declaration or header" forms)
     (loop [[form & more :as remaining] forms, ctx ctx, output [], previous nil]
       (if-not (seq remaining)

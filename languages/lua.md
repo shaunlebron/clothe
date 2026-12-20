@@ -1,0 +1,158 @@
+# Lua
+
+Use `:lua` for Lua scripts. Like Fennel, a function can close over locals
+and return several values. Prefer Clothe's `defn`, `var`, `set!`, `get`
+and `doseq`. A file-level `def` or `defn` is local to the chunk by
+default. Use `:global` for callbacks the host looks up by name.
+
+```clojure implementation
+;; implementation
+(ns clothe.lua
+  (:require [clothe.common :as common]
+            [clothe.compile :refer [*form* expr statement]]
+            [clothe.scripts :as s]
+            [clothe.syntax :refer [check]]
+            [clojure.string :as str]))
+```
+
+## Table of Contents
+
+- [Tables and methods](#tables-and-methods)
+- [Functions and callbacks](#functions-and-callbacks)
+- [Iteration](#iteration)
+
+## Tables and methods
+
+Vectors create one-based tables. Map keys, including keywords, become
+explicit table keys. A dotted call uses a plain function. `lua/call` sends
+the receiver as `self`. Use `lua/values` where Lua accepts multiple values.
+
+```clojure input
+;; input
+(def angles [0 90 180])
+(def camera {:pitch 0})
+(set! camera.pitch (get angles 2))
+(lua/call camera .Apply camera.pitch)
+```
+```lua output
+-- output
+local angles = {0, 90, 180}
+local camera = {["pitch"] = 0}
+camera.pitch = angles[2]
+camera:Apply(camera.pitch)
+```
+
+```clojure implementation
+;; implementation
+(defn concat-text [& xs]
+  (if (seq xs)
+    (str "(" (str/join " .. " (map expr xs)) ")")
+    "\"\""))
+
+;; A false or nil true-branch must not evaluate the other branch.
+(defn choice [test yes no]
+  (str "(function() if " (expr test) " then return " (expr yes)
+       " else return " (expr no) " end end)()"))
+
+(defn scope [head text] (str head "\n" (s/indent text) "\nend"))
+
+(defn function-text [name params forms]
+  (scope (str name "(" (s/parameters params) ")") (s/function-body forms)))
+
+(def expressions
+  (merge s/expressions
+    {'not= (common/binary "~=")
+     'and (common/infix "and") 'or (common/infix "or")
+     'not #(str "(not " (expr %) ")")
+     'if choice
+     'str concat-text
+     'count #(str "(#" (expr %) ")")
+     'lua/call (partial s/method-call ":")
+     'lua/values (fn [& xs] (s/comma (map expr xs)))
+     'fn (fn [params & forms] (function-text "function" params forms))}))
+```
+
+## Functions and callbacks
+
+```clojure input
+;; input
+(defn :global check-swim []
+  (var start (os.clock))
+  (fn []
+    (if (< (- (os.clock) start) 2) 1 6)))
+```
+```lua output
+-- output
+function check_swim()
+    local start = os.clock()
+    return function()
+        if ((os.clock() - start) < 2) then
+            return 1
+        else
+            return 6
+        end
+    end
+end
+```
+
+```clojure implementation
+;; implementation
+(defn declaration [function? & xs]
+  (let [global? (= :global (first xs))
+        [x value & forms] (if global? (rest xs) xs)
+        prefix (if global? "" "local ")]
+    (if function?
+      (function-text (str prefix "function " (s/id x)) value forms)
+      (do (check (= (count xs) (if global? 3 2)) "Expected a name and value" *form*)
+          (s/local prefix x value)))))
+
+(defn conditional [test yes no]
+  (scope (str "if " (expr test) " then\n" (s/indent (s/branch yes)) "\nelse")
+         (s/branch no)))
+```
+
+## Iteration
+
+`dotimes` counts from zero. `doseq` uses `ipairs` for a single value
+binding. A vector captures results from an explicit iterator such as
+`(pairs table)` or `(ipairs table)`. Lua has no native `continue`.
+
+```clojure input
+;; input
+(doseq [[index angle] (ipairs angles) :when (> angle 0)]
+  (print index angle))
+```
+```lua output
+-- output
+for index, angle in ipairs(angles) do
+    if (angle > 0) then
+        print(index, angle)
+    end
+end
+```
+
+```clojure implementation
+;; implementation
+(defn each [x source text]
+  (scope (str "for " (if (vector? x)
+                       (str (s/names x) " in " source)
+                       (str "_, " (s/id x) " in ipairs(" source ")")) " do") text))
+
+(merge s/script
+  {:id :lua
+   :comment "--"
+   :binding s/names
+   :literal (partial s/literal "nil" "{" "}" #(str "[" %1 "] = " %2))
+   :expressions expressions
+   :module {'def (partial declaration false) 'defn (partial declaration true)}
+   :statements
+   (merge s/statements
+     {'var (partial s/local "local ")
+      'let (partial s/bindings (partial scope "do"))
+      'defn (partial declaration true)
+      'if conditional
+      'when (fn [test & xs] (scope (str "if " (expr test) " then") (s/body xs)))
+      'while (fn [test & xs] (scope (str "while " (expr test) " do") (s/body xs)))
+      'dotimes (s/iteration #(scope (str "for " (s/id %1) " = 0, " %2 " - 1 do") %3))
+      'doseq (s/iteration each)})})
+```

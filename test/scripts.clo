@@ -1,0 +1,16 @@
+(ns scores {:outputs [:lua :py :js]})
+
+;; The same filtering and early exit run in all three interpreters.
+(defn score [values]
+  (var total 0)
+  (doseq [value values
+          :when (> value 0)
+          :let [points (* value 2)]
+          :while (< points 10)]
+    (set! total (+ total points)))
+  total)
+
+(def samples [1 -2 3 5 1])
+#?(:js (console.log (score samples))
+   :py (print (score samples))
+   :lua (print (score samples)))

@@ -3,6 +3,7 @@
             [babashka.process :as p]
             [clojure.string :as str]
             [clothe.compile :as compiler]
+            [clothe.checks.scripts :as scripts]
             [clothe.checks.swift :as swift]
             [clothe.c :as c]
             [clothe.common :as common]
@@ -34,8 +35,8 @@
                 c/*ctx* {:target target :native? (:native? dialect) :functions {} :declared #{}}]
         ((case context "expression" compiler/expr "statement" compiler/statement) (first forms))))))
 
-(defn check-label [path {:keys [line role context text] :as block}]
-  (let [expected (str (if (= role "output") "// " ";; ") role (when context (str " " context)))
+(defn check-label [path comment {:keys [line role context text] :as block}]
+  (let [expected (str (if (= role "output") (or comment "//") ";;") " " role (when context (str " " context)))
         [label body] (str/split text #"\n" 2)]
     (when-not (= label expected)
       (throw (ex-info (str path ":" (inc line) " Expected " expected ", got " label) block)))
@@ -55,7 +56,7 @@
     ;; The fence still controls loading when the visible label drifts.
     (spit path "```clojure implementation\n;; input expression\n42\n```")
     (assert (= 42 (spec/load-spec path)))
-    (assert (fails? #(check-label path (first (spec/blocks path)))))
+    (assert (fails? #(check-label path nil (first (spec/blocks path)))))
     (doseq [bad ["```clojure implementation\n42" "```clojure input typo\nx\n```"
                  "```c implementation\n42\n```" "```clojure\n42\n```"]]
       (spit path bad)
@@ -63,10 +64,10 @@
   (doseq [name (concat ["DESIGN.md" "swift.md"] compiler/spec-files)]
     (let [path (if (= name "DESIGN.md") (file name) (compiler/language-file name))
           dialect (case name
-                    ("DESIGN.md" "_common.md" "_c_types.md") (compiler/dialect :c)
+                    ("DESIGN.md" "_common.md" "_c_types.md" "_scripts.md") (compiler/dialect :c)
                     "_shader.md" (compiler/dialect :glsl)
                     (spec/load-spec path))
-          blocks (mapv #(check-label path %) (spec/blocks path))
+          blocks (mapv #(check-label path (:comment dialect) %) (spec/blocks path))
           examples (remove #(= "implementation" (:role %)) blocks)]
       (doseq [[input output] (partition-all 2 examples)]
         (let [where (str path ":" (:line input))]
@@ -251,11 +252,12 @@
     (doseq [kind (keys compiler/dialects) :let [suffix (syntax/suffix kind)]]
       (let [single (fs/file dir (str "camera" suffix ".clo"))]
         (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
-                          (if (= kind :cs)
-                            "(defclass Camera (HalfAngle :- float [x :- float] (return (* x 0.5f))))"
+                          (case kind
+                            (:lua :py :js) "(defn half-angle [x] (* x 0.5))"
+                            :cs "(defclass Camera (HalfAngle :- float [x :- float] (return (* x 0.5f))))"
                             function)))
         ;; The multi-output fixture above already generated the C-family files.
-        (when (= kind :cs) (assert (zero? (:exit (compile-file single)))))
+        (when (#{:lua :py :js :cs} kind) (assert (zero? (:exit (compile-file single)))))
         (let [result (compile-file single)]
           (assert (and (zero? (:exit result)) (empty? (:out result))) (select-keys result [:out :err])))))
     (doseq [ext ["c" "cpp" "m" "mm"]]
@@ -1896,7 +1898,7 @@ int main(void) {
         compile-one (fn [kind body]
                       (let [source (str "(ns example {:outputs [" kind "]}) (defn f :- void [] " body ")")]
                         (:code (first (compiler/compile-module (compiler/read-module source) "example.clo" {})))))]
-    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs} (set (keys compiler/dialects))))
+    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :py :lua :js} (set (keys compiler/dialects))))
     ;; A new output gets its extension and directive syntax from the same language map.
     (let [extra (-> (compiler/dialect :c)
                     (assoc :id :extra)
@@ -2241,15 +2243,16 @@ int main(void) {
                    (compiler/compile-source d
                      (case kind
                        :cs (str "(defclass Demo (Run :- void [] " code "))")
-                       :swift (str "(defn run [] " code ")")
+                       (:swift :lua :py :js) (str "(defn run [] " code ")")
                        (str "(defn run :- void [] " code ")"))))
             [outer inner] (cond
                             (= op 'dotimes) ["i 3" "j 4"]
                             (= kind :swift) ["i rows" ":case j cols"]
+                            (#{:lua :py :js} kind) ["i rows" "j cols"]
                             (= kind :cs) ["i rows" "j :- int cols"]
                             :else ["i :- int rows" "j :- int cols"])
             loop-form #(str "(" op " [" outer " " % "] (visit i j))")
-            local (if (= kind :swift) "a :- Int i" "a :- int i")
+            local (case kind :swift "a :- Int i" (:lua :py :js) "a i" "a :- int i")
             short (str "(" op " [" outer " :when ready :let [" local "] "
                        inner " :while (< j a)] (visit i j))")
             nested (str "(" op " [" outer "] (when ready (let [" local "] ("
@@ -2291,6 +2294,7 @@ int main(void) {
   (fragment-tests)
   (host-tests-fragments dir)
   (swift/check! dir)
+  (scripts/check! dir)
   (alias-tests)
   (conversion-tests dir)
   (assignment-tests dir)
