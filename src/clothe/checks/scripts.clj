@@ -47,6 +47,13 @@
    "(defn :export :generator positive [items]
       (doseq [x items :when (> x 0)] (yield x)))
     (defn :export :async run []
+      (defn pick [{:keys [v]} & rest] (+ v (get rest 0)))
+      (var pair [2 6])
+      (var [a b] pair)
+      (var obj {})
+      (when (nil? obj.v) (set! obj.v a))
+      (when (not= (pick obj b) 8) (throw (new Error \"binding\")))
+      (when (not (some? (set! obj.v 0))) (throw (new Error \"assignment\")))
       (var pixels (new Uint8Array [2 6]))
       (var total 0)
       (dotimes [i (count pixels)] (set! total (+ total (get pixels i))))

@@ -126,10 +126,12 @@ order. Targets supply their own scope delimiters and declaration keywords.
 (defn indent [s] (str/replace s #"(?m)^" "    "))
 (defn end [s] (str s (:end *dialect*)))
 
-(defn assign [x value]
-  (check (or (symbol? x) (and (seq? x) (#{'get 'get-in} (first x))))
-         "Expected an assignment target" *form*)
-  (end (str (expr x) " = " (expr value))))
+(defn assignment
+  ([x step value] (assignment (list 'get x step) value))
+  ([x value]
+   (check (or (symbol? x) (and (seq? x) (#{'get 'get-in} (first x))))
+          "Expected an assignment target" *form*)
+   (str (expr x) " = " (expr value))))
 
 (defn local [prefix x value]
   (end (str prefix ((:binding *dialect* id) x) " = " (expr value))))
@@ -142,6 +144,7 @@ order. Targets supply their own scope delimiters and declaration keywords.
                    (wrap (apply list op (concat (butlast xs) [(returning (last xs))]))))
       if (do (check (= 3 (count xs)) "Expected two branches" x)
              (wrap (list 'if (first xs) (returning (second xs)) (returning (last xs)))))
+      (set! set-in!) x
       cond (returning (common/branches xs))
       (if (and (get-in *dialect* [:statements op]) (not (get-in *dialect* [:expressions op])))
         x
@@ -165,9 +168,8 @@ order. Targets supply their own scope delimiters and declaration keywords.
                         [(body forms)]))))
 
 (def statements
-  {'set! (fn ([x value] (assign x value))
-           ([x step value] (assign (list 'get x step) value)))
-   'set-in! #(assign (list 'get-in %1 %2) %3)
+  {'set! (fn [& args] (end (apply assignment args)))
+   'set-in! #(end (assignment (list 'get-in %1 %2) %3))
    'do (fn [& forms] (body forms))
    'cond (fn [& xs] (statement (common/branches xs)))
    'return (fn ([] (end "return")) ([x] (end (str "return " (expr x)))))

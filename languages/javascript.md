@@ -22,6 +22,10 @@ the function name. The compiler adds no runtime imports.
 
 ## Modules and callbacks
 
+Use vectors for array unpacking and `{:keys [a b]}` for object fields.
+Function parameters accept a final `& rest` binding. A nested `defn`
+creates a local function.
+
 Use a name for a namespace import or a vector for named imports. An
 anonymous `fn` emits an arrow function with an implicit final return.
 
@@ -52,14 +56,29 @@ window.flexMinecraft = renderer.compositor(() => {
            "Invalid declaration modifiers" *form*)
     [(set mods) tail]))
 
+(defn binding-name [x]
+  (cond
+    (vector? x) (str "[" (s/names x) "]")
+    (map? x) (do (check (and (= #{:keys} (set (keys x))) (vector? (:keys x)))
+                        "Expected {:keys [names]}" *form*)
+                 (str "{ " (s/names (:keys x)) " }"))
+    :else (s/id x)))
+
+(defn parameters [params]
+  (check (vector? params) "Expected a parameter vector" *form*)
+  (let [[fixed tail] (split-with #(not= '& %) params)]
+    (check (or (empty? tail) (= 2 (count tail))) "Expected a final rest name" *form*)
+    (s/comma (concat (map binding-name fixed)
+                     (when (seq tail) [(str "..." (s/id (second tail)))])))))
+
 (defn function-text [& items]
   (let [[mods [n params & forms]] (flags #{:export :async :generator} items)]
     (str (when (:export mods) "export ") (when (:async mods) "async ")
-         "function" (when (:generator mods) "*") " " (s/id n) "(" (s/parameters params) ") " (common/braces (s/function-body forms)))))
+         "function" (when (:generator mods) "*") " " (s/id n) "(" (parameters params) ") " (common/braces (s/function-body forms)))))
 
 (defn arrow [& items]
   (let [[mods [params & forms]] (flags #{:async} items)]
-    (str (when (:async mods) "async ") "(" (s/parameters params) ") => "
+    (str (when (:async mods) "async ") "(" (parameters params) ") => "
          (common/braces (s/function-body forms)))))
 
 (defn global [& items]
@@ -70,6 +89,9 @@ window.flexMinecraft = renderer.compositor(() => {
 ```
 
 ## Browser interop
+
+`nil?` accepts both `null` and `undefined`. `some?` tests the opposite.
+An assignment can supply a value, as in `(or cache.item (set! cache.item (load)))`.
 
 ```clojure input
 ;; input
@@ -96,13 +118,13 @@ export async function pixels(url) {
     (select-keys common/expressions '[and or not if bit-and bit-or bit-shift-left bit-shift-right])
     {'= (common/binary "===") 'not= (common/binary "!==")
      'fn arrow
+     'set! (fn [& args] (str "(" (apply s/assignment args) ")"))
+     'nil? #(str "(" (expr %) " == null)")
+     'some? #(str "(" (expr %) " != null)")
      'new (fn [x & args] (str "new " (s/path x) (s/args args)))
      'await #(str "(await " (expr %) ")")
      'count #(str (expr %) ".length")
      'str (fn [& xs] (str "(\"\".concat" (s/args xs) ")"))}))
-
-(defn binding-name [x]
-  (if (vector? x) (str "[" (s/names x) "]") (s/id x)))
 ```
 
 ## Loops and statements
@@ -150,7 +172,8 @@ for (const [name, value] of Object.entries(settings)) {
    :module {'import import-module 'defn function-text 'def global}
    :statements
    (merge s/statements
-     {'var (partial s/local "let ")
+     {'defn function-text
+      'var (partial s/local "let ")
       'let (partial s/bindings common/braces)
       'if conditional
       'when (fn [test & xs] (str "if (" (expr test) ") " (common/block xs)))
