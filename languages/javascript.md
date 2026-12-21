@@ -91,19 +91,23 @@ window.flexMinecraft = renderer.compositor(() => {
 ## Browser interop
 
 `nil?` accepts both `null` and `undefined`. `some?` tests the opposite.
+Inside functions, `const` and `let` declare block-scoped names. `var` declares
+a function-scoped name. A vector in any of these declarations destructures
+an array, as in `(let [x y] point)`.
+
 An assignment can supply a value, as in `(or cache.item (set! cache.item (load)))`.
 
 ```clojure input
 ;; input
 (defn :export :async pixels [url]
-  (var response (await (fetch url)))
+  (const response (await (fetch url)))
   (when (not response.ok) (throw (new Error "capture failed")))
   (new Uint8Array (await (response.arrayBuffer))))
 ```
 ```javascript output
 // output
 export async function pixels(url) {
-    let response = (await fetch(url));
+    const response = (await fetch(url));
     if ((!response.ok)) {
         throw new Error("capture failed");
     }
@@ -173,8 +177,9 @@ for (const [name, value] of Object.entries(settings)) {
    :statements
    (merge s/statements
      {'defn function-text
-      'var (partial s/local "let ")
-      'let (partial s/bindings common/braces)
+      'var (partial s/local "var ")
+      'const (partial s/local "const ")
+      'let (partial s/local "let ")
       'if conditional
       'when (fn [test & xs] (str "if (" (expr test) ") " (common/block xs)))
       'while (fn [test & xs] (str "while (" (expr test) ") " (common/block xs)))

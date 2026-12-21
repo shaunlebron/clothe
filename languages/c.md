@@ -39,7 +39,6 @@ C builds on [common forms](_common.md) and [C-family types](_c_types.md). Each b
 - [Iteration](#iteration)
 - [Switches](#switches)
 - [If as a statement](#if-as-a-statement)
-- [Returning from a loop](#returning-from-a-loop)
 - [Functions and scope](#functions-and-scope)
 - [Includes and macros](#includes-and-macros)
 - [Conditional compilation](#conditional-compilation)
@@ -313,18 +312,21 @@ handlers[i].update(dt)
 
 ## Local storage
 
-A typed binding supplies the declaration. Its initializer sees the preceding bindings.
+Use `var` for mutable storage and `const` for a single initialized constant.
+The outermost type of a constant receives
+`const`, so a pointer stays fixed while its pointee keeps its declared type.
 
 ```clojure input
 ;; input
 (defn square :- int [x :- int]
-  (let [y :- int, (* x x)] y))
+  (const y :- int (* x x))
+  y)
 ```
 
 ```c output
 // output
 int square(int x) {
-    int y = (x * x);
+    const int y = (x * x);
     return y;
 }
 ```
@@ -347,7 +349,10 @@ int square(int x) {
 
 (defn local [source x value table]
   (check-fresh *env* x)
-  (str (specifiers source) (declaration x) " = " (initializer table value source) ";"))
+  (let [mutable? (= 'var (first source))
+        source (if mutable? source (vary-meta source update :specifiers #(remove #{:const} %)))
+        x (if mutable? x (vary-meta x update :tag types/immutable))]
+    (str (specifiers source) (declaration x) " = " (initializer table value source) ";")))
 
 (defn storage [form]
   (let [[_ x sep raw values] form
@@ -359,7 +364,8 @@ int square(int x) {
         [x (local form (vary-meta x assoc :tag t) values t)])
 
       (and (= 4 (count form)) (= :- sep))
-      (let [[x spec] (types/storage-type x spec)
+      (let [_ (check (not= 'const (first form)) "Expected a constant initializer" form)
+            [x spec] (types/storage-type x spec)
             t (if (vector? spec) (types/array-type spec true)
                 (or (types/callback-type spec) (types/binding-type spec)))]
         (check (and (simple-symbol? x) t (not= 'void t) (not (tag x))) "Expected a storage declaration" form)
@@ -575,72 +581,6 @@ while (ready) {
            (str (expr *form*) ";"))})
 ```
 
-## Returning from a loop
-
-A tail `recur` updates the binding and continues. A value returns from the function.
-
-```clojure input
-;; input
-(defn down :- int [n :- int]
-  (loop [i :- int, n]
-    (if (> i 0) (recur (- i 1)) i)))
-```
-
-```c output
-// output
-int down(int n) {
-    int i = n;
-    for (;;) {
-        if ((i > 0)) {
-            i = (i - 1);
-            continue;
-        }
-        return i;
-    }
-}
-```
-
-```clojure implementation
-;; implementation
-(defn loop-binding [[_ items _ :as form]]
-  (check (and (native?) (= 3 (count form)) (vector? items)) "Expected one loop binding and body" form)
-  (let [[x value] (types/single-binding items form)]
-    (check-fresh *env* x)
-    [x value]))
-
-;; Keep a pure tail as an expression until a recur or declaration needs statements.
-(defn returning [result]
-  (if (string? result) result (str *pad* (return-keyword) " " (expr (:value result)) ";\n")))
-
-(defn loop-tail [x form]
-  (case (when (seq? form) (first form))
-    cond (loop-tail x (s/expand-cond form true))
-    let (let [[id value] (loop-binding form)]
-          (str *pad* (local id id value nil) "\n"
-               (binding [*env* (conj *env* id)] (returning (loop-tail x (last form))))))
-    recur (do (check (= 2 (count form)) "Invalid recur" form)
-              (str *pad* (identifier x) " = " (expr (second form)) ";\n" *pad* "continue;\n"))
-    if (let [[_ test yes no] form
-             _ (check (= 4 (count form)) "Invalid loop condition" form)
-             a (binding [*pad* (deeper)] (loop-tail x yes))
-             b (loop-tail x no)]
-         (if (and (map? a) (map? b))
-           {:value (list 'if test (:value a) (:value b))}
-           (str *pad* "if (" (expr test) ") {\n" (binding [*pad* (deeper)] (returning a))
-                *pad* "}\n" (returning b))))
-    {:value form}))
-
-(defn result [form]
-  (if (and (seq? form) (= 'loop (first form)))
-    (let [[x value] (loop-binding form)]
-      (str (type-name (tag x)) " " (identifier x) " = " (expr value) ";\n"
-           *pad* "for (;;) {\n"
-           (binding [*env* (conj *env* x) *pad* (deeper)]
-             (returning (loop-tail x (last form))))
-           *pad* "}"))
-    (str (return-keyword) " " (expr form) ";")))
-```
-
 ## Functions and scope
 
 In a non-void function the final form supplies a value. Earlier forms are statements.
@@ -673,17 +613,6 @@ int choose(int visible) {
 (defn line [source code]
   (str (line-directive *file-path* source) *pad* code "\n"))
 
-(defn scoped [form returning? wrap?]
-  (let [[items & forms] (if (= 'do (first form)) (cons [] (rest form)) (rest form))]
-    (check (and (vector? items) (seq forms)) "Invalid let" form)
-    (let [pairs (types/bindings items form)
-          code (binding [*pad* (if wrap? (deeper) *pad*)]
-                 (loop [env *env*, [[x value] & more] pairs, text ""]
-                   (if x
-                     (recur (conj env x) more (str text (binding [*env* env] (line x (local x x value nil)))))
-                     (str text (binding [*env* env] (body forms returning?))))))]
-      (if wrap? (line form (str "{\n" code *pad* "}")) code))))
-
 (defn body [forms result-name]
   (loop [env *env*, [form & more :as remaining] (mapcat types/declaration-forms forms), lines []]
     (if-not (seq remaining)
@@ -694,16 +623,16 @@ int choose(int visible) {
             (binding [*env* env]
               (cond
                 (= 'def op)
-                (check false "Use var for local storage and def at module scope" form)
+                (check false "Use var or const for local storage and def at module scope" form)
 
-                (#{'let 'do} op)
-                [nil (scoped form returning (or more (and (:gnu89? *ctx*) (seq lines)
-                                                         (= 'let op) (seq (second form)))))]
+                (= 'do op)
+                (do (check (next form) "Expected a do body" form)
+                    [nil (if more (line form (block (rest form))) (body (rest form) returning))])
 
                 (and returning (not (and (= 'asm op) (some #{'naked} (:attributes (meta returning))))))
-                [nil (line form (result form))]
+                [nil (line form (str (return-keyword) " " (expr form) ";"))]
 
-                (= 'var op)
+                (#{'var 'const} op)
                 (let [[x code] (storage form)] [x (line form code)])
 
                 :else [nil (line form (statement form))]))]

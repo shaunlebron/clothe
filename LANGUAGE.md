@@ -11,6 +11,13 @@ and evidence in [goals](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d
 
 ## Philosophy
 
+A form belongs in Clothe’s common vocabulary only when every target
+language already has the underlying construct. Being able to translate
+an idiom everywhere is insufficient. Every target has a `while` loop.
+Expressing Clojure’s `loop` and `recur` with assignments and jumps would
+add a control flow model of our own. Keep features shared by a subset
+of targets in the dialects that use them.
+
 Beautiful Clojure source is a project goal. Prefer Clothe as a general-purpose
 syntax layer for native code we own. This includes graphics API calls,
 buffer management, callbacks and imperative engine integration. Keep a
@@ -29,12 +36,12 @@ migration in the [survey](https://github.com/shaunlebron/flexfov/blob/73a764c9fb
 
 1. **Choose the form by what it does.** A loop that fills four output
    slots is `dotimes`. Calling it `for` would suggest a sequence of results.
-   A group of names with a lexical body is `let`. Use `var` when the
-   name should simply live to the end of the current block.
+   Use local declarations from the target language. In C, use `var`
+   where the type itself would introduce a variable.
 2. **Make departures from Clojure easy to see.** `(var size 64)` introduces
    mutable storage in Clothe. In Clojure, `var` refers to a Var. We accept
    that difference because the declaration and every subsequent `set!`
-   are easy to spot in a loop. A `let` binding lasts for its lexical body.
+   are easy to spot in a loop.
 3. **Extend a pattern before inventing another one.** Keywords are grammar.
    `x :- float` reads the same in a parameter list and a binding.
    Write the result beside the function name, as in `(defn size :- int [] ...)`.
@@ -122,16 +129,16 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 
 | Clothe spelling | Where it came from | How we use it |
 | --- | --- | --- |
-| `ns`, `defn`, `let`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
+| `ns`, `defn`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
 | `(defn sample :- float [x :- float] ...)` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Shaun proposed moving the result beside the function name to match `var`. Only parameters go in the vector. |
 | `(cast table.contents :- (> char const *))` | Shaun’s extension of Sqwift’s annotation order to Clothe casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
 | `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. Clothe uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
-| `(var x 1)` | Fennel’s [var][native-trial] | A standalone declaration lasts to the end of the block. Use `let` for a binding with a lexical body. |
+| `(var x 1)` | Fennel’s [var][native-trial] | A standalone C declaration lasts to the end of the block. |
 | `#(when ...)`, `#(if ...)` | Clothe uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | Clothe extends the counted loop to nested indices in binding order. |
-| `:when`, `:while`, `:let` | Clojure iteration directives | Both `doseq` and `dotimes` support nested bindings. In order, directives filter the remaining body, stop the current loop or bind locals for subsequent forms. See [Assignments and loops](languages/_common.md#assignments-and-loops). |
+| `:when`, `:while` | Clojure iteration directives | Both `doseq` and `dotimes` support nested bindings. The directives filter the remaining body or stop the current loop. See [Assignments and loops](languages/_common.md#assignments-and-loops). |
 | `(doseq [wall :- HWWall*, walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(> Polygon const &)` | Clothe’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
@@ -203,7 +210,7 @@ with a reader conditional.
 | --- | --- | --- |
 | `#ifdef X` and `#if defined(X)` | `#(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
 | Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `clothe.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
-| Initialized locals | Use `var` for a block declaration or `let` for a lexical body. | Both accept the same leading specifiers. The target compiler checks assignments. |
+| Initialized locals | Use `var` or `const` for a C block declaration. | Both accept the same leading specifiers. The target compiler checks assignments. |
 | Floating types | Explicit types keep their spelling. The projection module defines `real` per target. | Check precision before migrating. |
 
 Keep `#import` and `#include` distinct, along with angle and quoted
@@ -274,9 +281,9 @@ existing meaning before choosing syntax.
 | What runs in a game? | The existing native code and shaders. Babashka reads and emits source at build time. Clothe adds no runtime, allocator or collection model. |
 | What should Clothe know? | Lexical scope, source positions, declaration syntax and function arity. The target compilers resolve expression types. |
 | Who understands a host header? | Its native compiler. Clothe accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
-| Where do declaration types come from? | Only direct literals supply a type in `def`, `var`, `let` and `loop`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
+| Where do declaration types come from? | Only direct literals supply a type in `def`, `var` and `const`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
 | What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance :- float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
-| Does `let` imply `const`? | No. Write `:const` explicitly when the native declaration needs it. |
+| What does a C `const` declaration qualify? | The outermost type. Use the type DSL to qualify the pointee. |
 | Can every form target every language? | Each output uses its own dialect after reader conditionals are resolved. For example, a C branch may declare a pointer and a GLSL branch may declare a uniform in the same module. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
 
@@ -1034,8 +1041,8 @@ A function-local `static` scalar keeps its value across calls. The host
 compiler checks whether the initializer is legal. This keeps timers such as
 `(var :static released -1000.0)` beside the transition they track.
 
-After `defn`, `def`, `var` and `declare`, take leading keywords and strings up
-to the first symbol. Apply the same rule at the start of each `let` binding. Emit keywords without their colon and quote strings.
+After `defn`, `def`, `var`, `const` and `declare`, take leading keywords and strings up
+to the first symbol. Emit keywords without their colon and quote strings.
 This covers storage, function specifiers, shader stages, language linkage
 and host macros without a list of recognized identifiers.
 

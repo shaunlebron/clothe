@@ -17,31 +17,34 @@
    (defn inCurve [_ x :- Double :-> Double]
      (/ (- 1 (cos (* x .pi))) 2))
    (defn outCurve [_ x :- Double :-> Double]
-     (let [k 3.0] (/ (- 1 (exp (* (- k) x))) (- 1 (exp (- k))))))
+     (let k 3.0)
+     (/ (- 1 (exp (* (- k) x))) (- 1 (exp (- k)))))
    (defn lungs [:at time :- TimeInterval :-> Double]
-     (let [t (- time (* breath (floor (/ time breath))))]
-       (when (< t inhale) (return (inCurve (/ t inhale))))
-       (when (< t (+ inhale hold)) (return 1))
-       (when (< t (+ inhale hold exhale)) (return (- 1 (outCurve (/ (- t inhale hold) exhale)))))
-       0))")
+     (let t (- time (* breath (floor (/ time breath)))))
+     (when (< t inhale) (return (inCurve (/ t inhale))))
+     (when (< t (+ inhale hold)) (return 1))
+     (when (< t (+ inhale hold exhale)) (return (- 1 (outCurve (/ (- t inhale hold) exhale)))))
+     0)")
 
 (def values
   "(deftypealias Words (tuple :first String :last String))
    (def names :- [Words] ['(\"one\" \"two\") (tuple :first \"three\" :last \"four\")])
    @discardableResult
    (defn greeting [_ key :- String :-> String]
-     (let [table :- {String Words} {\"pair\" (get names 0)}
-           (tuple a b) (get-in table [key ! .self])]
-       (+ a b)))
+     (let table :- {String Words} {\"pair\" (get names 0)})
+     (let (tuple a b) (get-in table [key ! .self]))
+     (+ a b))
    (defn optional [_ maybe :- \"(Int, Int)?\" :-> Int]
      (if [:let [(tuple a b) maybe]] (+ a b) 0))
    (defn mutate [_ x :- (inout Int)] (set! x (+ x 1)))
    (defn register [_ handler :- @escaping @Sendable (fn [(inout Int) :async :throws :-> Void])])
    (defn change [:-> Int]
-     (let :var [x 1 y :- Int 2]
-       (set! x (+ x y))
-       (set! y 4)
-       (+ x y)))")
+     (let start 1)
+     (var x start)
+     (var y :- Int 2)
+     (set! x (+ x y))
+     (set! y 4)
+     (+ x y))")
 
 (def declarations
   "(defprotocol Named
@@ -71,21 +74,21 @@
      (guard :let maybe [n (Int maybe)] :when (> n 0) :else (return 0))
      n)
    (defn countOK [_ replies :- [Reply] :-> Int]
-     (let [:var total 0]
-       (doseq [:case (message. :code c :text text) replies :when (= c 200)]
-         (set! total (+ total text.count)))
-       total))
+     (var total 0)
+     (doseq [:case (message. :code c :text text) replies :when (= c 200)]
+       (set! total (+ total text.count)))
+     total)
    (defn code [_ r :- Reply :-> Int]
      (match r (message. c _) (return c) .empty (return 0)))
    (defn classify [_ n :- Int :-> String]
      (case n 0 (return \"zero\") (return \"other\")))
    (defn countdown [_ n :- Int :-> Int]
-     (let [:var remaining n]
-       (while [(> remaining 0) :when true] (set! remaining (- remaining 1)))
-       remaining))
+     (var remaining n)
+     (while [(> remaining 0) :when true] (set! remaining (- remaining 1)))
+     remaining)
    (defn invoke [_ key :- String :-> Int]
-     (let [handlers :- \"[String: (Int) -> Int]\" {\"increment\" addOne}]
-       (?? (call-in handlers [key ?] 4) -1)))
+     (let handlers :- \"[String: (Int) -> Int]\" {\"increment\" addOne})
+     (?? (call-in handlers [key ?] 4) -1))
    (defn firstValue [_ values :- [Int] :-> Int]
      (cond [:let [x values.first] :when (> x 1)] (return x)
            values.isEmpty (return 0)
@@ -121,7 +124,9 @@
       (assert (str/includes? (emit "(defn f [:var x :- (inout Int)])") "func f(var x: inout Int)"))
       (assert (= "typealias Pair = (Int, (x: Int, y: Int))\n"
                  (emit "(deftypealias Pair (tuple Int (tuple :x Int :y Int)))"))))
-    (doseq [invalid ["(deftypealias Pair (Int Int))" "(defn f [x :- (:a Int :b Int)])"
+    (doseq [invalid ["(defn f [] (let [:var x 1] (print x)))"
+                     "(defn f [] (let :var x 1))"
+                     "(deftypealias Pair (Int Int))" "(defn f [x :- (:a Int :b Int)])"
                      "(defn f [:-> [(Int Int)]] 1)" "@objc" "@(bad)"
                      "(defn f [x :- [(inout Int)]])" "(defn f [x :- (consuming (borrowing Int))])"
                      "(defn f [x :- @autoclosure (fn [Int :-> Int])])"
@@ -150,8 +155,8 @@
                  (str cross "\n"
                       "(defstruct Counter [:var value :- Int])
                        (defn scaled [_ h :- CGFloat :by factor :- CGFloat :-> CGFloat]
-                         (let [c :- Cross (Cross.at :height h)]
-                           (c.scaledWidth :by factor)))"))
+                         (let c :- Cross (Cross.at :height h))
+                         (c.scaledWidth :by factor))"))
                (compiler/compile-source swift declarations)
                (compiler/compile-source swift queries)
                "precondition(optional((2, 3)) == 5 && optional(nil) == 0)

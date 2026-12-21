@@ -1,9 +1,8 @@
 # Python
 
 Use `:py` for Python 3 scripts. Hy's imports, unpacking and context managers
-map directly to Python. Use `def` for module bindings, `var` for locals
-and `set!` for assignment. Python keeps its native function scope, so a
-`let` inside a loop does not create a separate lexical scope.
+map directly to Python. Use `def` for module bindings and `set!` for both
+initializing and reassigning locals. Python loops keep the enclosing scope.
 
 ```clojure implementation
 ;; implementation
@@ -192,7 +191,7 @@ class Scale():
 ;; input
 (defn dimensions [path]
   (py/with [image (path.open "rb")]
-    (var [width height] (map int (call (image.readline) .split))))
+    (set! [width height] (map int (call (image.readline) .split))))
   (tuple width height))
 ```
 ```python output
@@ -205,6 +204,11 @@ def dimensions(path):
 
 ```clojure implementation
 ;; implementation
+(defn assign [target & args]
+  (if (and (vector? target) (= 1 (count args)))
+    (s/local "" target (first args))
+    (s/end (apply s/assignment target args))))
+
 (defn with-resource [binding & forms]
   (check (and (vector? binding) (= 2 (count binding))) "Expected [name resource]" *form*)
   (suite (str "with " (expr (second binding)) " as " (s/id (first binding))) (s/body forms)))
@@ -231,8 +235,7 @@ def dimensions(path):
    :module {'defclass class-text 'import import-module 'defn function-text 'def (partial s/local "")}
    :statements
    (merge s/statements
-     {'var (partial s/local "")
-      'let (partial s/bindings identity)
+     {'set! assign
       'defn function-text
       'if conditional
       'when (fn [test & xs] (suite (str "if " (expr test)) (s/body xs)))

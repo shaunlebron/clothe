@@ -1,7 +1,7 @@
 # Lua
 
 Use `:lua` for Lua scripts. Like Fennel, a function can close over locals
-and return several values. Prefer Clothe's `defn`, `var`, `set!`, `get`
+and return several values. Prefer Clothe's `defn`, `local`, `set!`, `get`
 and `doseq`. A file-level `def` or `defn` is local to the chunk by
 default. Use `:global` for callbacks the host looks up by name.
 
@@ -74,10 +74,13 @@ camera:Apply(camera.pitch)
 
 ## Functions and callbacks
 
+Use `local` for a mutable binding and `(local :const x value)` for
+an immutable binding on Lua 5.4 or later.
+
 ```clojure input
 ;; input
 (defn :global check-swim []
-  (var start (os.clock))
+  (local start (os.clock))
   (fn []
     (if (< (- (os.clock) start) 2) 1 6)))
 ```
@@ -97,6 +100,16 @@ end
 
 ```clojure implementation
 ;; implementation
+(defn constant [x value]
+  (let [names (if (vector? x) x [x])]
+    (check (seq names) "Expected binding names" *form*)
+    (str "local " (s/comma (map #(str (s/id %) " <const>") names)) " = " (expr value))))
+
+(defn local [& items]
+  (if (= :const (first items))
+    (apply constant (rest items))
+    (apply s/local "local " items)))
+
 (defn declaration [function? & xs]
   (let [global? (= :global (first xs))
         [x value & forms] (if global? (rest xs) xs)
@@ -147,8 +160,7 @@ end
    :module {'def (partial declaration false) 'defn (partial declaration true)}
    :statements
    (merge s/statements
-     {'var (partial s/local "local ")
-      'let (partial s/bindings (partial scope "do"))
+     {'local local
       'defn (partial declaration true)
       'if conditional
       'when (fn [test & xs] (scope (str "if " (expr test) " then") (s/body xs)))

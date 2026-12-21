@@ -1,7 +1,9 @@
 # C#
 
 C# modules use `:cs`. Fields live in vectors, methods and nested types stay
-in source order, and locals use `var`. The return type follows the method name.
+in source order, and locals use `var`. Use `(const n :- int 3)` for a typed
+compile-time constant.
+The return type follows the method name.
 
 ```clojure implementation
 ;; implementation
@@ -299,14 +301,6 @@ yield return null;
            "Expected name, optional type and value" *form*)
     (split-at size items)))
 
-(defn let-block [items & forms]
-  (check (and (vector? items) (seq forms)) "Expected let bindings and body" *form*)
-  (loop [xs items, lines []]
-    (if (seq xs)
-      (let [[binding more] (take-binding xs)]
-        (recur more (conj lines (str (local binding " = ") ";"))))
-      (block (concat lines (map statement forms))))))
-
 (defn iteration [items & forms]
   (check (vector? items) "Expected doseq bindings" *form*)
   (let [[binding more] (take-binding items)]
@@ -329,7 +323,10 @@ yield return null;
                         finally (str " finally " (body args))))))))
 
 (def statements
-  {'var (fn [& xs] (str (local xs " = ") ";"))
+  {'const (fn [x sep t value]
+            (check (= :- sep) "Expected name :- type value" *form*)
+            (str "const " (local [x sep t value] " = ") ";"))
+   'var (fn [& xs] (str (local xs " = ") ";"))
    'return (fn ([] "return;") ([x] (str "return " (expr x) ";")))
    'throw #(str "throw " (expr %) ";")
    'yield (fn [mode & xs]
@@ -350,7 +347,6 @@ yield return null;
    'cs/for (fn [[init test step] & xs]
              (str "for (" (statement init) " " (expr test) "; " (expr step) ") " (body xs)))
    'doseq iteration
-   'let let-block
    'with-open (fn [binding & xs] (str "using (" (local binding " = ") ") " (body xs)))
    'try try-body
    'cs/directive directive})

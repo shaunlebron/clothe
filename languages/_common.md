@@ -27,9 +27,18 @@ These unqualified names belong to Clothe in every language. Each language
 chooses its own syntax and implementation. If a form is unavailable, report
 an error instead of calling a host function with the same name.
 
-Use `def` for module storage and `var` inside a function. A field or parameter
-vector already declares its names. Visibility and mutability are separate
-language choices.
+Use the target language's local declarations. For languages where a
+type introduces a variable without a keyword, use `var`. A declaration
+uses the target's ordinary scope rules.
+
+| Target | Individual bindings |
+| --- | --- |
+| C family and shaders | `const`, `var` |
+| C# | `const` for typed constants, `var` for other locals |
+| Swift | `let`, `var` |
+| JavaScript | `const`, `let`, `var` |
+| Lua | `local`, `local :const` |
+| Python | `set!` |
 
 The set reserves names only. A language can implement either, both or
 neither of `yield` and `await`. Check support when the form is used.
@@ -37,9 +46,9 @@ neither of `yield` and `await`. Check support when the form is used.
 ```clojure implementation
 ;; implementation
 (def core-forms
-  '#{ns def defn let var do
+  '#{ns def defn let var const local do
      if when cond
-     while dotimes loop recur break continue return
+     while dotimes break continue return
      yield await
      get get-in set! set-in!
      + - * / rem
@@ -246,18 +255,6 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
 (defn local [kind x t value]
   ((:local *dialect*) kind (identifier x) (type-name t) (when (some? value) (expr value))))
 
-(defn locals [items]
-  (require-form (vector? items) "Expected bindings" items)
-  (loop [[x sep t value & more :as xs] (seq items), lines []]
-    (if-not xs
-      (str/join "\n" lines)
-      (if (= sep :-)
-        (do (require-form (some? value) "Expected an initializer" x)
-            (recur (seq more) (conj lines (local :let x t value))))
-        (let [type (literal-type sep)]
-          (require-form type "Expected a type or a literal" x)
-          (recur (nnext xs) (conj lines (local :let x type sep))))))))
-
 (defn single-var
   ([x value]
    (let [t (literal-type value)]
@@ -279,9 +276,6 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
     (str/join "\n"
       (concat (map statement (butlast forms))
               (cond
-                (and (seq? tail) (= 'let (first tail)))
-                (let [[_ pairs & inner] tail]
-                  [(locals pairs) (body inner result?)])
                 (and (seq? tail) (= 'do (first tail))) [(body (rest tail) result?)]
                 result? [(str "return " (expr tail) (:end *dialect*))]
                 :else [(statement tail)])))))
@@ -315,7 +309,6 @@ them in the vector and to the body.
 
 - `:when test` runs the remaining forms only if the test succeeds.
 - `:while test` stops the innermost loop so far when the test fails.
-- `:let [name value ...]` binds locals using the target's binding syntax.
 
 ```clojure implementation
 ;; implementation
@@ -325,8 +318,6 @@ them in the vector and to the body.
 (def statements
   {'var var-statement
    'cond (fn [& clauses] (statement (branches clauses)))
-   'let (fn [pairs & forms]
-          (str (:scope *dialect*) (braces (str (locals pairs) "\n" (body forms false)))))
    'do (fn [& forms] (str (:scope *dialect*) (block forms)))
    'set! (fn
            ([x value] (assign x value))
@@ -345,15 +336,12 @@ them in the vector and to the body.
         nested (fn [x] (with-meta x (meta *form*)))]
     (cond
       (empty? tail) forms
-      (#{:when :while :let} op)
+      (#{:when :while} op)
       (do (require-form (next tail) (str "Expected a value after " op) *form*)
-          (when (= op :let)
-            (require-form (and (vector? value) (seq value)) "Expected :let bindings" *form*))
           (let [body (iteration-body more forms)]
             (case op
               :when [(nested (list* 'when value body))]
-              :while (cons (nested (list 'when (list 'not value) '(break))) body)
-              :let [(nested (list* 'let value body))])))
+              :while (cons (nested (list 'when (list 'not value) '(break))) body))))
       :else [(nested (list* (first *form*) (vec tail) forms))])))
 
 (defn counted-loop [header]

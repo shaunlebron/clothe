@@ -89,6 +89,8 @@
         sample "(defn f :- int [] (plus 1 #?(:c 2 :other 3)))"]
     (assert (str/includes? (emit custom sample) "return (1 + 3);"))
     (assert (str/includes? (emit spec sample) "return plus(1, 2);"))
+    (assert (str/includes? (emit spec "(defn f :- int [] (loop (recur 1)))")
+                           "return loop(recur(1));"))
     (assert (str/includes? (emit custom "(defn f :- void [] (log (plus 1 2)))") "print((1 + 2));"))
     (assert (str/includes? (emit spec "(defn f :- int [] (get-in camera [->faces i .width]))")
                            "return camera->faces[i].width;"))
@@ -112,8 +114,8 @@
                        (when (and (= role "input") (str/includes? text "(defn choose ")) text))
                      (spec/blocks (file "DESIGN.md")))
         latitude "(defn flex-latitude :- real [y :- real, blend :- real]
-                    (let [lat :- real, (atan (sinh y))]
-                      (mix lat y (max blend 0.0))))"]
+                    (#?(:c const :swift let) lat :- real (atan (sinh y)))
+                    (mix lat y (max blend 0.0)))"]
     (assert choose)
     (spit input (str "(defn sum-squares :- int [n :- int]
                         (var total 0)
@@ -122,8 +124,7 @@
                       (defn loop-total :- int []
                         (var total 0)
                         (dotimes [i 5 :when (not= i 2)
-                                  :let [limit :- int i]
-                                  j 5 :while (< j limit)]
+                                  j 5 :while (< j i)]
                           (set! total (+ total j 1)))
                         total)
                       (defn positive-root :- double [x :- double]
@@ -297,7 +298,7 @@
                       (while (< i limit)
                         (set! i (+ i 1))
                         (when (< i 2) (continue))
-                        (let [step :- int, 1] (set! seen (+ seen step)))
+                        (do (const step :- int 1) (set! seen (+ seen step)))
                         (when (< 4 seen) (break)))
                       (if (< seen limit) seen limit))
                     (defn active-frame :- bool [n :- unsigned]
@@ -318,7 +319,9 @@
                         (set! total (+ total k)))
                       total)
                     (defn twice :- int [n :- int]
-                      (loop [x 1] (let [next-x :- int, (* 2 x)] (if (< x n) (recur next-x) x))))"))
+                      (var x 1)
+                      (while (< x n) (set! x (* 2 x)))
+                      x)"))
     (assert (pos? (:exit (invoke "--check"))))
     (assert (not (fs/exists? out)))
     (let [result (invoke "--debug")]
@@ -334,7 +337,7 @@
           mtime (fs/last-modified-time header)]
       (assert (zero? (:exit (invoke "--debug"))))
       (assert (= mtime (fs/last-modified-time header)))
-      (spit src (replace! original "step :- int, 1" "step :- int, 2"))
+      (spit src (replace! original "step :- int 1" "step :- int 2"))
       (let [{:keys [exit err]} (invoke "--check" "--debug")]
         (assert (and (pos? exit) (str/includes? err "Stale") (= snapshot (slurp header))) err))
       (spit src original))
@@ -493,7 +496,7 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
                                         cb :- (> (fn int []) * const)])
                       (defn copy :- Count [source :- (> (std/vector Count) const &)]
                         (var n :- (const Count) (get source 0))
-                        (let [m :- (const Count) n] m))")]
+                        (const m :- Count n) m)")]
       (assert (= (emit "(def :static :const limit :- Count 7)")
                  (emit "(def :static limit :- (const Count) 7)")))
       (assert (= (emit "(def :extern samples :- [(const Count) 2])")
@@ -1065,7 +1068,7 @@ int main(void) {
         (run {} exe)))
     (let [math (emit "" "(defn magnitude :- int [x :- int] (abs x))
                          (defn positive :- float [x :- float] (abs x))
-                         (defn wave :- float [x :- float] (loop [i 0] (if i (sin x) (recur 1))))
+                         (defn wave :- float [x :- float] (sin x))
                          (defn bounded :- int [] (max 0 (min (sample) 3)))")
           cpp (fs/file dir "math.cpp")]
       (spit cpp (str "#include <algorithm>\n#include <cmath>\n#include <cstdlib>\n"
@@ -1087,7 +1090,9 @@ int main(void) {
                             0)
                           (defn present :- int [p :- int*] (if p 1 0))
                           (defn count-if :- int [p :- int*]
-                            (loop [i 0] (if p (if i i (recur 1)) 0)))")]
+                            (var i 0)
+                            (while (and p (not i)) (set! i 1))
+                            i)")]
       (spit source (str "typedef int Flags;\n#define MASK 1\n" flags
                         "int main(void) {
                            int x, i;
@@ -1423,10 +1428,8 @@ int main(void) {
   (doseq [[target result short explicit]
           [[:c "float" "(var x -0.0f) x" "(var x :- float -0.0f) x"]
            [:c "bool" "(var x false) x" "(var x :- bool false) x"]
-           [:c "float" "(let [x 1f y :- float, x] y)" "(let [x :- float, 1f y :- float, x] y)"]
-           [:c "int" "(loop [x 1] (let [y 2] (+ x y)))"
-                     "(loop [x :- int, 1] (let [y :- int, 2] (+ x y)))"]
-           [:c "double" "(let [x 1e-5] x)" "(let [x :- double, 1e-5] x)"]]]
+           [:c "float" "(const x 1f) (const y :- float x) y" "(const x :- float 1f) (const y :- float x) y"]
+           [:c "double" "(const x 1e-5) x" "(const x :- double 1e-5) x"]]]
     (let [emit #(compiler/emit target (read-forms (str "(defn f :- " result " [] " % ")")) {})]
       (assert (= (emit explicit) (emit short)) short)))
   (doseq [[token type] [["0xFF" "int"] ["077u" "unsigned"] ["1L" "long"] ["2ul" "unsigned long"]
@@ -1434,7 +1437,7 @@ int main(void) {
                         ["1e-5" "double"] [".5F" "float"]]]
     (let [code (compiler/emit :c (read-forms (str "(def x " token ")")) {})]
       (assert (str/includes? code (str type " x = " token ";")) code)))
-  (let [forms (read-forms "(defn f :- double [] (let [x 0.5] x))")]
+  (let [forms (read-forms "(defn f :- double [] (const x 0.5) x)")]
     (doseq [[target type] [[:c "double"] [:glsl "float"]]]
       (assert (str/includes? (compiler/emit target forms {}) (str type " x = 0.5;")))))
   (doseq [target [:glsl :metal]]
@@ -1494,10 +1497,8 @@ int main(void) {
 (defn negative-tests []
   (doseq [[target body] [[:c "(var x (sin 1.0)) x"]
                          [:c "(var x (+ 1.0 2.0)) x"]
-                         [:c "(let [x 1.0 y x] y)"]
-                         [:c "(loop [x (sin 1.0)] x)"]
-                         [:c "(loop [x 1.0] (let [y x] y))"]
-                         [:glsl "(let [x (sin 1.0)] x)"]]]
+                         [:c "(const x 1.0) (const y x) y"]
+                         [:glsl "(const x (sin 1.0)) x"]]]
     (let [forms (read-forms (str "(defn f :- double [] " body ")"))]
       (assert (try (compiler/emit target forms {}) false
                    (catch clojure.lang.ExceptionInfo e
@@ -1654,7 +1655,7 @@ int main(void) {
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (doseq [body ["(if (< 1 2) (return 1)) 0"
                 "(var i :- void) 0" "(var i :- (const int extra)) 0"
-                "(let [a :- int, 1 b :- float] a)"
+                "(const a :- int 1) (const b :- float) a"
                 "(var ^int i :- int 1) i" "(break) 0" "(continue) 0"
                 "(var i :- int 0) (var i :- int 2) i"
                 "(while 1) 0" "(if 1 2) 0"
@@ -1662,8 +1663,7 @@ int main(void) {
     (assert (try (compiler/emit :c (read-forms (str "(defn f :- int [] " body ")")) {})
                  false
                  (catch clojure.lang.ExceptionInfo _ true)) body))
-  (doseq [[target input] [[:c "(defn f :- int [] (recur 1))"]
-                          [:glsl "(defn f :- double [a :- (* [double 2])] 1.0)"]
+  (doseq [[target input] [[:glsl "(defn f :- double [a :- (* [double 2])] 1.0)"]
                           [:glsl "(defn f :- double [v :- vec2] (v.x))"]
                           [:glsl "(defn f :- double [] (call-in handlers [0]))"]
                           [:glsl "(defn f :- double [v :- vec2] (.x v))"]
@@ -1679,11 +1679,9 @@ int main(void) {
                           [:glsl "(def x :- \"uniform float[3]\")"]
                           [:glsl "(def x :- float*)"]
                           [:c "(declare :static x :- int nil)"]
-                          [:c "(defn f :- int [] (loop [i :- int, 1] (+ (recur i) 1)))"]
-                          [:c "(defn f :- int [x-y :- int] (loop [x_y :- int, 1] x_y))"]
-                          [:glsl "(defn f :- double [] (loop [x :- double, 1.0] x))"]
+                          [:c "(defn f :- int [x-y :- int] (var x_y 1) x_y)"]
                           [:glsl "(defn f :- double [state :- (* flex-endpoint)] state->progress)"]
-                          [:c "(defn f :- double [x :- double] (let [a-b :- double, x a_b :- double, x] x))"]
+                          [:c "(defn f :- double [x :- double] (const a-b :- double x) (const a_b :- double x) x)"]
                           [:c "(defn f :- double [x :- double] (set! x) x)"]]]
     (assert (try (compiler/emit target (read-forms input target) {})
                  false
@@ -1774,7 +1772,7 @@ int main(void) {
         (assert (fails? #(emit language (local args))) args)))
     (doseq [source [(local "\"float *\"") "(def p :- int*)"
                     "(defn f :- int* [] q)" "(defn f :- void [p :- int*] (return))"
-                    "(defn f :- void [] (let [p :- int* q] (return)))"
+                    "(defn f :- void [] (const p :- int* q) (return))"
                     "(defn f :- void [] (var x 1ULL) (return))"]]
       (assert (fails? #(emit glsl source)) source))
     (assert (str/includes? (emit glsl (local "[float 2]")) "float p[2];"))
@@ -1966,7 +1964,7 @@ int main(void) {
                          [:c "(when true (break))"] [:c "(:simple)"]]]
       (assert (failure #(compile-one kind body))))
     ;; A test-only dialect change must affect C++ without changing the C backend.
-    (let [body "(let [n 2] (var x 0) (dotimes [i n] (when (= i 1) (set! x i))))"
+    (let [body "(const n 2) (var x 0) (dotimes [i n] (when (= i 1) (set! x i)))"
           expected (compile-one :c body)]
       (assert (= expected (compile-one :cpp body)))
       (with-redefs [compiler/dialects (update-in compiler/dialects [:cpp :statements] dissoc 'when)]
@@ -2017,12 +2015,12 @@ int main(void) {
                     (defn probe :- double []
                       (var x :- unsigned 0)
                       (var a :- [unsigned 2] [0 1])
-                      (let [step :- float 1]
-                        (when initial (return 0))
-                        (loop [i :- unsigned 0]
-                          (if (< i (next-count 1))
-                            (recur (+ i (get a 1)))
-                            (+ x i step)))))")
+                      (const step :- float 1)
+                      (when initial (return 0))
+                      (var i :- unsigned 0)
+                      (while (< i (next-count 1))
+                        (set! i (+ i (get a 1))))
+                      (+ x i step))")
         source (fs/file dir "conversions.c")
         exe (fs/file dir "conversions")]
     (doseq [line ["static unsigned initial = 0;" "unsigned x = 0;" "float step = 1;"
@@ -2042,7 +2040,7 @@ int main(void) {
 
 (defn assignment-tests [dir]
   ;; Host compilers decide which assignments are legal. Clothe must emit them all.
-  (doseq [body ["(defn f :- int [] (let [saved 0] (set! saved 1) saved))"
+  (doseq [body ["(defn f :- int [] (const saved 0) (set! saved 1) saved)"
                 "(defn f :- int [] (set! (fetch) 1) 0)"
                 "(defn f :- void [x :- Pair] (set! x saved))"
                 "(defn f :- void [] (var x 0) (run (cpp/lambda :- void [] (set! x 1))))"
@@ -2067,7 +2065,7 @@ int main(void) {
                 "(defn f :- void [a :- [int 2 2]] (set! a 0 (get a 1)))"
                 "(defn f :- void [] (var n 2) (dotimes [i n] (break)))"
                 "(defn f :- int [] (var a :- [(const int) 1] [1]) (set! a 0 2) (get a 0))"
-                "(defn f :- int [x :- int] (let [y :- int 1] (set! y x) y))"
+                "(defn f :- int [x :- int] (const y :- int 1) (set! y x) y)"
                 "(defn f :- void [out :- [int 4]] (set! out 0 1.0))"
                 "(defn f :- int [] (dotimes [i 2] (set! i 1)) 1)"
                 "(defn f :- int [] (var :static x 1) (set! x 1.5) x)"
@@ -2080,19 +2078,28 @@ int main(void) {
         source (fs/file dir "assign.c")
         exe (fs/file dir "assign")
         code (emit "(defn advance :- int [n :- int]
-                      (let [:static count 0 :const step 1 x :- int n]
-                        (set! n (+ n step))
-                        (set! x (+ n count))
-                        (set! count (+ count 1))
-                        x))")]
-    (assert (str/includes? (emit "(defn f :- int [] (let [:API \"section\" :MORE x 1] x))")
-                           "API \"section\" MORE int x = 1;"))
-    (assert (str/includes? (emit "(defn f :- int [] (loop [i 0] (let [:const j 1] j)))")
+                      (var :static count 0)
+                      (const step 1)
+                      (var x :- int n)
+                      (set! n (+ n step))
+                      (set! x (+ n count))
+                      (set! count (+ count 1))
+                      x)")]
+    (assert (str/includes? (emit "(defn f :- int [] (const :API \"section\" :MORE x 1) x)")
+                           "API \"section\" MORE const int x = 1;"))
+    (assert (str/includes? (emit "(defn f :- int [] (const j :- (const int) 1) j)")
                            "const int j = 1;"))
+    (doseq [kind [:c :cpp :m :mm :h :metal :glsl]]
+      (assert (fails? #(compiler/compile-source (compiler/dialect kind) "(defn f :- int [] (let [x 1] x))")))
+      (let [text (compiler/emit kind (read-forms "(defn f :- int [] (const a 1) (const b 2) (+ a b))" kind) {})]
+        (assert (str/includes? text "const int a = 1;") text)
+        (assert (str/includes? text "const int b = 2;") text)))
+    (assert (str/includes? (emit "(defn f :- void [p :- int*] (const q :- int* p) (set! *q 1))")
+                           "int *const q = p;"))
     (spit source (str code "int main(void) { return advance(1) != 2 || advance(1) != 3; }"))
     (run {} "cc" "-std=c99" source "-o" exe)
     (run {} exe)
-    (doseq [input ["(defn f :- void [] (let [:const n 1] (set! n 2)))"
+    (doseq [input ["(defn f :- void [] (const n 1) (set! n 2))"
                    "(defn f :- void [p :- (> int const *)] (set! *p 2))"
                    "(defn f :- void [] (var a :- [int 2]) (set! a a))"]]
       (spit source (emit input))
@@ -2253,12 +2260,11 @@ int main(void) {
                             :else ["i :- int rows" "j :- int cols"])
             loop-form #(str "(" op " [" outer " " % "] (visit i j))")
             local (case kind :swift "a :- Int i" (:lua :py :js) "a i" "a :- int i")
-            short (str "(" op " [" outer " :when ready :let [" local "] "
-                       inner " :while (< j a)] (visit i j))")
-            nested (str "(" op " [" outer "] (when ready (let [" local "] ("
-                        op " [" inner "] (when (not (< j a)) (break)) (visit i j)))))")]
+            short (str "(" op " [" outer " :when ready " inner " :while (< j i)] (visit i j))")
+            nested (str "(" op " [" outer "] (when ready ("
+                        op " [" inner "] (when (not (< j i)) (break)) (visit i j))))")]
         (assert (= (emit short) (emit nested)) [kind op])
-        (doseq [bad [":when" ":while" ":let" ":let x" ":let []" ":let [a]" ":unknown x"]]
+        (doseq [bad [":when" ":while" (str ":let [" local "]") ":unknown x"]]
           (assert (fails? #(emit (loop-form bad))) [kind op bad]))))))
 
 (defn csharp-tests []
@@ -2271,7 +2277,10 @@ int main(void) {
     (assert (str/includes? text "[A]\n[B, C]\nclass X"))
     (assert (str/includes? text "readonly int a, b;"))
     (assert (str/includes? text "[Out] byte[] x, scoped ref Y y"))
+    (assert (fails? #(emit "(defclass X (F :- void [] (let [x 1] (Visit x))))")))
     (assert (str/includes? text "yield break;"))
+    (assert (str/includes? (emit "(defclass X (F :- void [] (const n :- int 3)))")
+                           "const int n = 3;"))
     (assert (= (emit "(defclass X (F :- void [] (dotimes [y :- long, rows x data.Length] (Visit x y))))")
                (emit "(defclass X (F :- void []
                         (cs/for [(var y :- long 0) (< y rows) (cs/inc y)]

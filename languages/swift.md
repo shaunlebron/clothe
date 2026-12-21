@@ -25,6 +25,8 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 
 ## Types, values and bindings
 
+Use `(let x value)` for a constant and `(var x value)` for a variable.
+
 A vector holds array elements and a map holds dictionary entries. Tuple
 types require `(tuple ...)`, including labeled tuples. Quote a literal tuple
 or use `tuple` to evaluate
@@ -201,34 +203,38 @@ let ids: Set<Int> = Set<Int>()
       (tuple binding-name items))
     (identifier x)))
 
-(defn bindings [pairs mutable?]
+(defn bindings [pairs mode]
   (require-form (and (vector? pairs) (seq pairs)) "Expected Swift bindings" pairs)
   (loop [xs (seq pairs), lines []]
     (if (empty? xs)
       lines
       (let [flag? (= :var (first xs))
             [x & more] (if flag? (rest xs) xs)
+            variable? (or (= mode :var) flag? (:var (meta pairs)) (:var (meta x)))
             typed? (= :- (first more))
             values (if typed? (drop 2 more) more)
             value (first values)]
+        (require-form (not (and (= mode :let) variable?))
+                      "Use var for mutable locals" x)
         (require-form (seq values) "Expected a binding initializer" x)
         (require-form (not (and (seq? x) (= '_ value))) "Tuple binding requires a source" x)
         (recur (next values)
                (conj lines
-                     (str (if (or mutable? flag? (:var (meta pairs)) (:var (meta x))) "var " "let ")
+                     (str (if variable? "var " "let ")
                           (binding-name x)
                           (when typed? (str ": " (swift-type (second more))))
                           (when-not (= '_ value) (str " = " (expr value))))))))))
 
-(defn global [& items]
-  (let [lines (bindings (vec items) false)]
-    (require-form (= 1 (count lines)) "Expected one definition" items)
+(defn single-binding [mode & items]
+  (let [lines (bindings (vec items) mode)]
+    (require-form (= 1 (count lines)) "Expected one binding" items)
     (first lines)))
 
-(defn let-parts [items]
-  (let [mutable? (= :var (first items))
-        [pairs & forms] (if mutable? (rest items) items)]
-    [(bindings pairs mutable?) forms]))
+(defn var-statement [& items]
+  (cond
+    (common/storage-group items) (apply common/var-statement items)
+    (and (= :- (second items)) (= 3 (count items))) (apply single-binding :var (concat items ['_]))
+    :else (apply single-binding :var items)))
 
 (declare conditions)
 
@@ -239,8 +245,6 @@ let ids: Set<Int> = Set<Int>()
     (str/join "\n"
       (concat (map statement (butlast forms))
               (cond
-                (= op 'let) (let [[lines forms] (let-parts (rest tail))]
-                              (concat lines [(body forms result?)]))
                 (= op 'do) [(body (rest tail) result?)]
                 (or (not result?) (#{'return 'match 'case} op)) [(statement tail)]
                 (= op 'cond) [(body [(common/branches (rest tail))] true)]
@@ -252,9 +256,6 @@ let ids: Set<Int> = Set<Int>()
                         " else " (braces (body [no] true)))])
                 :else [(str "return " (expr tail))])))))
 
-(defn let-block [& items]
-  (let [[lines forms] (let-parts items)]
-    (str "do " (braces (str/join "\n" (conj lines (body forms false)))))))
 ```
 
 ## Argument labels and access paths
@@ -843,9 +844,9 @@ if case let text as String = item, (!text.isEmpty) {
     (:let :var)
     (mapcat (fn [x]
               (if (vector? x)
-                (bindings x (= mode :var))
+                (bindings x mode)
                 (do (require-form (simple-symbol? x) "Expected a binding name or vector" x)
-                    (bindings [x '_] (= mode :var)))))
+                    (bindings [x '_] mode))))
             items)))
 
 (defn conditions [test]
@@ -941,7 +942,7 @@ if ready {
  :metadata metadata
  :fragment fragment
  :module {'import (fn [id] (str "import " (variable id)))
-          'def (declaration global)
+          'def (declaration (partial single-binding :def))
           'swift* raw
           'deftypealias (declaration alias-decl)
           'defn (declaration functions)
@@ -958,7 +959,8 @@ if ready {
  :expressions (merge common/expressions access {'fn closure 'swift/short short-closure 'if if-value})
  :statements
  (merge common/statements
-        {'let let-block
+        {'let (partial single-binding :let)
+         'var var-statement
          'if conditional
          'when (fn [test & forms] (str "if " (conditions test) " " (block forms)))
          'while (fn [test & forms] (str "while " (conditions test) " " (block forms)))

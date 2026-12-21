@@ -150,13 +150,13 @@ argument label or attribute separate.
 
 Put a comma after each `:- type` annotation when another form follows in
 the vector. In a function signature, this separates the type from the next
-parameter. In a binding vector, it separates the type from the
-initializer. For a compound type, put the comma after the closing `)` or `]`.
+parameter. In a `dotimes` vector, it separates the index type from the
+bound. For a compound type, put the comma after the closing `)` or `]`.
 
 ```clojure
-(defn sample-at :- float [values :- [(const float) 3], i :- int]
-  (let [x :- float, (get values i)]
-    x))
+(defn visit-all :- void [values :- [(const float) 3], count :- int]
+  (dotimes [i :- int, count]
+    (visit (get values i))))
 ```
 
 Omit the comma before `]`. Commas count as whitespace in the reader.

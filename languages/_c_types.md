@@ -174,6 +174,11 @@ A pointer to an array needs parentheses around the name. See [Declarations](#dec
               {:pointer base}))]
     (reduce (fn [inner _] {:pointer inner}) t (rest (name op)))))
 
+(defn immutable [t]
+  (if (:element t)
+    (update t :element immutable)
+    (assoc (if (symbol? t) {:named t} t) :const true)))
+
 (defn binding-type [t]
   (or (type-spelling t)
       (when (simple-symbol? t) t)
@@ -185,7 +190,7 @@ A pointer to an array needs parentheses around the name. See [Declarations](#dec
           (parse t)))
       (when (const-form? t)
         (when-let [base (binding-type (second t))]
-          (assoc (if (symbol? base) {:named base} base) :const true)))))
+          (immutable base)))))
 
 (defn binding-op [t]
   (when (seq? t)
@@ -242,29 +247,22 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
 (defn callback-type [t]
   (when-let [parse (type-handler :callback)] (parse t)))
 
-(defn bindings [items form]
-  (loop [xs (seq items) pairs []]
-    (if-not xs
-      pairs
-      (let [[specs args] (if (= 'let (first form)) (split-specifiers xs) [nil xs])
-            [x spec value more] (take-binding args form)
-            [x t] (storage-type x (expand-type spec))
-            type (or (when (#{'def 'var 'let} (first form)) (callback-type t))
-                     (binding-type t) (when (#{'def 'var 'let} (first form)) (binding-op t)))]
-        (check (and (simple-symbol? x) (not (tag x)) type) "Expected a binding name and type" form)
-        (recur more (conj pairs [(vary-meta x assoc :tag type :specifiers (vec specs)) value]))))))
-
 (defn single-binding [items form]
-  (let [pairs (bindings items form)]
-    (check (= 1 (count pairs)) "Expected one binding" form)
-    (first pairs)))
+  (let [[x spec value more] (take-binding items form)
+        [x t] (storage-type x (expand-type spec))
+        storage? (#{'def 'var 'const} (first form))
+        type (or (when storage? (callback-type t))
+                 (binding-type t) (when storage? (binding-op t)))]
+    (check (empty? more) "Expected one binding" form)
+    (check (and (simple-symbol? x) (not (tag x)) type) "Expected a binding name and type" form)
+    [(vary-meta x assoc :tag type) value]))
 
 (defn value-name? [t]
   (and (simple-symbol? t) (not= 'void t)))
 
 ;; Keep declaration positions stable for signature and binding analysis.
 (defn declaration-form [form]
-  (if (and (seq? form) (#{'defn 'def 'var 'declare} (first form)))
+  (if (and (seq? form) (#{'defn 'def 'var 'const 'declare} (first form)))
     (let [[specs args] (split-specifiers (rest form))]
       (check (simple-symbol? (first args)) "Expected a declaration name" form)
       (with-meta (cons (first form) args) (assoc (meta form) :specifiers (vec specs))))

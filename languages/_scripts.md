@@ -106,8 +106,8 @@ identifier becomes `_QMARK_` or `_BANG_`.
 ## Scope and return values
 
 The final expression in a function returns its value. A final statement
-such as a loop or assignment stays a statement. `let` initializes names in
-order. Targets supply their own scope delimiters and declaration keywords.
+such as a loop or assignment stays a statement. Use the target's local
+declarations inside the loop body.
 
 ```clojure implementation
 ;; implementation
@@ -140,8 +140,8 @@ order. Targets supply their own scope delimiters and declaration keywords.
   (let [[op & xs] (when (seq? x) x)
         wrap #(with-meta % (meta x))]
     (case op
-      (let do) (do (check (> (count xs) (if (= op 'let) 1 0)) "Missing body" x)
-                   (wrap (apply list op (concat (butlast xs) [(returning (last xs))]))))
+      do (do (check (seq xs) "Missing body" x)
+             (wrap (apply list op (concat (butlast xs) [(returning (last xs))]))))
       if (do (check (= 3 (count xs)) "Expected two branches" x)
              (wrap (list 'if (first xs) (returning (second xs)) (returning (last xs)))))
       (set! set-in!) x
@@ -161,12 +161,6 @@ order. Targets supply their own scope delimiters and declaration keywords.
 (defn branch [x]
   (if (and (seq? x) (= 'do (first x))) (body (rest x)) (statement x)))
 
-(defn bindings [scope pairs & forms]
-  (check (and (vector? pairs) (even? (count pairs))) "Expected name/value pairs" *form*)
-  (scope (lines (concat (for [[x init] (partition 2 pairs)]
-                          ((get-in *dialect* [:statements 'var]) x init))
-                        [(body forms)]))))
-
 (def statements
   {'set! (fn [& args] (end (apply assignment args)))
    'set-in! #(end (assignment (list 'get-in %1 %2) %3))
@@ -179,7 +173,7 @@ order. Targets supply their own scope delimiters and declaration keywords.
 ## Iteration
 
 The [shared loop rules](_common.md#assignments-and-loops) handle nesting,
-`:let`, `:when` and `:while`. Script loops take untyped name/value pairs.
+`:when` and `:while`. Script loops take untyped name/value pairs.
 Each target supplies its own iteration order and indexing.
 
 ```clojure implementation
@@ -200,7 +194,7 @@ A script accepts definitions and executable statements in source order.
 ;; implementation
 (defn top [form]
   (check (seq? form) "Expected a definition or statement" form)
-  (check (not= 'var (first form)) "Use def for module storage" form)
+  (check (not (#{'var 'let 'const 'local} (first form))) "Use def for module storage" form)
   (if (get-in *dialect* [:module (first form)])
     (compiler/definition form)
     (statement form)))

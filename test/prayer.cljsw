@@ -13,29 +13,32 @@
                           footHalf: 1.875, footLeftY: 3.53125, footRightY: 2.21875, footThick: 1.06)")
 
   (:static at [height :- CGFloat :-> Cross]
-    (let [x (min (max (/ (log (/ height 16)) (log (/ 96 16))) 0) 1)
-          t (* x x (- 3 (* 2 x)))
-          mix (fn [a :- CGFloat, b :- CGFloat :-> CGFloat]
-                (+ a (* (- b a) t)))
-          s small l large]
-      (Cross :titleHalf (mix s.titleHalf l.titleHalf) :titleY (mix s.titleY l.titleY)
-             :beamHalf (mix s.beamHalf l.beamHalf) :beamY (mix s.beamY l.beamY)
-             :footHalf (mix s.footHalf l.footHalf) :footLeftY (mix s.footLeftY l.footLeftY)
-             :footRightY (mix s.footRightY l.footRightY) :footThick (mix s.footThick l.footThick))))
+    (let x (min (max (/ (log (/ height 16)) (log (/ 96 16))) 0) 1))
+    (let t (* x x (- 3 (* 2 x))))
+    (let mix (fn [a :- CGFloat, b :- CGFloat :-> CGFloat]
+               (+ a (* (- b a) t))))
+    (let s small)
+    (let l large)
+    (Cross :titleHalf (mix s.titleHalf l.titleHalf) :titleY (mix s.titleY l.titleY)
+           :beamHalf (mix s.beamHalf l.beamHalf) :beamY (mix s.beamY l.beamY)
+           :footHalf (mix s.footHalf l.footHalf) :footLeftY (mix s.footLeftY l.footLeftY)
+           :footRightY (mix s.footRightY l.footRightY) :footThick (mix s.footThick l.footThick)))
 
   (prop width :- CGFloat (* 2 beamHalf))
 
   (path [:-> NSBezierPath]
-    (let [mid beamHalf h (/ footThick 2) path (NSBezierPath)]
-      (path.appendRect (NSRect :x (- mid 0.5) :y 0 :width 1 :height Cross.height))
-      (path.appendRect (NSRect :x (- mid titleHalf) :y titleY :width (* 2 titleHalf) :height 1))
-      (path.appendRect (NSRect :x 0 :y beamY :width width :height 1))
-      (path.move :to (NSPoint :x (- mid footHalf) :y (- footLeftY h)))
-      (path.line :to (NSPoint :x (+ mid footHalf) :y (- footRightY h)))
-      (path.line :to (NSPoint :x (+ mid footHalf) :y (+ footRightY h)))
-      (path.line :to (NSPoint :x (- mid footHalf) :y (+ footLeftY h)))
-      (path.close)
-      path)))
+    (let mid beamHalf)
+    (let h (/ footThick 2))
+    (let path (NSBezierPath))
+    (path.appendRect (NSRect :x (- mid 0.5) :y 0 :width 1 :height Cross.height))
+    (path.appendRect (NSRect :x (- mid titleHalf) :y titleY :width (* 2 titleHalf) :height 1))
+    (path.appendRect (NSRect :x 0 :y beamY :width width :height 1))
+    (path.move :to (NSPoint :x (- mid footHalf) :y (- footLeftY h)))
+    (path.line :to (NSPoint :x (+ mid footHalf) :y (- footRightY h)))
+    (path.line :to (NSPoint :x (+ mid footHalf) :y (+ footRightY h)))
+    (path.line :to (NSPoint :x (- mid footHalf) :y (+ footLeftY h)))
+    (path.close)
+    path))
 
 (defclass Backdrop :- NSView []
   (swift* "var drawContent: (CGContext) -> Void = { _ in }")

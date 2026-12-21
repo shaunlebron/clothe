@@ -215,6 +215,10 @@ example. Preserve the cues a programmer uses to recognize the construct,
 even when another Clothe target spells it differently. Share a spelling
 when the languages agree on its meaning.
 
+Before adding a common form, check that every target already has the
+construct. An equivalent sequence of statements only shows that Clothe
+could emulate it. See [Philosophy](LANGUAGE.md#philosophy).
+
 Reader forms are local to a language. In Objective-C, `#[obj :draw]` is a
 message. In [C#](languages/csharp.md), `#[Serializable]` attaches an attribute
 to the following declaration. Both can use the same bracket reader because
@@ -331,7 +335,7 @@ Neither test needs a Sqwift checkout.
 
 [Swift](languages/swift.md) remains a fragment target. Its own signature
 vectors use Swift argument labels, and a bare binding defaults to `let`.
-Use `:var` for mutable Swift bindings, `(tuple ...)` for tuple types and
+Use `var` for mutable Swift locals, `:var` for mutable fields, `(tuple ...)` for tuple types and
 `@objc` or `@(name args...)` before an attributed declaration. Shared result-first signatures
 retain positional arguments and explicit types for calculated locals.
 Swift reads a `stride` bound once. C reads the loop bound on each iteration.

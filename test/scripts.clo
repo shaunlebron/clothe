@@ -2,11 +2,10 @@
 
 ;; The same filtering and early exit run in all three interpreters.
 (defn score [values]
-  (var total 0)
-  (doseq [value values
-          :when (> value 0)
-          :let [points (* value 2)]
-          :while (< points 10)]
+  (#?(:py set! :lua local :js let) total 0)
+  (doseq [value values :when (> value 0)]
+    (#?@(:py [set!] :lua [local :const] :js [const]) points (* value 2))
+    (when (not (< points 10)) (break))
     (set! total (+ total points)))
   total)
 

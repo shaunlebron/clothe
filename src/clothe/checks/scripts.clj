@@ -9,7 +9,8 @@
 (def examples
   {:lua
    "(defn counter [n]
-      (fn [step] (set! n (+ n step)) n))
+      (local :const increment 1)
+      (fn [step] (set! n (+ n (* increment step))) n))
     (assert (= (get [7] 1) 7))
     (def advance (counter 0))
     (def obj {:value 5 :read (fn [self] self.value)})
@@ -26,7 +27,10 @@
 
    :py
    "(import math :as m)
-    (defn scale [x [by 2]] (* x by))
+    (defn scale [x [by 2]]
+      (set! [value factor] [x by])
+      (set! value (* value factor))
+      value)
     (defn positive [items]
       (doseq [x items :when (> x 0)] (yield x)))
     (defclass Scale []
@@ -48,14 +52,14 @@
       (doseq [x items :when (> x 0)] (yield x)))
     (defn :export :async run []
       (defn pick [{:keys [v]} & rest] (+ v (get rest 0)))
-      (var pair [2 6])
-      (var [a b] pair)
+      (const pair [2 6])
+      (let [a b] pair)
       (var obj {})
       (when (nil? obj.v) (set! obj.v a))
       (when (not= (pick obj b) 8) (throw (new Error \"binding\")))
       (when (not (some? (set! obj.v 0))) (throw (new Error \"assignment\")))
       (var pixels (new Uint8Array [2 6]))
-      (var total 0)
+      (let total 0)
       (dotimes [i (count pixels)] (set! total (+ total (get pixels i))))
       (try
         (throw (new Error \"expected\"))
@@ -82,13 +86,15 @@
         (spit file (compiler/compile-source (compiler/dialect kind) code))
         (execute kind file)))
     (doseq [kind (keys runtimes)
-            bad ["(var n 1)" "(defn foo [x] (let [x] x))" "(defn foo [] (doseq [x] (run)))"
-                 "(defn foo [] (dotimes [i :- int 3] (run)))" "(defn bad [] (set! 3 4))"
-                 "(defn bad [] (get-in x [->field]))"
-                 (case kind
-                   :lua "(defn bad [] (await (run)))"
-                   :js "(defn bad [] (py/slice a 0 1))"
-                   :py "(defn bad [] (lua/call x .read))")]]
+            bad (cond-> ["(var n 1)"
+                         "(defn foo [x] (let [a x] (visit a) a))" "(defn foo [] (doseq [x] (run)))"
+                         "(defn foo [] (dotimes [i :- int 3] (run)))" "(defn bad [] (set! 3 4))"
+                         "(defn bad [] (get-in x [->field]))"
+                         (case kind
+                           :lua "(defn bad [] (await (run)))"
+                           :js "(defn bad [] (py/slice a 0 1))"
+                           :py "(defn bad [] (lua/call x .read))")]
+                  (not= kind :js) (conj "(defn bad [] (var n 1) n)"))]
       (assert (try (compiler/compile-source (compiler/dialect kind) bad) false
                    (catch clojure.lang.ExceptionInfo _ true))
               [kind bad]))))

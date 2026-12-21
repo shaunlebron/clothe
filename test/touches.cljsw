@@ -36,7 +36,7 @@
 
 (defstruct TouchesView :- NSViewRepresentable [:var touchDelegate :- TouchDelegate]
   (makeNSView [context :- Context :-> NSView]
-    (let [view (NSTouchesView)]
-      (set! view.touchDelegate touchDelegate)
-      view))
+    (let view (NSTouchesView))
+    (set! view.touchDelegate touchDelegate)
+    view)
   (updateNSView [_ view :- NSView, context :- Context]))
