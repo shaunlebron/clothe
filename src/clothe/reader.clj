@@ -137,8 +137,9 @@
   (let [scan (scanner source)
         notes (volatile! (sorted-map))
         previous (volatile! nil)
+        gaps (volatile! #{})
         ignored (volatile! [])
-        next-token (comments/collect scan notes previous)
+        next-token (comments/collect scan notes previous gaps)
         ;; Internal symbols can only be introduced by their reader forms.
         reserved (into {} (mapcat :reader-errors (vals languages)))]
     (letfn [(language [kind] (or (languages kind) {:id kind}))
@@ -203,4 +204,6 @@
                 active (reduce (fn [m [a b]]
                                  (apply dissoc m (map key (subseq m >= a <= b))))
                                @notes @ignored)]
-            (cond-> items (seq active) (vary-meta assoc ::comments/notes active))))))))
+            (if (seq active)
+              (vary-meta items assoc ::comments/notes active ::comments/gaps @gaps)
+              items)))))))

@@ -110,7 +110,9 @@ function unpack({ x, y }, data, key) {
       (= x '=) (reader/fail loc "Destructuring defaults are unsupported")
       (symbol? x) (recur more (next spans) (conj fields (with-meta [x] (first spans))))
       (empty? more) (reader/fail loc "Expected a property value")
-      :else (let [field (with-meta [x (first more)] (reader/span (first spans) (second spans)))]
+      :else (let [loc (assoc (reader/span (first spans) (second spans))
+                             ::comments/key-end (comments/end (first spans)))
+                  field (with-meta [x (first more)] loc)]
               (recur (next more) (nnext spans) (conj fields field))))))
 
 (defn element [x]

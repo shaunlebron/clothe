@@ -38,6 +38,11 @@ completed statement or declaration. Comments inside an expression can move
 above the enclosing statement. JavaScript also keeps comments with object
 fields and array elements in both patterns and values.
 
+After indentation, Clothe pads trailing comments to their original column
+with at least one space after the code. Consecutive comment lines starting
+in that column stay aligned with the first. In commented files, a blank
+line between emitted forms or comment groups keeps the groups separate.
+
 Each language can add entries to its `:readers` map. A handler receives the
 language map, the token or collected value, and the source location.
 It returns a form for the existing compiler. See [C directives](languages/c.md#reader-forms)

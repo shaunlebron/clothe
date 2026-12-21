@@ -5,24 +5,33 @@
 ;; leaving their enclosing declaration only the comments it still needs.
 (def ^:dynamic *pending* nil)
 (def ^:dynamic *prefix* nil)
+(def ^:dynamic *marker* nil)
+(def ^:dynamic *gaps* nil)
 
 (defn start [{:keys [row col]}] [row col])
 (defn end [{:keys [end-row end-col]}] [end-row end-col])
 
 ;; Anchor a trailing comment to the preceding token and a standalone
 ;; comment to the following one. Neither becomes a syntax item.
-(defn collect [scan notes previous]
+(defn collect [scan notes previous gaps]
   (fn [& [angle?]]
-    (loop [leading []]
+    (loop [leading [], trailing nil, row (:end-row @previous)]
       (let [[text loc :as token] (scan angle?)]
+        (when (and loc row (> (:row loc) (inc row)))
+          (vswap! gaps conj (start loc)))
         (if (and text (str/starts-with? text ";"))
           (let [note (assoc loc :text text)]
-            (if (= (:row loc) (:end-row @previous))
-              (let [pos (end @previous)]
-                (vswap! notes update pos (fnil conj []) (assoc note :after pos))
-                (recur leading))
-              (recur (conj leading note))))
+            (cond
+              (= (:row loc) (:end-row @previous))
+              (recur leading (assoc note :after (end @previous) :continuations []) (:row loc))
+
+              (and trailing (empty? leading) (= (:col loc) (:col trailing))
+                   (= (:row loc) (inc row)))
+              (recur leading (update trailing :continuations conj text) (:row loc))
+
+              :else (recur (conj leading note) trailing (:row loc))))
           (do
+            (when trailing (vswap! notes assoc (:after trailing) [trailing]))
             (when (seq leading)
               (vswap! notes assoc (if loc (start loc) [Long/MAX_VALUE 0]) leading))
             (vreset! previous loc)
@@ -54,18 +63,49 @@
     (vswap! *pending* #(apply dissoc % (map key entries)))
     (mapcat val entries)))
 
+(defn gap [loc]
+  (when (contains? *gaps* (start loc)) (str *marker* "\n")))
+
+(defn leading-lines [notes pad]
+  (apply str (for [note notes]
+               (str (gap note) pad (line (:text note)) "\n"
+                    (apply str (for [s (:continuations note)] (str pad (line s) "\n")))))))
+
 (defn decorate-loc [loc code pad]
-  (if-let [notes (take-span loc)]
-    (let [tail (last notes)
-          inline? (and (:after tail) (or (= (:after tail) (end loc))
-                                          (= (:after tail) (::to loc))))
-          before (if inline? (butlast notes) notes)]
-      (str (apply str (for [note before] (str pad (line (:text note)) "\n")))
+  (if-not *pending*
+    code
+    (let [notes (take-span loc)
+          tail (last notes)
+          inline? (and (:after tail)
+                       (some #{(:after tail)} [(end loc) (::to loc) (::key-end loc)]))
+          [before inside] (split-with #(< (:row %) (:row loc)) (if inline? (butlast notes) notes))]
+      (str (leading-lines before pad) (gap loc) (leading-lines inside pad)
            (if inline?
-             (str (str/replace-first code #"\n\z" "") " " (line (:text tail))
+             (str (str/replace-first code #"\n\z" "") *marker* (:row tail) ":"
                   (when (str/ends-with? code "\n") "\n"))
-             code)))
-    code))
+             code)))))
+
+(defn aligned-line [left {:keys [col text continuations]}]
+  (let [width (max (inc (count left)) (dec col))
+        spaces #(apply str (repeat % " "))]
+    (str left (spaces (- width (count left))) (line text)
+         (apply str (for [s continuations] (str "\n" (spaces width) (line s)))))))
+
+;; Wait for enclosing blocks to finish indenting. A Python function and
+;; its last statement can end on the same line, each with its own comment.
+(defn align [code notes]
+  (let [by-row (into {} (map (juxt :row identity)) (mapcat val notes))
+        marker (re-pattern (str *marker* "(\\d+):"))
+        marked-line (re-pattern (str "(?m)^[^\\n]*" *marker* "[^\\n]*$"))
+        blank (re-pattern (str "(?m)^(?:[ \t]*\n)*[ \t]*" *marker* "\n"))]
+    (-> code
+        (str/replace blank "\n")
+        (str/replace (str *marker* "\n") "")
+        (str/replace marked-line
+          (fn [s]
+            (let [left (str/replace s marker "")
+                  notes (map #(by-row (parse-long (second %))) (re-seq marker s))]
+              (str/join "\n" (map aligned-line (cons left (repeat "")) notes))))))))
 
 (defn decorate
   ([form code] (decorate form code ""))
@@ -74,11 +114,12 @@
 (defn render [dialect forms emit]
   (if-let [notes (::notes (meta forms))]
     (binding [*prefix* (:comment dialect "//")
-              *pending* (volatile! notes)]
+              *pending* (volatile! notes)
+              *marker* (str (random-uuid))
+              *gaps* (::gaps (meta forms))]
       (let [code (emit)
             ;; The namespace has no emitted form. Keep its comments up front.
             [before after] (split-with #(< (:row %) (or (:row (meta (first forms))) 1))
-                                       (mapcat val @*pending*))
-            lines #(apply str (for [note %] (str (line (:text note)) "\n")))]
-        (str (lines before) code (lines after))))
+                                       (mapcat val @*pending*))]
+        (align (str (leading-lines before "") code (leading-lines after "")) notes)))
     (emit)))
