@@ -7,6 +7,7 @@ C builds on [common forms](_common.md) and [C-family types](_c_types.md). Each b
 (ns clothe.c
   "Direct C-family translations. Each block carries its own scope and indentation."
   (:require [babashka.fs :as fs]
+            [clothe.comments :as comments]
             [clothe.reader :as reader]
             [clothe.syntax :as s :refer [check check-fresh identifier]]
             [clothe.c-types :as types :refer [declaration specifiers tag type-name]]
@@ -611,7 +612,7 @@ int choose(int visible) {
     (str "#line " row " " (pr-str (str file)) "\n")))
 
 (defn line [source code]
-  (str (line-directive *file-path* source) *pad* code "\n"))
+  (comments/decorate source (str (line-directive *file-path* source) *pad* code "\n") *pad*))
 
 (defn body [forms result-name]
   (loop [env *env*, [form & more :as remaining] (mapcat types/declaration-forms forms), lines []]
@@ -635,7 +636,7 @@ int choose(int visible) {
                 (#{'var 'const} op)
                 (let [[x code] (storage form)] [x (line form code)])
 
-                :else [nil (line form (statement form))]))]
+                :else [nil (line form (clothe/statement-code form))]))]
         (recur (if x (conj env x) env) more (conj lines code))))))
 
 (defn function [f sep result params & forms]

@@ -49,8 +49,8 @@ in vec2 uv;
   (or (re-find #"^#version [^\n]*\n" code) ""))
 
 (defn standalone [code _]
-  (let [version (version-line code)]
-    (str version output/banner (subs code (count version)))))
+  (let [[_ comments version] (re-find #"^((?://[^\n]*\n)*)(#version [^\n]*\n)" code)]
+    (str version output/banner comments (subs code (+ (count comments) (count version))))))
 
 (defn previous-output? [code _]
   (output/generated? (subs code (count (version-line code)))))

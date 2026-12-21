@@ -1,6 +1,7 @@
 (ns clothe.compile
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
+            [clothe.comments :as comments]
             [clothe.output :as output]
             [clothe.reader :as reader]
             [clothe.spec :as spec]
@@ -42,7 +43,7 @@
     (:literal *dialect*) ((:literal *dialect*) x)
     :else (throw (ex-info "Expected an expression" {:form x}))))
 
-(defn statement [form]
+(defn statement-code [form]
   (require-form (seq? form) "Expected a statement" form)
   (if-let [handler (get-in *dialect* [:statements (first form)])]
     (emit-handler handler form)
@@ -50,17 +51,24 @@
       (when-let [validate (:check-call *dialect*)] (validate form))
       (str value (:end *dialect*)))))
 
+(defn statement [form]
+  (comments/decorate form (statement-code form)))
+
 (defn definition [form]
   (let [handler (when (seq? form) (get-in *dialect* [:module (first form)]))]
     (require-form handler "Expected a definition" form)
-    (emit-handler handler form)))
+    (let [result (emit-handler handler form)]
+      (if (map? result)
+        (update result :code #(comments/decorate form %))
+        (comments/decorate form result)))))
 
 (defn compile-forms [dialect forms]
   (require-form (seq forms) "Expected a definition" forms)
   (binding [*dialect* dialect]
-    (if-let [fragment (:fragment dialect)]
-      (fragment forms)
-      (str (str/join "\n\n" (map definition forms)) "\n"))))
+    (comments/render dialect forms
+      #(if-let [fragment (:fragment dialect)]
+         (fragment forms)
+         (str (str/join "\n\n" (map definition forms)) "\n")))))
 
 ;; Dialects are trusted compiler code. Only the source goes through the data reader.
 (defn language-file [name] (fs/file spec/root "languages" name))
@@ -98,7 +106,7 @@
 
 (defn emit [kind forms options]
   (binding [*dialect* (dialect kind)]
-    (syntax/emit-forms *dialect* forms options)))
+    (comments/render *dialect* forms #(syntax/emit-forms *dialect* forms options))))
 
 (defn compile-module [module filename options]
   (syntax/compile-module (keys dialects) emit module filename options))

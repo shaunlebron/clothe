@@ -9,6 +9,7 @@ the function name. The compiler adds no runtime imports.
 ;; implementation
 (ns clothe.javascript
   (:require [clojure.string :as str]
+            [clothe.comments :as comments]
             [clothe.common :as common]
             [clothe.compile :refer [*form* expr statement]]
             [clothe.reader :as reader]
@@ -103,13 +104,14 @@ function unpack({ x, y }, data, key) {
 ```clojure implementation
 ;; implementation
 (defn read-object [_ items loc]
-  (loop [[x & more :as xs] items, fields []]
+  (loop [[x & more :as xs] items, spans (::reader/locations (meta items)), fields []]
     (cond
       (empty? xs) {::fields fields}
       (= x '=) (reader/fail loc "Destructuring defaults are unsupported")
-      (symbol? x) (recur more (conj fields [x]))
+      (symbol? x) (recur more (next spans) (conj fields (with-meta [x] (first spans))))
       (empty? more) (reader/fail loc "Expected a property value")
-      :else (recur (next more) (conj fields [x (first more)])))))
+      :else (let [field (with-meta [x (first more)] (reader/span (first spans) (second spans)))]
+              (recur (next more) (nnext spans) (conj fields field))))))
 
 (defn element [x]
   (if (and (simple-symbol? x) (str/starts-with? (name x) "..."))
@@ -126,14 +128,23 @@ function unpack({ x, y }, data, key) {
     (or (string? x) (reader/numeric-literal? x)) (expr x)
     :else (check false "Expected a property name or computed key" *form*)))
 
-(defn object-text [fields]
-  (if (empty? fields)
-    "{}"
-    (str "{ " (s/comma
-                (for [[x & value] fields]
-                  (if value
-                    (str (property-key x) ": " (expr (first value)))
-                    (element x)))) " }")))
+(defn property [[x & value]]
+  (if value
+    (str (property-key x) ": " (expr (first value)))
+    (element x)))
+
+;; Put the comma before a trailing comment. Rest bindings forbid a final comma.
+(defn collection-text [open close gap items spans emit]
+  (cond
+    (empty? items) (str open close)
+    (some comments/in-span spans)
+    (let [lines (map-indexed
+                  (fn [i item]
+                    (comments/decorate-loc (nth spans i)
+                      (str (emit item) (when (< i (dec (count items))) ",")) ""))
+                  items)]
+      (str open "\n" (s/indent (s/lines lines)) "\n" close))
+    :else (str open gap (s/comma (map emit items)) gap close)))
 
 ;; Computed keys are expressions. Only the field targets are patterns.
 (defn check-pattern [x]
@@ -149,8 +160,8 @@ function unpack({ x, y }, data, key) {
 
 (defn literal [x]
   (cond
-    (vector? x) (str "[" (s/comma (map element x)) "]")
-    (::fields x) (object-text (::fields x))
+    (vector? x) (collection-text "[" "]" "" x (::reader/locations (meta x)) element)
+    (::fields x) (collection-text "{" "}" " " (::fields x) (mapv meta (::fields x)) property)
     (nil? x) "null"
     (keyword? x) (pr-str (name x))
     (string? x) (pr-str x)
@@ -267,6 +278,7 @@ for (const [name, value] of Object.entries(settings)) {
   {:id :js
    :end ";"
    :binding binding-name
+   :item-locations #{"{" "["}
    :readers {"{" read-object}
    :literal literal
    :expressions expressions

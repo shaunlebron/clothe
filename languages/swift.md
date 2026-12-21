@@ -6,8 +6,9 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 ;; implementation
 (ns clothe.swift
   (:require [clojure.string :as str]
+            [clothe.comments :as comments]
             [clothe.common :as common :refer [block braces identifier type-name]]
-            [clothe.compile :refer [expr require-form statement definition *form* *dialect*]]
+            [clothe.compile :refer [expr require-form statement statement-code definition *form* *dialect*]]
             [clothe.reader :as reader]))
 ```
 
@@ -254,7 +255,7 @@ let ids: Set<Int> = Set<Int>()
                   (require-form (= 4 (count tail)) "Expected two result branches" tail)
                   [(str "if " (conditions test) " " (braces (body [yes] true))
                         " else " (braces (body [no] true)))])
-                :else [(str "return " (expr tail))])))))
+                :else [(comments/decorate tail (str "return " (expr tail)))])))))
 
 ```
 
@@ -477,7 +478,7 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
 
 (defn short-closure [form]
   (binding [*short?* true]
-    (str "{ " (statement form) " }")))
+    (str "{ " (statement-code form) " }")))
 
 (defn capture [entry]
   (if (vector? entry)
@@ -499,7 +500,7 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
         lines (cond
                 result (body forms (not (#{"Void" "()"} result)))
                 (next forms) (body forms false)
-                (and (seq? item) (get-in *dialect* [:statements (first item)])) (statement item)
+                (and (seq? item) (get-in *dialect* [:statements (first item)])) (statement-code item)
                 :else (expr item))]
     (let [prefix (when (seq header) (str " " (str/trim header) " in"))]
       (if (str/includes? lines "\n")
@@ -919,12 +920,12 @@ if ready {
   (str (str/join "\n\n"
          (for [form forms]
            (cond
-             (not (seq? form)) (expr form)
+             (not (seq? form)) (comments/decorate form (expr form))
              (get-in *dialect* [:module (first form)]) (definition form)
              (and (#{'if 'cond} (first form))
                   (some (complement seq?) (if (= 'if (first form))
                                             (drop 2 form)
-                                            (take-nth 2 (drop 2 form))))) (expr form)
+                                            (take-nth 2 (drop 2 form))))) (comments/decorate form (expr form))
              :else (statement form))))
        "\n"))
 

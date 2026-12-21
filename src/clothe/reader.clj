@@ -1,6 +1,7 @@
 (ns clothe.reader
   "Read Clothe source as data. No evaluation or user-defined reader macros."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [clothe.comments :as comments]))
 
 (defrecord NativeString [prefix text])
 (defn native-string? [x] (instance? NativeString x))
@@ -42,7 +43,7 @@
                 (while (.find breaks)
                   (vswap! row inc)
                   (vreset! line-start (+ start (.end breaks))))))
-            (if (re-find #"^[\s,;]" text)
+            (if (re-find #"^[\s,]" text)
               (recur)
               [text (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start)))])))))))
 
@@ -108,7 +109,7 @@
   (case open
     ("#?(" "#?@(") items
     "(" (with-meta (apply list items) loc)
-    "[" (with-meta items loc)
+    "[" (vary-meta items merge loc)
     "{" (if (get-in language [:readers open])
           (read-extension language open items loc)
           (do
@@ -133,7 +134,11 @@
       [])))
 
 (defn read-forms [languages source output]
-  (let [next-token (scanner source)
+  (let [scan (scanner source)
+        notes (volatile! (sorted-map))
+        previous (volatile! nil)
+        ignored (volatile! [])
+        next-token (comments/collect scan notes previous)
         ;; Internal symbols can only be introduced by their reader forms.
         reserved (into {} (mapcat :reader-errors (vals languages)))]
     (letfn [(language [kind] (or (languages kind) {:id kind}))
@@ -163,12 +168,20 @@
                   (with-meta x (merge (meta x) (span loc (or (meta x) end)) attrs)))
                 :else (atom-value (language kind) reserved text loc)))
             (append-form [kind items [text loc :as token]]
-              (if (#{"#?(" "#?@("} text)
-                (into items (select-branch kind text (group kind text loc) loc))
-                (conj items (form kind token))))
+              (let [out (if (#{"#?(" "#?@("} text)
+                          (let [branch (select-branch kind text (group kind text loc) loc)]
+                            (into items (comments/selected branch loc @previous)))
+                          (conj items (form kind token)))]
+                ;; Some readers need spans even for keywords, strings and nil.
+                (if (::locations (meta items))
+                  (vary-meta out update ::locations into
+                             (for [i (range (count items) (count out))]
+                               (or (meta (nth out i)) (span loc @previous))))
+                  out)))
             (group [kind open start]
-              (let [close (closing open)]
-                (loop [items []]
+              (let [close (closing open)
+                    track? (contains? (:item-locations (language kind)) open)]
+                (loop [items (if track? (with-meta [] {::locations []}) []), branch-start nil]
                   (let [[text loc :as token] (next-token (= open "#<"))]
                     (cond
                       (nil? token) (fail start (str "Unclosed " open ", expected " close))
@@ -178,9 +191,16 @@
                       :else
                       ;; Each branch value belongs to the immediately preceding output key.
                       (let [branch? (and (#{"#?(" "#?@("} open) (odd? (count items)))
-                            child (if branch? (peek items) kind)]
-                        (recur (append-form child items token))))))))]
+                            child (if branch? (peek items) kind)
+                            items (append-form child items token)]
+                        (when (and branch? (not= child kind))
+                          (vswap! ignored conj [branch-start (comments/end @previous)]))
+                        (recur items (when-not branch? (comments/start loc)))))))))]
       (loop [forms []]
         (if-let [token (next-token)]
           (if (= output ::header) [(form output token)] (recur (append-form output forms token)))
-          (read-items (language output) forms))))))
+          (let [items (read-items (language output) forms)
+                active (reduce (fn [m [a b]]
+                                 (apply dissoc m (map key (subseq m >= a <= b))))
+                               @notes @ignored)]
+            (cond-> items (seq active) (vary-meta assoc ::comments/notes active))))))))

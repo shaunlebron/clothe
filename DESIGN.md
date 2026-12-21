@@ -28,6 +28,16 @@ and conditional branches. It reads the namespace first to find the outputs.
 While reading a body, each `#?` or `#?@` branch temporarily switches to the
 language named by its key.
 
+Clothe keeps line comments in generated code. Start a comment with one or
+more semicolons. Python emits `#`, Lua emits `--` and the other targets
+emit `//`. Only comments from selected reader branches survive.
+
+The reader stores comments separately so they never count as arguments or
+change the final value of a function. A trailing comment follows the
+completed statement or declaration. Comments inside an expression can move
+above the enclosing statement. JavaScript also keeps comments with object
+fields and array elements in both patterns and values.
+
 Each language can add entries to its `:readers` map. A handler receives the
 language map, the token or collected value, and the source location.
 It returns a form for the existing compiler. See [C directives](languages/c.md#reader-forms)
