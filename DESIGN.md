@@ -219,6 +219,12 @@ Before adding a common form, check that every target already has the
 construct. An equivalent sequence of statements only shows that Clothe
 could emulate it. See [Philosophy](LANGUAGE.md#philosophy).
 
+When a target uses the same spelling to take a value apart and put it
+back together, use one emitter for both. For example, [JavaScript
+patterns](languages/javascript.md#objects-and-destructuring) and literals
+share one translation. Check binding restrictions separately. Clothe
+omits destructuring defaults so every pattern can also construct a value.
+
 Reader forms are local to a language. In Objective-C, `#[obj :draw]` is a
 message. In [C#](languages/csharp.md), `#[Serializable]` attaches an attribute
 to the following declaration. Both can use the same bracket reader because

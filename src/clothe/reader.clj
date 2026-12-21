@@ -109,11 +109,13 @@
     ("#?(" "#?@(") items
     "(" (with-meta (apply list items) loc)
     "[" (with-meta items loc)
-    "{" (do
-          (when (odd? (count items)) (fail loc "Expected a value for each map key"))
-          (let [result (apply array-map items)]
-            (when-not (= (count items) (* 2 (count result))) (fail loc "Duplicate map key"))
-            (with-meta result loc)))
+    "{" (if (get-in language [:readers open])
+          (read-extension language open items loc)
+          (do
+            (when (odd? (count items)) (fail loc "Expected a value for each map key"))
+            (let [result (apply array-map items)]
+              (when-not (= (count items) (* 2 (count result))) (fail loc "Duplicate map key"))
+              (with-meta result loc))))
     (read-extension language open items loc)))
 
 (defn span [start end]

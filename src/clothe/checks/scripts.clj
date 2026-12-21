@@ -51,9 +51,22 @@
    "(defn :export :generator positive [items]
       (doseq [x items :when (> x 0)] (yield x)))
     (defn :export :async run []
-      (defn pick [{:keys [v]} & rest] (+ v (get rest 0)))
+      (defn pick [{v} ...rest] (+ v (get rest 0)))
       (const pair [2 6])
       (let [a b] pair)
+      (const key \"x\")
+      (const data {:x a :y b :keys [a b] :items [a b]})
+      (const {[key] left :items [head ...tail] ...others} data)
+      (const {:keys [first second]} data)
+      (const copy {left head ...others [key] first :items [head ...tail]})
+      (when (or (not= copy.left 2) (not= copy.x 2) (not= copy.y 6)
+                (not= second 6) (not= (get copy.items 1) 6))
+        (throw (new Error \"object fields\")))
+      (set! {:x b :y a} data)
+      (when (or (not= a 6) (not= b 2)) (throw (new Error \"assignment pattern\")))
+      (set! [a b] pair)
+      (doseq [{:items [x y]} [data]]
+        (when (not= (+ x y) 8) (throw (new Error \"loop pattern\"))))
       (var obj {})
       (when (nil? obj.v) (set! obj.v a))
       (when (not= (pick obj b) 8) (throw (new Error \"binding\")))
@@ -63,7 +76,9 @@
       (dotimes [i (count pixels)] (set! total (+ total (get pixels i))))
       (try
         (throw (new Error \"expected\"))
-        (catch err (console.log (await (Promise.resolve total))))))
+        (catch {message}
+          (when (not= message \"expected\") (throw (new Error \"catch pattern\")))
+          (console.log (await (Promise.resolve total))))))
     (run)"})
 
 (defn execute [kind path]
@@ -73,7 +88,44 @@
         (assert (= "8\n" (:out result)) [kind (:out result)]))
       (println "Skipping native execution, missing" runtime))))
 
+(defn object-tests []
+  (let [source "(def item #?(:js {x y z} :py {x y} :lua {x y}))"
+        emit #(compiler/compile-source (compiler/dialect %1) %2)]
+    (assert (= "let item = { x, y, z };\n" (emit :js source)))
+    (assert (= "item = {x: y}\n" (emit :py source)))
+    (assert (= "local item = {[x] = y}\n" (emit :lua source)))
+    (doseq [kind [:py :lua]]
+      (assert (try (emit kind "(def item {x y z})") false
+                   (catch clojure.lang.ExceptionInfo _ true))))
+    (doseq [[form js] [["{x y}" "{ x, y }"]
+                       ["{:x left}" "{ x: left }"]
+                       ["{a b :c d}" "{ a, b, c: d }"]
+                       ["[head ...tail]" "[head, ...tail]"]
+                       ["{x ...others}" "{ x, ...others }"]
+                       ["{[key] value}" "{ [key]: value }"]
+                       ["{:pos [x {y}]}" "{ pos: [x, { y }] }"]]]
+      (assert (= (str "let " js " = data;\nlet copy = " js ";\n")
+                 (emit :js (str "(def " form " data) (def copy " form ")")))
+              form))
+    (doseq [code ["(def {x = 0} data)"
+                  "(defn f [] (const [x = 0] data))"
+                  "(defn f [{:pos [(set! x 0)]}] x)"
+                  "(defn f [] (set! {:x (= left 0)} data))"
+                  "(doseq [{x = 0} rows] (visit x))"
+                  "(try (run) (catch {message = nil} (log message)))"]]
+      (assert (try (emit :js code) false
+                   (catch clojure.lang.ExceptionInfo e
+                     (.startsWith (ex-message e) "Destructuring defaults are unsupported")))
+              code))
+    (assert (= "let { [(a === b)]: x } = data;\nlet copy = { ok: (a === b), xs: [(x = 0)] };\n"
+               (emit :js "(def {[(= a b)] x} data) (def copy {:ok (= a b) :xs [(set! x 0)]})")))
+    (doseq [pattern ["{:x}" "{[] x}" "{[a b] x}" "[...]" "{...}"]]
+      (assert (try (emit :js (str "(defn f [] (const " pattern " data))")) false
+                   (catch clojure.lang.ExceptionInfo _ true))
+              pattern))))
+
 (defn check! [dir]
+  (object-tests)
   (let [dest (fs/create-dirs (fs/path dir "scripts"))
         source (fs/file spec/root "test/scripts.clo")]
     (spit (fs/file dest "package.json") "{\"type\":\"module\"}")

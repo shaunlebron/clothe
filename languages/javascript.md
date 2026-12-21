@@ -8,8 +8,10 @@ the function name. The compiler adds no runtime imports.
 ```clojure implementation
 ;; implementation
 (ns clothe.javascript
-  (:require [clothe.common :as common]
+  (:require [clojure.string :as str]
+            [clothe.common :as common]
             [clothe.compile :refer [*form* expr statement]]
+            [clothe.reader :as reader]
             [clothe.scripts :as s]
             [clothe.syntax :refer [check]]))
 ```
@@ -17,14 +19,16 @@ the function name. The compiler adds no runtime imports.
 ## Table of Contents
 
 - [Modules and callbacks](#modules-and-callbacks)
+- [Objects and destructuring](#objects-and-destructuring)
 - [Browser interop](#browser-interop)
 - [Loops and statements](#loops-and-statements)
 
 ## Modules and callbacks
 
-Use vectors for array unpacking and `{:keys [a b]}` for object fields.
-Function parameters accept a final `& rest` binding. A nested `defn`
-creates a local function.
+Use vectors for arrays and braces for objects. A bare property name
+is shorthand. A keyword or a computed key in brackets takes the next
+form as its value or binding. Patterns nest. Put `...rest` last in a
+binding or parameter list. A nested `defn` creates a local function.
 
 Use a name for a namespace import or a vector for named imports. An
 anonymous `fn` emits an arrow function with an implicit final return.
@@ -55,21 +59,107 @@ window.flexMinecraft = renderer.compositor(() => {
     (check (and (every? allowed mods) (= (count mods) (count (set mods))))
            "Invalid declaration modifiers" *form*)
     [(set mods) tail]))
+```
+
+## Objects and destructuring
+
+JavaScript reads braces as ordered fields. Arrays and objects emit the
+same text on either side of `=`. JavaScript interprets `...` as rest in
+a pattern and spread in a value. It checks where rest is allowed.
+
+Every supported destructuring pattern can also construct a value.
+Clothe deliberately omits defaults such as `{x = 0}` because JavaScript
+only accepts that shorthand in a pattern. Bind the field first, then
+choose a fallback with `(if (= width undefined) 100 width)`. This preserves
+`null`, `false` and `0`.
+
+A bare name selects a field with that name.
+Write `{[key] value}` when the key comes from an expression. The name
+`keys` has no special meaning, so `{:keys [x y]}` unpacks the array
+stored in the property `keys` when used as a binding.
+
+```clojure input
+;; input
+(defn unpack [{x y} data key]
+  (const {:x left} data)
+  (let {a b :c d} data)
+  (var [head ...tail] data.items)
+  (const {id ...others} data)
+  (const {[key] value} data)
+  {x y left a b :c d :items [head ...tail] id ...others [key] value})
+```
+```javascript output
+// output
+function unpack({ x, y }, data, key) {
+    const { x: left } = data;
+    let { a, b, c: d } = data;
+    var [head, ...tail] = data.items;
+    const { id, ...others } = data;
+    const { [key]: value } = data;
+    return { x, y, left, a, b, c: d, items: [head, ...tail], id, ...others, [key]: value };
+}
+```
+
+```clojure implementation
+;; implementation
+(defn read-object [_ items loc]
+  (loop [[x & more :as xs] items, fields []]
+    (cond
+      (empty? xs) {::fields fields}
+      (= x '=) (reader/fail loc "Destructuring defaults are unsupported")
+      (symbol? x) (recur more (conj fields [x]))
+      (empty? more) (reader/fail loc "Expected a property value")
+      :else (recur (next more) (conj fields [x (first more)])))))
+
+(defn element [x]
+  (if (and (simple-symbol? x) (str/starts-with? (name x) "..."))
+    (let [target (subs (name x) 3)]
+      (check (seq target) "Expected a name after ..." *form*)
+      (str "..." (s/path (symbol target))))
+    (expr x)))
+
+(defn property-key [x]
+  (cond
+    (vector? x) (do (check (= 1 (count x)) "Expected one computed key" *form*)
+                    (str "[" (expr (first x)) "]"))
+    (keyword? x) (if (re-matches #"[A-Za-z_]\w*" (name x)) (name x) (expr x))
+    (or (string? x) (reader/numeric-literal? x)) (expr x)
+    :else (check false "Expected a property name or computed key" *form*)))
+
+(defn object-text [fields]
+  (if (empty? fields)
+    "{}"
+    (str "{ " (s/comma
+                (for [[x & value] fields]
+                  (if value
+                    (str (property-key x) ": " (expr (first value)))
+                    (element x)))) " }")))
+
+;; Computed keys are expressions. Only the field targets are patterns.
+(defn check-pattern [x]
+  (cond
+    (vector? x) (doseq [item x] (check-pattern item))
+    (::fields x) (doseq [field (::fields x)] (check-pattern (peek field)))
+    :else (check (not (or (= x '=) (and (seq? x) (#{'= 'set!} (first x)))))
+                 "Destructuring defaults are unsupported" x)))
 
 (defn binding-name [x]
+  (check-pattern x)
+  (if (or (vector? x) (::fields x)) (expr x) (s/id x)))
+
+(defn literal [x]
   (cond
-    (vector? x) (str "[" (s/names x) "]")
-    (map? x) (do (check (and (= #{:keys} (set (keys x))) (vector? (:keys x)))
-                        "Expected {:keys [names]}" *form*)
-                 (str "{ " (s/names (:keys x)) " }"))
-    :else (s/id x)))
+    (vector? x) (str "[" (s/comma (map element x)) "]")
+    (::fields x) (object-text (::fields x))
+    (nil? x) "null"
+    (keyword? x) (pr-str (name x))
+    (string? x) (pr-str x)
+    :else (check false "Invalid JavaScript literal" *form*)))
 
 (defn parameters [params]
-  (check (vector? params) "Expected a parameter vector" *form*)
-  (let [[fixed tail] (split-with #(not= '& %) params)]
-    (check (or (empty? tail) (= 2 (count tail))) "Expected a final rest name" *form*)
-    (s/comma (concat (map binding-name fixed)
-                     (when (seq tail) [(str "..." (s/id (second tail)))])))))
+  (check (vector? params) "Expected function parameters" *form*)
+  (check-pattern params)
+  (s/comma (map element params)))
 
 (defn function-text [& items]
   (let [[mods [n params & forms]] (flags #{:export :async :generator} items)]
@@ -117,12 +207,18 @@ export async function pixels(url) {
 
 ```clojure implementation
 ;; implementation
+(defn assignment [target & args]
+  (if (or (vector? target) (::fields target))
+    (do (check (= 1 (count args)) "Expected one assignment value" *form*)
+        (str (binding-name target) " = " (expr (first args))))
+    (apply s/assignment target args)))
+
 (def expressions
   (merge s/expressions
     (select-keys common/expressions '[and or not if bit-and bit-or bit-shift-left bit-shift-right])
     {'= (common/binary "===") 'not= (common/binary "!==")
      'fn arrow
-     'set! (fn [& args] (str "(" (apply s/assignment args) ")"))
+     'set! (fn [& args] (str "(" (apply assignment args) ")"))
      'nil? #(str "(" (expr %) " == null)")
      'some? #(str "(" (expr %) " != null)")
      'new (fn [x & args] (str "new " (s/path x) (s/args args)))
@@ -160,7 +256,7 @@ for (const [name, value] of Object.entries(settings)) {
   (let [[main handler cleanup] (s/clauses xs)]
     (str "try " (common/block main)
          (when handler
-           (str " catch (" (s/id (first handler)) ") " (common/block (rest handler))))
+           (str " catch (" (binding-name (first handler)) ") " (common/block (rest handler))))
          (when cleanup (str " finally " (common/block cleanup))))))
 
 (defn conditional [test yes no]
@@ -171,12 +267,16 @@ for (const [name, value] of Object.entries(settings)) {
   {:id :js
    :end ";"
    :binding binding-name
-   :literal (partial s/literal "null" "[" "]" #(str "[" %1 "]: " %2))
+   :readers {"{" read-object}
+   :literal literal
    :expressions expressions
    :module {'import import-module 'defn function-text 'def global}
    :statements
    (merge s/statements
-     {'defn function-text
+     {'set! (fn [target & args]
+              (let [code (apply assignment target args)]
+                (str (if (::fields target) (str "(" code ")") code) ";")))
+      'defn function-text
       'var (partial s/local "var ")
       'const (partial s/local "const ")
       'let (partial s/local "let ")
