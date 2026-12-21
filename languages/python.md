@@ -39,7 +39,7 @@ arguments. A vector parameter supplies a default value.
 from pathlib import Path
 import math
 def read_text(path, encoding="utf-8"):
-    return Path(path).read_text(encoding=encoding)
+  return Path(path).read_text(encoding=encoding)
 ```
 
 ```clojure implementation
@@ -96,7 +96,7 @@ and a single `py/spread` rest target per level.
 ```python output
 # output
 def positives(values):
-    return [(x * x) for x in values if (x > 0)]
+  return [(x * x) for x in values if (x > 0)]
 ```
 
 ```clojure implementation
@@ -173,9 +173,9 @@ Python's assignment expression. `py/floor-div` rounds down.
 ```python output
 # output
 class Scale():
-    @classmethod
-    def half(cls, n):
-        return (n // 2)
+  @classmethod
+  def half(cls, n):
+    return (n // 2)
 ```
 
 ```clojure implementation
@@ -197,9 +197,9 @@ class Scale():
 ```python output
 # output
 def dimensions(path):
-    with path.open("rb") as image:
-        width, height = map(int, image.readline().split())
-    return (width, height)
+  with path.open("rb") as image:
+    width, height = map(int, image.readline().split())
+  return (width, height)
 ```
 
 ```clojure implementation

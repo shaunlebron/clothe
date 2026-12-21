@@ -109,7 +109,7 @@ Start with a function that takes an array and an index.
 ```c output
 // output
 float sample_at(const float values[3], int i) {
-    return values[i];
+  return values[i];
 }
 ```
 
@@ -191,13 +191,13 @@ Here is the C output. The [checks](src/clothe/check.clj) compare it with the sou
 ```c output
 // output
 int choose(int x) {
-    int y;
-    if (x > 0) {
-        y = (x * x);
-    } else {
-        y = x;
-    }
-    return ((y < 0) ? (-y) : y);
+  int y;
+  if (x > 0) {
+    y = (x * x);
+  } else {
+    y = x;
+  }
+  return ((y < 0) ? (-y) : y);
 }
 ```
 

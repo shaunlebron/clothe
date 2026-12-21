@@ -100,9 +100,9 @@ can share a type. Use `:init` for a single field initializer.
 ```csharp output
 // output
 class Sample {
-    readonly int width, height;
-    [DllImport("Camera")]
-    static extern void Read([In] byte[] data, out Frame frame);
+  readonly int width, height;
+  [DllImport("Camera")]
+  static extern void Read([In] byte[] data, out Frame frame);
 }
 ```
 
@@ -246,7 +246,7 @@ the bound on each iteration. Use `cs/for` for other starts, tests or steps.
 ```csharp output
 // output
 for (int i = 0; (i < 6); i++) {
-    RenderFace(i);
+  RenderFace(i);
 }
 ```
 
@@ -262,11 +262,11 @@ A `doseq` binding can infer its type or specify one with `:-`.
 ```csharp output
 // output
 foreach (var row in rows) {
-    if (row.Visible) {
-        foreach (Item item in row.Items) {
-            Visit(item);
-        }
+  if (row.Visible) {
+    foreach (Item item in row.Items) {
+      Visit(item);
     }
+  }
 }
 ```
 
@@ -283,7 +283,7 @@ yield return null;
 ;; implementation
 (defn block [lines]
   (str "{\n" (apply str (for [line lines, part (str/split-lines line)]
-                         (str "    " part "\n"))) "}"))
+                         (str common/indent-unit part "\n"))) "}"))
 
 (defn body [forms] (block (map statement forms)))
 (defn branch [x] (if (and (seq? x) (= 'do (first x))) (body (rest x)) (body [x])))
@@ -368,10 +368,10 @@ the signature with a semicolon for extern and partial methods.
 ```csharp output
 // output
 class Camera {
-    public bool Enabled { get { return player.enabled; } set { player.enabled = value; } }
-    public void Draw(ref readonly Frame frame) {
-        Render(frame);
-    }
+  public bool Enabled { get { return player.enabled; } set { player.enabled = value; } }
+  public void Draw(ref readonly Frame frame) {
+    Render(frame);
+  }
 }
 ```
 
@@ -419,9 +419,9 @@ class Camera {
 ```csharp output
 // output
 namespace UnityFlex {
-    struct Frame {
-        internal float degrees, pitch, blend;
-    }
+  struct Frame {
+    internal float degrees, pitch, blend;
+  }
 }
 ```
 

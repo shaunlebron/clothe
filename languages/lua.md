@@ -87,14 +87,14 @@ an immutable binding on Lua 5.4 or later.
 ```lua output
 -- output
 function check_swim()
-    local start = os.clock()
-    return function()
-        if ((os.clock() - start) < 2) then
-            return 1
-        else
-            return 6
-        end
+  local start = os.clock()
+  return function()
+    if ((os.clock() - start) < 2) then
+      return 1
+    else
+      return 6
     end
+  end
 end
 ```
 
@@ -138,9 +138,9 @@ binding. A vector captures results from an explicit iterator such as
 ```lua output
 -- output
 for index, angle in ipairs(angles) do
-    if (angle > 0) then
-        print(index, angle)
-    end
+  if (angle > 0) then
+    print(index, angle)
+  end
 end
 ```
 

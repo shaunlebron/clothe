@@ -1338,7 +1338,7 @@ int main(void) {
                    "(defn f :- int []\n ;; inside\n 1)")
             code (compiler/compile-source dialect (str ";; head\r\n" form " ; tail\n;; end"))]
         (assert (str/starts-with? code (str prefix " head\n")) code)
-        (assert (str/includes? code (str "    " prefix " inside\n")) code)
+        (assert (str/includes? code (str "  " prefix " inside\n")) code)
         (assert (str/ends-with? code (str " " prefix " tail\n" prefix " end\n")) code))))
   (let [module (compiler/read-module
                  ";; file
@@ -1359,19 +1359,19 @@ int main(void) {
                 "# file\na = 1\n# shared\n# python\nb = 3\n# other\nprint(a)\n"] outputs) outputs))
   (let [emit #(compiler/compile-source (compiler/dialect %1) %2)
         js (emit :js "(defn f [] (const {x ;; field\n ...rest} obj) {:x x ;; value\n :y [nil ;; item\n true]})")]
-    (assert (str/includes? js "const {\n        x,           // field\n        ...rest\n    } = obj;") js)
-    (assert (str/includes? js "return {\n        x: x,        // value\n        y: [\n            null, // item\n") js)
+    (assert (str/includes? js "const {\n    x,               // field\n    ...rest\n  } = obj;") js)
+    (assert (str/includes? js "return {\n    x: x,            // value\n    y: [\n      null, // item\n") js)
     (doseq [[kind prefix] [[:js "//"] [:py "#"] [:lua "--"]]]
       (let [code (emit kind "(def x 1)       ;; one\r\n                ;; more\r\n\r\n(def xyz 2)     ;; two")
             [a b gap c] (str/split-lines code)]
         (assert (= [16 16 16] (mapv #(str/index-of % prefix) [a b c])) code)
         (assert (= "" gap) code)))
-    (assert (= "let item = {\n    x: longName, // one\n                 // more\n\n    y: 2 // two\n};\n"
+    (assert (= "let item = {\n  x: longName, // one\n               // more\n\n  y: 2 // two\n};\n"
                (emit :js "(def item {\n :x ;; one\n    ;; more\n    longName\n\n :y 2 ;; two\n})")))
-    (assert (= "def f():\n    return foo() # inside\n   # outside\n"
+    (assert (= "def f():\n  return foo()   # inside\n   # outside\n"
                (emit :py "(defn f [] (foo) ;; inside\n ) ;; outside")))
     (assert (= "-- [[safe\nlocal x = 1\n" (emit :lua ";[[safe\n(def x 1)")))
-    (assert (= "function f() {\n    // arg\n    return g(1, 2);\n}\n"
+    (assert (= "function f() {\n  // arg\n  return g(1, 2);\n}\n"
                (emit :js "(defn f [] (g 1 ;; arg\n 2))")))
     (let [code (emit :glsl ";; shader\n\n#(version 300 es)\n(def uv :- vec2)")
           standalone (:standalone (compiler/dialect :glsl))]
@@ -1993,7 +1993,7 @@ int main(void) {
     (doseq [kind [:cpp :mm :h]]
       (let [emit #(compiler/compile-source (compiler/dialect kind) %)]
         (assert (str/includes? (emit "(defn f :- Stream [] (await (ready)) (yield 1))")
-                               "co_await ready();\n    co_yield 1;"))
+                               "co_await ready();\n  co_yield 1;"))
         (assert (str/includes? (emit "(defn f :- Task [] (await (load)))") "co_return (co_await load());"))
         (assert (str/includes? (emit "(defn f :- Stream [] (yield 1) (return))") "co_return;"))
         (assert (str/includes? (emit "(defn f :- int [] (run (cpp/lambda :- Stream [] (yield 1))) 2)")
@@ -2249,8 +2249,8 @@ int main(void) {
                   "extern float samples[4];"
                   "DATA \"section\" ALIGN int slots[4];"
                   "extern \"C\" API int read_count(void) {"
-                  "    const int step = 1;"
-                  "    LOCAL volatile int n = 1;"
+                  "  const int step = 1;"
+                  "  LOCAL volatile int n = 1;"
                   "int plain(void) {"]]
       (assert (some #{line} (str/split-lines code)) code)))
   (let [source "(ns shared {:outputs [:h :glsl]})

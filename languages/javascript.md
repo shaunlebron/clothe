@@ -44,7 +44,7 @@ anonymous `fn` emits an arrow function with an implicit final return.
 // output
 import * as renderer from "./renderer.js";
 window.flexMinecraft = renderer.compositor(() => {
-    return document.getElementById("game_frame");
+  return document.getElementById("game_frame");
 });
 ```
 
@@ -92,12 +92,12 @@ stored in the property `keys` when used as a binding.
 ```javascript output
 // output
 function unpack({ x, y }, data, key) {
-    const { x: left } = data;
-    let { a, b, c: d } = data;
-    var [head, ...tail] = data.items;
-    const { id, ...others } = data;
-    const { [key]: value } = data;
-    return { x, y, left, a, b, c: d, items: [head, ...tail], id, ...others, [key]: value };
+  const { x: left } = data;
+  let { a, b, c: d } = data;
+  var [head, ...tail] = data.items;
+  const { id, ...others } = data;
+  const { [key]: value } = data;
+  return { x, y, left, a, b, c: d, items: [head, ...tail], id, ...others, [key]: value };
 }
 ```
 
@@ -210,11 +210,11 @@ An assignment can supply a value, as in `(or cache.item (set! cache.item (load))
 ```javascript output
 // output
 export async function pixels(url) {
-    const response = (await fetch(url));
-    if ((!response.ok)) {
-        throw new Error("capture failed");
-    }
-    return new Uint8Array((await response.arrayBuffer()));
+  const response = (await fetch(url));
+  if ((!response.ok)) {
+    throw new Error("capture failed");
+  }
+  return new Uint8Array((await response.arrayBuffer()));
 }
 ```
 
@@ -253,9 +253,9 @@ values. `dotimes` starts at zero and tests its bound on each iteration.
 ```javascript output
 // output
 for (const [name, value] of Object.entries(settings)) {
-    if (value) {
-        console.log(name, value);
-    }
+  if (value) {
+    console.log(name, value);
+  }
 }
 ```
 

@@ -123,7 +123,7 @@ declarations inside the loop body.
     [main (next handler) (next cleanup)]))
 
 (defn lines [xs] (str/join "\n" xs))
-(defn indent [s] (str/replace s #"(?m)^" "    "))
+(defn indent [s] (str/replace s #"(?m)^" common/indent-unit))
 (defn end [s] (str s (:end *dialect*)))
 
 (defn assignment

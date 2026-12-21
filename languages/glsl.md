@@ -111,7 +111,7 @@ Discard ends the current fragment.
 ```glsl output
 // output
 if (alpha < cutoff) {
-    discard;
+  discard;
 }
 ```
 

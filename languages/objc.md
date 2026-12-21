@@ -161,12 +161,12 @@ A single definition puts the public fields in the interface and the methods in t
 // output
 @interface Counter : NSObject {
 @public
-    int number;
+  int number;
 }
 @end
 @implementation Counter
 - (int)count {
-    return number;
+  return number;
 }
 @end
 ```
@@ -176,7 +176,7 @@ A single definition puts the public fields in the interface and the methods in t
 (defn method [[label _ result args & forms :as form]]
   (check-method form)
   (binding [*form* form]
-    (let [[f [param] code] (callable label result args forms "    " nil)]
+    (let [[f [param] code] (callable label result args forms common/indent-unit nil)]
       (str "- (" (type-name (tag f)) ")" (name label)
            (when param (str ":(" (type-name (tag param)) ")" (identifier param)))
            " {\n" code "}\n"))))
@@ -188,7 +188,7 @@ A single definition puts the public fields in the interface and the methods in t
   (let [members (typed-names *form* fields)]
     (check (apply distinct? (map identifier members)) "Duplicate instance variable" *form*)
     (str "@interface " (identifier class) " : " (identifier base) " {\n@public\n"
-         (apply str (for [x members] (str "    " (declaration x) ";\n")))
+         (apply str (for [x members] (str common/indent-unit (declaration x) ";\n")))
          "}\n@end\n")))
 
 (defn implementation [class & methods]
@@ -209,7 +209,7 @@ These handlers also apply to [Objective-C++](objcpp.md).
 ```objective-c output
 // output
 ^int() {
-    return 1;
+  return 1;
 }
 ```
 
@@ -231,7 +231,7 @@ These handlers also apply to [Objective-C++](objcpp.md).
 ```objective-c output
 // output
 @autoreleasepool {
-    draw();
+  draw();
 }
 ```
 
@@ -243,7 +243,7 @@ These handlers also apply to [Objective-C++](objcpp.md).
 ```objective-c output
 // output
 @synchronized(lock) {
-    draw();
+  draw();
 }
 ```
 

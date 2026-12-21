@@ -15,6 +15,11 @@ including Babashka and ClojureScript via Squint.
          '[clothe.compiler :as compiler])
 ```
 
+## Generated code
+
+Use two spaces per indentation level in every target language. The shared
+`common/indent-unit` sets the indentation for generated blocks.
+
 ## Clothe section headers
 
 Use section headers in long Clothe files to group related definitions.

@@ -377,7 +377,7 @@ result type. Omitting it declares a function without a result.
 ```swift output
 // output
 func square(_ x: Int) -> Int {
-    return (x * x)
+  return (x * x)
 }
 ```
 
@@ -391,7 +391,7 @@ Clothe's existing result-first signatures keep their positional arguments.
 ```swift output
 // output
 func twice(_ x: Int) -> Int {
-    return (x + x)
+  return (x + x)
 }
 ```
 
@@ -444,11 +444,11 @@ with several statements.
 ```swift output
 // output
 func answer() -> Int {
-    return 42
+  return 42
 }
 
 func answer(_ text: String) -> String {
-    return text
+  return text
 }
 
 let doubled = numbers.map({ ($0 * 2) })
@@ -524,9 +524,9 @@ order on the form. Modifiers like `:override` stay inside the declaration.
 ```swift output
 // output
 @MainActor class Canvas: NSView {
-    @objc override func draw(_ dirtyRect: NSRect) {
-        super.draw(dirtyRect)
-    }
+  @objc override func draw(_ dirtyRect: NSRect) {
+    super.draw(dirtyRect)
+  }
 }
 ```
 
@@ -544,8 +544,8 @@ and [TouchesView](../test/touches.cljsw) show native integration.
 ```swift output
 // output
 enum Reply {
-    case empty
-    case message(code: Int, text: String)
+  case empty
+  case message(code: Int, text: String)
 }
 ```
 
@@ -565,17 +565,17 @@ initializer. The optional `:-` header lists conformances.
 ```swift output
 // output
 struct Cross: Equatable {
-    let beamHalf: CGFloat
-    let beamY: CGFloat
-    var width: CGFloat {
-        return (2 * beamHalf)
-    }
-    func scaledWidth(by factor: CGFloat) -> CGFloat {
-        return (width * factor)
-    }
-    static func at(height: CGFloat) -> Cross {
-        return Cross(beamHalf: (height / 4), beamY: (height / 2))
-    }
+  let beamHalf: CGFloat
+  let beamY: CGFloat
+  var width: CGFloat {
+    return (2 * beamHalf)
+  }
+  func scaledWidth(by factor: CGFloat) -> CGFloat {
+    return (width * factor)
+  }
+  static func at(height: CGFloat) -> Cross {
+    return Cross(beamHalf: (height / 4), beamY: (height / 2))
+  }
 }
 ```
 
@@ -725,7 +725,7 @@ tests the value at the start of a pattern or casts the preceding pattern.
 ```swift output
 // output
 for case .message(let code, let text) in replies where (code == 200) {
-    print(text)
+  print(text)
 }
 ```
 
@@ -814,7 +814,7 @@ or a query vector. Each section preserves the visibility of earlier bindings.
 ```swift output
 // output
 guard let window, let screen = window.screen, screen.isVisible else {
-    return
+  return
 }
 ```
 
@@ -827,7 +827,7 @@ guard let window, let screen = window.screen, screen.isVisible else {
 ```swift output
 // output
 if case let text as String = item, (!text.isEmpty) {
-    print(text)
+  print(text)
 }
 ```
 
@@ -904,9 +904,9 @@ This file does not provide a module loader or a Swift package build.
 ```swift output
 // output
 if ready {
-    draw()
+  draw()
 } else {
-    clear()
+  clear()
 }
 ```
 

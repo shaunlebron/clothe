@@ -55,7 +55,7 @@ A binding follows the parameter or field name.
 ```cpp output
 // output
 float sample(float x [[stage_in]]) {
-    return x;
+  return x;
 }
 ```
 
@@ -89,7 +89,7 @@ Use a qualified name for a scoped value. Method calls reuse [C's indirect call h
 using namespace metal;
 
 int one() {
-    return 1;
+  return 1;
 }
 ```
 

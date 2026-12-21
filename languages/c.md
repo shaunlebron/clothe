@@ -22,7 +22,7 @@ C builds on [common forms](_common.md) and [C-family types](_c_types.md). Each b
 
 (defn target [] (:target *ctx*))
 (defn native? [] (:native? *ctx*))
-(defn deeper [] (str *pad* "    "))
+(defn deeper [] (str *pad* common/indent-unit))
 (defn arguments [args] (str/join ", " (map expr args)))
 (defn invoke [callee args] (str callee "(" (arguments args) ")"))
 ```
@@ -327,8 +327,8 @@ The outermost type of a constant receives
 ```c output
 // output
 int square(int x) {
-    const int y = (x * x);
-    return y;
+  const int y = (x * x);
+  return y;
 }
 ```
 
@@ -390,7 +390,7 @@ A comparison already includes parentheses. A bare test needs a pair.
 ```c output
 // output
 if (x < limit) {
-    draw(x);
+  draw(x);
 }
 ```
 
@@ -420,7 +420,7 @@ Each counter belongs to the loop body. C++ also accepts a range binding.
 ```c output
 // output
 for (int i = 0; i < 3; ++i) {
-    draw(i);
+  draw(i);
 }
 ```
 
@@ -469,10 +469,10 @@ Each case gets its own scope and a break.
 ```c output
 // output
 switch (mode) {
-    case 1: {
-        draw();
-        break;
-    }
+  case 1: {
+    draw();
+    break;
+  }
 }
 ```
 
@@ -505,9 +505,9 @@ Print the test as an expression and each branch as a block of statements. Compar
 ```c output
 // output
 if (visible) {
-    draw();
+  draw();
 } else {
-    clear();
+  clear();
 }
 ```
 
@@ -519,7 +519,7 @@ if (visible) {
 ```c output
 // output
 while (ready) {
-    step();
+  step();
 }
 ```
 
@@ -596,12 +596,12 @@ In a non-void function the final form supplies a value. Earlier forms are statem
 ```c output
 // output
 int choose(int visible) {
-    if (visible) {
-        draw();
-    } else {
-        clear();
-    }
-    return (visible ? 1 : 0);
+  if (visible) {
+    draw();
+  } else {
+    clear();
+  }
+  return (visible ? 1 : 0);
 }
 ```
 
@@ -643,7 +643,7 @@ int choose(int visible) {
   (check (and (simple-symbol? f) (= :- sep) (vector? params) (seq forms))
          "Expected defn name :- type [parameters] body" *form*)
   (check (not (#{'call 'call-in} f)) "Reserved call form" f)
-  (let [[id args code] (callable f result params forms "    " *file-path*)]
+  (let [[id args code] (callable f result params forms common/indent-unit *file-path*)]
     {:function f :arity (count args)
      :code (str (line-directive *file-path* *form*)
                 (when (:constructor (meta id)) "__attribute__((constructor)) ")
@@ -854,8 +854,8 @@ Fields are local to their structure. Enum constants enter the surrounding scope.
 ```c output
 // output
 struct Point {
-    float x;
-    float y;
+  float x;
+  float y;
 };
 
 enum { Left, Right = 2 };
@@ -872,7 +872,7 @@ enum { Left, Right = 2 };
     (let [members (types/typed-names *form* fields)]
       (check (apply distinct? (map identifier members)) "Duplicate struct field" *form*)
       (str (if alias "typedef struct" (str "struct " (identifier tag))) " {\n"
-           (apply str (for [x members] (str "    " (declaration x) ";\n")))
+           (apply str (for [x members] (str common/indent-unit (declaration x) ";\n")))
            "}" (when alias (str " " (identifier alias))) ";\n"))))
 
 (defn enum-entry [entry]

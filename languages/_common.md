@@ -233,8 +233,10 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
 
 ```clojure implementation
 ;; implementation
+(def indent-unit "  ")
+
 (defn braces [lines]
-  (str "{\n" (str/replace lines #"(?m)^" "    ") "\n}"))
+  (str "{\n" (str/replace lines #"(?m)^" indent-unit) "\n}"))
 
 (defn block [forms]
   (require-form (seq forms) "Expected a block body" forms)

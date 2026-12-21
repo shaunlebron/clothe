@@ -173,8 +173,8 @@ and Objective-C blocks have their own return rules.
 ```cpp output
 // output
 Stream events(void) {
-    co_await ready();
-    co_yield 42;
+  co_await ready();
+  co_yield 42;
 }
 ```
 
@@ -218,7 +218,7 @@ new Point<float>(x, y)
 ```cpp output
 // output
 [=](int x) -> int {
-    return (x + 1);
+  return (x + 1);
 }
 ```
 
