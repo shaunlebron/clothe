@@ -3,6 +3,7 @@
             [babashka.process :as p]
             [clojure.string :as str]
             [clothe.compile :as compiler]
+            [clothe.checks.java :as java-tests]
             [clothe.checks.scripts :as scripts]
             [clothe.checks.swift :as swift]
             [clothe.c :as c]
@@ -255,10 +256,10 @@
         (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
                           (case kind
                             (:lua :py :js) "(defn half-angle [x] (* x 0.5))"
-                            :cs "(defclass Camera (HalfAngle :- float [x :- float] (return (* x 0.5f))))"
+                            (:java :cs) "(defclass Camera (HalfAngle :- float [x :- float] (return (* x 0.5f))))"
                             function)))
         ;; The multi-output fixture above already generated the C-family files.
-        (when (#{:lua :py :js :cs} kind) (assert (zero? (:exit (compile-file single)))))
+        (when (#{:lua :py :js :cs :java} kind) (assert (zero? (:exit (compile-file single)))))
         (let [result (compile-file single)]
           (assert (and (zero? (:exit result)) (empty? (:out result))) (select-keys result [:out :err])))))
     (doseq [ext ["c" "cpp" "m" "mm"]]
@@ -1332,7 +1333,7 @@ int main(void) {
     (doseq [[kind dialect] (assoc compiler/dialects :swift swift)]
       (let [prefix (case kind :lua "--" :py "#" "//")
             form (case kind
-                   :cs "(defclass Foo (Run :- void []\n ;; inside\n (work)))"
+                   (:java :cs) "(defclass Foo (Run :- void []\n ;; inside\n (work)))"
                    :swift "(defn f [:-> Int]\n ;; inside\n 1)"
                    (:js :lua :py) "(defn f []\n ;; inside\n 1)"
                    "(defn f :- int []\n ;; inside\n 1)")
@@ -1947,7 +1948,7 @@ int main(void) {
         compile-one (fn [kind body]
                       (let [source (str "(ns example {:outputs [" kind "]}) (defn f :- void [] " body ")")]
                         (:code (first (compiler/compile-module (compiler/read-module source) "example.clo" {})))))]
-    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :py :lua :js} (set (keys compiler/dialects))))
+    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :java :py :lua :js} (set (keys compiler/dialects))))
     ;; A new output gets its extension and directive syntax from the same language map.
     (let [extra (-> (compiler/dialect :c)
                     (assoc :id :extra)
@@ -2300,14 +2301,14 @@ int main(void) {
             emit (fn [code]
                    (compiler/compile-source d
                      (case kind
-                       :cs (str "(defclass Demo (Run :- void [] " code "))")
+                       (:java :cs) (str "(defclass Demo (Run :- void [] " code "))")
                        (:swift :lua :py :js) (str "(defn run [] " code ")")
                        (str "(defn run :- void [] " code ")"))))
             [outer inner] (cond
                             (= op 'dotimes) ["i 3" "j 4"]
                             (= kind :swift) ["i rows" ":case j cols"]
                             (#{:lua :py :js} kind) ["i rows" "j cols"]
-                            (= kind :cs) ["i rows" "j :- int cols"]
+                            (#{:java :cs} kind) ["i rows" "j :- int cols"]
                             :else ["i :- int rows" "j :- int cols"])
             loop-form #(str "(" op " [" outer " " % "] (visit i j))")
             local (case kind :swift "a :- Int i" (:lua :py :js) "a i" "a :- int i")
@@ -2351,6 +2352,7 @@ int main(void) {
   (spec-tests dir)
   (iteration-tests)
   (csharp-tests)
+  (java-tests/check! dir)
   (fragment-tests)
   (host-tests-fragments dir)
   (swift/check! dir)

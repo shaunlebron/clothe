@@ -348,6 +348,10 @@ The harness supplies `real`, `mix` and the math imports.
 From Flex FOV, run `bb tools/checks/clothe/check.clj` for a clean project rebuild,
 native comparisons and headless shader tests.
 
+The [Java checks](src/clothe/checks/java.clj) need `javac` and `java` on the
+path. They compile and run [Meter](test/Meter.java.clo) and an anonymous
+callback example with all compiler warnings enabled and treated as errors.
+
 The [Swift checks](src/clothe/checks/swift.clj) also run Sqwift examples
 for breathing curves, overloads, closures, optional bindings, enum patterns
 and iteration. On macOS they run [Cross](test/prayer.swift.clo) headlessly and

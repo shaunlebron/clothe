@@ -1,0 +1,82 @@
+(ns clothe.checks.java
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
+            [clojure.string :as str]
+            [clothe.compile :as compiler]
+            [clothe.reader :as reader]
+            [clothe.spec :as spec]))
+
+(def callbacks
+  "(package example)
+   (import :static java.lang.Math.abs)
+   (defclass :abstract Base
+     [:protected :final offset :- int]
+     (Base [n :- int] (set! offset n))
+     (declare :abstract next :- int [n :- int]))
+   (defclass :public :final Callbacks :extends Base
+     (:private Callbacks [] (super 1))
+     @Override
+     @(SuppressWarnings \"unused\")
+     (next :- int [:final n :- int] (return (+ offset (abs n))))
+     (:public :static main :- void [args :- [String]]
+       (var values :- [int] (java/array int 2))
+       (var listener :- Runnable
+         (new Runnable :body
+           @Override
+           (:public run :- void []
+             (synchronized values
+               (dotimes [i values.length]
+                 (set! values i (call (new Callbacks) .next i)))))))
+       (listener.run)
+       (var table :- [[int]] (java/array [int] 1))
+       (set! table 0 values)
+       (when (not= (get-in table [0 1]) 2) (throw (new AssertionError)))
+       (var bits :- long 0x80L)
+       (java/do-while (> bits 1) (>>= bits 1))
+       (try
+         (case (get values 1)
+           [2 3] (do (+= bits 1) (break))
+           (throw (new AssertionError)))
+         (catch RuntimeException e (throw (new AssertionError e)))
+         (finally (+= bits 1)))
+       (when (not= bits 3) (throw (new AssertionError)))))")
+
+(defn check! [dir]
+  (let [java (compiler/dialect :java)
+        swift (spec/load-spec (compiler/language-file "swift.md"))
+        dialects (assoc compiler/dialects :swift swift)
+        emit #(compiler/compile-source java %)
+        source "#?@(:java [@Deprecated (defclass A)] :swift [@MainActor (defclass B [])])"
+        forms #(reader/read-forms dialects source %)
+        code (emit callbacks)]
+    (assert (= 1 (count (forms :java))))
+    (assert (= "@Deprecated\nclass A {}\n" (compiler/compile-forms java (forms :java))))
+    (assert (= "@MainActor class B {}\n" (compiler/compile-forms swift (forms :swift))))
+    (assert (str/includes? code "@Override\n  @SuppressWarnings(\"unused\")\n  int next(final int n)"))
+    (assert (str/includes?
+              (emit "(defclass Data [@Deprecated :private :volatile items :- #<Map String #<List [byte]>>]
+                       (accept :- void [@Deprecated t :- #<Class ?>]))")
+              "@Deprecated\n  private volatile Map<String, List<byte[]>> items;\n  void accept(@Deprecated Class<?> t)"))
+    (assert (str/includes? (emit "(defclass X
+                                     ;; callback
+                                     @Override (run :- void [] (send (char \"/\") 10_000 0.35f)))")
+                           "// callback\n  @Override\n  void run() {\n    send('/', 10_000, 0.35f);"))
+    (doseq [bad ["@() (defclass X)" "(defclass X [n :- float :init 1_f])"
+                 "@Override" "@Override 2" "#[Override] (defclass X)" "(defclass X @Deprecated)"
+                 "(defclass X [:public :private n :- int])" "(defclass X [a b :- int :init 1])"
+                 "(defclass X (Y []))" "(defclass X (declare f :- void [] (run)))"
+                 "(definterface X :implements [Y])" "(defclass X (f :- void [:static a :- int]))"
+                 "(defclass X (f :- void [] (try (run))))" "(defclass X (f :- void [] (var n)))"
+                 "(defclass X (f :- void [] (java/for [i] (run))))"
+                 "(defclass X (f :- void [] (cs/inc i)))"
+                 "#?(:java #[Override] :cs (defclass X))" "#?(:java (defclass X) :c @A x)"]]
+      (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad))
+    (let [out (fs/file dir "java")
+          meter (fs/file out "Meter.java")
+          listener (fs/file out "Callbacks.java")
+          options {:shutdown p/destroy :out :string}]
+      (compiler/compile! (fs/file spec/root "test/Meter.java.clo") out #{})
+      (spit listener code)
+      (p/shell options "javac" "-Xlint:all" "-Werror" "-d" (str out) (str meter) (str listener))
+      (assert (= "4\n8\n10\n" (:out (p/shell options "java" "-cp" (str out) "example.Meter"))))
+      (p/shell options "java" "-cp" (str out) "example.Callbacks"))))

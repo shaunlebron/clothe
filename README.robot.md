@@ -45,12 +45,22 @@ use the output name, so a header uses `:h` even when included by Objective-C++.
 |---|---|---|
 | `:c` | [C](languages/c.md) | Functions, control flow, storage and pointer expressions |
 | `:cs` | [C#](languages/csharp.md) | Classes, structs, attributes, properties, iterators and parameter modes |
+| `:java` | [Java](languages/java.md) | Classes, interfaces, annotations, lambdas and try-with-resources |
 | `:cpp` | [C++](languages/cpp.md) | Namespaces, lambdas, allocation and range loops |
 | `:m` | [Objective-C](languages/objc.md) | Messages, classes, blocks and ownership bridges |
 | `:mm` | [Objective-C++](languages/objcpp.md) | Objective-C forms combined with C++ |
 | `:h` | [Headers](languages/header.md) | Objective-C++ forms without constructor metadata |
 | `:glsl` | [GLSL](languages/glsl.md) | Shader version, extensions, precision and discard |
 | `:metal` | [Metal](languages/metal.md) | Shader aggregates, methods and namespaces |
+
+Compile and run the [Java example](test/Meter.java.clo) with a JDK.
+The module produces `Meter.java` and `javac` creates the package directory.
+
+```sh
+bb compile test/Meter.java.clo build
+javac -d build build/Meter.java
+java -cp build example.Meter
+```
 
 [Swift](languages/swift.md) compiles standalone Sqwift fragments. From this
 directory, try the [AppKit geometry example](test/prayer.swift.clo) on macOS.

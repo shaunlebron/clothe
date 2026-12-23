@@ -35,6 +35,7 @@ uses the target's ordinary scope rules.
 | --- | --- |
 | C family and shaders | `const`, `var` |
 | C# | `const` for typed constants, `var` for other locals |
+| Java | `var` with an optional type and `:final` modifier |
 | Swift | `let`, `var` |
 | JavaScript | `const`, `let`, `var` |
 | Lua | `local`, `local :const` |
