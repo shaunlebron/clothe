@@ -31,7 +31,9 @@ contents. The commands using `tools/clothe/` below run from the Flex FOV root.
 
 The [reader](src/clothe/reader.clj) runs in Babashka. In C, `##(...)` marks a
 preprocessor directive. It accepts `define`, `include`, `import`, `if` and `when` and supports
-nesting. Swift uses `#(...)` for shorthand closures and `##(...)` for build conditions.
+nesting. C# uses `##(...)` for individual conditional directives such as
+`##(if DEBUG)` and `##(endif)`. Swift uses `#(...)` for shorthand closures
+and `##(...)` for build conditions.
 `#[...]` sends an Objective-C message. Use the Clothe compiler to check the source.
 
 ## Dialects

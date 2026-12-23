@@ -56,7 +56,7 @@ the call site.
    "#[" (fn [_ items loc]
           (when (empty? items) (reader/fail loc "Empty attribute group"))
           {::group items})
-   "#(" (fn [_ items _] (cons 'cs/directive items))
+   "##(" (fn [_ items _] (cons 'cs/directive items))
    :items attach-attributes
    :number read-number})
 
@@ -327,6 +327,18 @@ FlexPrepare(id, out frame)
 
 ## Statements
 
+Write each C# conditional directive separately with `##(...)`. Use
+`if` or `elif` with a condition and `else` or `endif` without one.
+
+```clojure input statement
+;; input statement
+##(if DEBUG)
+```
+```csharp output
+// output
+#if DEBUG
+```
+
 Use `dotimes` for zero-based loops with a unit increment. C# evaluates
 the bound on each iteration. Use `cs/for` for other starts, tests or steps.
 
@@ -526,6 +538,7 @@ namespace UnityFlex {
 
 {:id :cs
  :readers (assoc readers "(" common/read-do)
+ :reader-errors {'cs/directive "Write a C# conditional directive as ##(...)"}
  :reader-head-errors {'cs/maybe-get "Use (get receiver ?.field)"
                       'cs/do-while "Use (do ... :while test)"}
  :identifier value-path

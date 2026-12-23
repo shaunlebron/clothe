@@ -2472,6 +2472,18 @@ int main(void) {
     (assert (str/includes? text "[Out] byte[] x, scoped ref Y y"))
     (assert (fails? #(emit "(defclass X (F :- void [] (let [x 1] (Visit x))))")))
     (assert (str/includes? text "yield break;"))
+    (let [source "#?(:cs ##(if DEBUG) :c ##(include :<> \"math.h\"))"]
+      (assert (= "#if DEBUG\n" (emit source)))
+      (assert (= 'pp/include (ffirst (read-forms source :c)))))
+    (assert (= "#if A\n\n#elif B\n\n#else\n\n#endif\n"
+               (emit "##(if A) ##(elif B) ##(else) ##(endif)")))
+    (assert (str/includes? (emit "(defclass X ##(if A)
+                                   (Run :- void [] ##(if DEBUG) (Log) ##(endif))
+                                   ##(endif))")
+                           "#if A\n  void Run() {\n    #if DEBUG\n    Log();\n    #endif\n  }\n  #endif"))
+    (doseq [bad ["#(if DEBUG)" "#(endif)" "(cs/directive if DEBUG)"
+                 "##(if)" "##(elif A B)" "##(else A)" "##(endif A)" "##(include \"a.h\")"]]
+      (assert (fails? #(emit bad)) bad))
     (assert (str/includes? (emit "(defclass X (F :- void [] (const n :- int 3)))")
                            "const int n = 3;"))
     (assert (= (emit "(defclass X (F :- void [] (dotimes [y :- long, rows x data.Length] (Visit x y))))")

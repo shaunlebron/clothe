@@ -545,7 +545,7 @@ independently. Keep separate declarations and function signatures
 inside each alternative. The native preprocessor still selects the
 implementation, so one generated header serves both builds.
 
-The [Clothe reader](src/clothe/reader.clj) uses `##(...)` for C-family and Swift
+The [Clothe reader](src/clothe/reader.clj) uses `##(...)` for C-family, C# and Swift
 directives. The first `#` selects a reader form and the second represents the
 native directive. This leaves `#(...)` available for Swift shorthand closures.
 Indent each body two spaces from the opening parenthesis.
