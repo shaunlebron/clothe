@@ -2309,6 +2309,28 @@ int main(void) {
 ;; Test runner
 ;;——————————————————————————————————————————————————————————————————————————————
 
+(defn post-test-loop-tests []
+  (let [swift (spec/load-spec (compiler/language-file "swift.md"))
+        emit (fn [kind source]
+               (example-output (if (= kind :swift) swift (compiler/dialect kind))
+                               {:context "statement" :text source}))]
+    (doseq [kind [:c :cpp :h :m :mm :glsl :metal :cs :java :js]]
+      (assert (= "do {\n  step();\n} while (ready);" (emit kind "(do (step) :while ready)")) kind)
+      (assert (str/includes? (emit kind "(if ok (do (step) :while ready) (stop))")
+                             "} while (ready);") kind))
+    (doseq [[kind source] [[:c "(do :while ready)"]
+                           [:js "(do (step) :while)"]
+                           [:cs "(do (step) :while ready (stop))"]
+                           [:java "(do (step) :while a :while b)"]
+                           [:lua "(repeat (step) :while ready)"]
+                           [:swift "(repeat (step) :until done)"]
+                           [:py "(do (step) :while ready)"]
+                           [:cs "(cs/do-while ready (step))"]
+                           [:java "(java/do-while ready (step))"]
+                           [:c "(clothe/do-while (step) :while ready)"]]]
+      (assert (fails? #(emit kind source)) [kind source]))
+    (assert (str/includes? (emit :c "(do (continue) (break) :while false)") "break;"))))
+
 (defn iteration-tests []
   (let [swift (spec/load-spec (compiler/language-file "swift.md"))]
     (doseq [d (conj (vec (vals compiler/dialects)) swift)
@@ -2482,6 +2504,7 @@ int main(void) {
 
 (defn check! [dir]
   (spec-tests dir)
+  (post-test-loop-tests)
   (iteration-tests)
   (method-call-tests)
   (csharp-tests)

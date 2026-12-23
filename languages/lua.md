@@ -142,6 +142,18 @@ end
 
 ## Iteration
 
+```clojure input statement
+;; input statement
+(repeat (step) :until done)
+```
+
+```lua output
+-- output
+repeat
+  step()
+until done
+```
+
 `dotimes` counts from zero. `doseq` uses `ipairs` for a single value
 binding. A vector captures results from an explicit iterator such as
 `(pairs table)` or `(ipairs table)`. Lua has no native `continue`.
@@ -181,6 +193,9 @@ end
       'defn (partial declaration true)
       'if conditional
       'when (fn [test & xs] (scope (str "if " (expr test) " then") (s/body xs)))
+      'repeat (common/post-test :until
+                (fn [forms test]
+                  (str "repeat\n" (s/indent (s/body forms)) "\nuntil " (expr test))))
       'while (fn [test & xs] (scope (str "while " (expr test) " do") (s/body xs)))
       'dotimes (s/iteration #(scope (str "for " (s/id %1) " = 0, " %2 " - 1 do") %3))
       'doseq (s/iteration each)})})

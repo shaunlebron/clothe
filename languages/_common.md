@@ -356,6 +356,22 @@ them in the vector and to the body.
 
 ```clojure implementation
 ;; implementation
+;; Distinguish loops before branches and implicit returns unwrap ordinary do blocks.
+(defn read-do [_ items _]
+  (if (and (= 'do (first items)) (some #{:while} (rest items)))
+    (apply list 'clothe/do-while (rest items))
+    (apply list items)))
+
+(defn post-test [marker emit]
+  (fn [& forms]
+    (let [[body tail] (split-with #(not= marker %) forms)]
+      (require-form (and (seq body) (= 2 (count tail)) (not= marker (second tail)))
+                    (str "Expected a loop body followed by " marker " and a condition") *form*)
+      (emit body (second tail)))))
+
+(defn do-while [block]
+  (post-test :while (fn [forms test] (str "do " (block forms) " while (" (expr test) ");"))))
+
 (defn assign [target value]
   (str (expr target) " = " (expr value) (:end *dialect*)))
 

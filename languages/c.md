@@ -524,6 +524,18 @@ while (ready) {
 }
 ```
 
+```clojure input statement
+;; input statement
+(do (step) :while ready)
+```
+
+```c output
+// output
+do {
+  step();
+} while (ready);
+```
+
 ```clojure implementation
 ;; implementation
 (defn flag-condition [form]
@@ -561,6 +573,11 @@ while (ready) {
    'while (fn [test & forms]
             (str "while " (condition test) " "
                  (binding [*ctx* (assoc *ctx* :in-loop true)] (block forms))))
+   'clothe/do-while
+   (common/post-test :while
+     (fn [forms test]
+       (str "do " (binding [*ctx* (assoc *ctx* :in-loop true)] (block forms))
+            " while " (condition test) ";")))
    'case switch
    'pp/when directive
    'pp/if directive
@@ -952,7 +969,8 @@ the shared module machinery and the handlers they select explicitly.
    :declared-name #(when (and (seq? %) (= 'defn (first %))) (identifier (second %)))
    :prepare prepare
    :check-module check-module
-   :reader-errors {"pp" "Write a preprocessor directive as ##(...)"}
+   :reader-errors {'clothe/do-while "Use (do ... :while test)"
+                   "pp" "Write a preprocessor directive as ##(...)"}
    :fragment fragment
    :end ";"
    :definition definition})
@@ -977,7 +995,7 @@ the shared module machinery and the handlers they select explicitly.
        :prefixes {"#*" 'deref "#&" 'addr}
        :reader-head-errors {'deref "Use *p or #*(expression) to dereference a pointer"
                             'addr "Use &x or #&(expression) to take an address"}
-       :readers {:symbol read-symbol :number read-number
+       :readers {"(" common/read-do :symbol read-symbol :number read-number
                  "##(" common/read-directive
                  "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
        :identifier variable

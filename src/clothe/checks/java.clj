@@ -38,7 +38,7 @@
        (set! table 0 values)
        (when (not= (get-in table [0 1]) 2) (throw (new AssertionError)))
        (var bits :- long 0x80L)
-       (java/do-while (> bits 1) (>>= bits 1))
+       (do (>>= bits 1) :while (> bits 1))
        (try
          (case (get values 1)
            [2 3] (do (+= bits 1) (break))

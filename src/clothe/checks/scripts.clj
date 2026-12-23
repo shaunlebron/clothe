@@ -12,6 +12,9 @@
       (local :const increment 1)
       (fn [step] (set! n (+ n (* increment step))) n))
     (assert (= (get [7] 1) 7))
+    (def n 0)
+    (repeat (set! n (+ n 1)) :until (>= n 2))
+    (assert (= n 2))
     (def advance (counter 0))
     (def obj {:value 5 :read (fn [self] self.value)})
     (assert (= (obj:read) 5))
@@ -104,6 +107,11 @@
       (doseq [x items :when (> x 0)] (yield x)))
     (defn :export :async run []
       (defn pick [{v} ...rest] (+ v (get rest 0)))
+      (let n 0)
+      (defn once [ok]
+        (if ok (do (set! n (+ n 1)) :while false) (do (set! n 0) 3)))
+      (when (or (not= (once false) 3) (some? (once true)) (not= n 1))
+        (throw (new Error \"post-test loop\")))
       (const pair [2 6])
       (let [a b] pair)
       (const key \"x\")

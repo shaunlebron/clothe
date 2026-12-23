@@ -1004,6 +1004,18 @@ This file does not provide a module loader or a Swift package build.
 
 ```clojure input statement
 ;; input statement
+(repeat (step) :while ready)
+```
+
+```swift output
+// output
+repeat {
+  step()
+} while ready
+```
+
+```clojure input statement
+;; input statement
 (if ready (draw) (clear))
 ```
 
@@ -1082,6 +1094,8 @@ if ready {
          'var var-statement
          'if conditional
          'when (fn [test & forms] (str "if " (conditions test) " " (block forms)))
+         'repeat (common/post-test :while
+                   (fn [forms test] (str "repeat " (block forms) " while " (expr test))))
          'while (fn [test & forms] (str "while " (conditions test) " " (block forms)))
          'guard guard
          'doseq iteration

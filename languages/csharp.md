@@ -427,7 +427,7 @@ yield return null;
    'when (fn [x & xs] (str "if (" (expr x) ") " (body xs)))
    'if #(str "if (" (expr %1) ") " (branch %2) " else " (branch %3))
    'while (fn [x & xs] (str "while (" (expr x) ") " (body xs)))
-   'cs/do-while (fn [x & xs] (str "do " (body xs) " while (" (expr x) ");"))
+   'clothe/do-while (common/do-while body)
    'dotimes (common/counted-loop
               (fn [i t bound]
                 (str "for (" t " " i " = 0; (" i " < " bound "); " i "++)")))
@@ -525,8 +525,9 @@ namespace UnityFlex {
          (block (map member-text (if base? (drop 2 tail) tail))))))
 
 {:id :cs
- :readers readers
- :reader-head-errors {'cs/maybe-get "Use (get receiver ?.field)"}
+ :readers (assoc readers "(" common/read-do)
+ :reader-head-errors {'cs/maybe-get "Use (get receiver ?.field)"
+                      'cs/do-while "Use (do ... :while test)"}
  :identifier value-path
  :literal literal
  :end ";"

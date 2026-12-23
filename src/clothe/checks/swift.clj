@@ -28,6 +28,10 @@
 
 (def values
   "(deftypealias Words (tuple :first String :last String))
+   (defn countSteps [:-> Int]
+     (var n :- Int 0)
+     (repeat (set! n (+ n 1)) :while (< n 3))
+     n)
    (def names :- [Words] ['(\"one\" \"two\") (tuple :first \"three\" :last \"four\")])
    @discardableResult
    (defn greeting [_ key :- String :-> String]
@@ -198,7 +202,8 @@
                   ##(if false
                       (def sample 0)
                       (do (def sample 1) (def box (Box))))")
-               "precondition(sample == 1 && checkBox(box, Box(), [1]))
+               "precondition(countSteps() == 3)
+                precondition(sample == 1 && checkBox(box, Box(), [1]))
                 precondition(box.text() == \"n=3, next=4, false, ok, \\\\(literal)\")
                 precondition(box.text(for: 7, enabled: true).hasPrefix(\"n=7, next=8, true\"))
                 precondition(length(\"abc\") == 3 && length(nil) == 0)

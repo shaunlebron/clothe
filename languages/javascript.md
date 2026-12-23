@@ -267,7 +267,7 @@ for (const [name, value] of Object.entries(settings)) {
   {:id :js
    :end ";"
    :binding binding-name
-   :readers {"{" read-object}
+   :readers {"(" common/read-do "{" read-object}
    :literal literal
    :expressions expressions
    :module {'import import-module 'defn function-text 'def global}
@@ -282,6 +282,7 @@ for (const [name, value] of Object.entries(settings)) {
       'let (partial s/local "let ")
       'if conditional
       'when (fn [test & xs] (str "if (" (expr test) ") " (common/block xs)))
+      'clothe/do-while (common/do-while common/block)
       'while (fn [test & xs] (str "while (" (expr test) ") " (common/block xs)))
       'try try-block
       'yield #(str "yield " (expr %) ";")

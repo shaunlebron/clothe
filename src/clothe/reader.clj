@@ -116,7 +116,9 @@
     ("#?(" "#?@(") items
     "(" (if-let [message (get-in language [:reader-head-errors (first items)])]
           (fail loc message)
-          (with-meta (apply list items) loc))
+          (if (get-in language [:readers open])
+            (read-extension language open items loc)
+            (with-meta (apply list items) loc)))
     "[" (with-meta items loc)
     "{" (if (get-in language [:readers open])
           (read-extension language open items loc)

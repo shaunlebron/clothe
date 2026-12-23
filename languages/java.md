@@ -375,7 +375,7 @@ try (InputStream in = open(file)) {
      'when (fn [test & forms] (str "if (" (expr test) ") " (body forms)))
      'if #(str "if (" (expr %1) ") " (branch %2) " else " (branch %3))
      'while (fn [test & forms] (str "while (" (expr test) ") " (body forms)))
-     'java/do-while (fn [test & forms] (str "do " (body forms) " while (" (expr test) ");"))
+     'clothe/do-while (common/do-while body)
      'java/for for-loop
      'dotimes (common/counted-loop
                 (fn [i t n] (str "for (" t " " i " = 0; " i " < " n "; " i "++)")))
@@ -509,7 +509,8 @@ interface Source {
          ";")))
 
 {:id :java
- :readers {:token read-token :number read-number :items attach :generic read-generic}
+ :reader-head-errors {'java/do-while "Use (do ... :while test)"}
+ :readers {"(" common/read-do :token read-token :number read-number :items attach :generic read-generic}
  :prefixes {"@" 'java/annotation}
  :reader-errors {'java/annotation "Write a Java annotation with @"}
  :identifier value-name
