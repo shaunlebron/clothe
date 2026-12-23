@@ -11,7 +11,7 @@ See [Design and philosophy](LANGUAGE.md) for the current language decisions,
 where native code belongs and how to evaluate proposed syntax.
 See [Where the syntax comes from](LANGUAGE.md#where-the-syntax-comes-from) for influences and Clothe-specific choices.
 See [Formatting](FORMATTING.md) for section headers, comma placement and member access.
-See [Syntax highlighting](highlight/README.md) for Vim and macOS Quick Look.
+See [Syntax highlighting](plugins/README.md) for Vim and macOS Quick Look.
 
 See [how Clothe prints a form](DESIGN.md#who-asks-for-a-statement) for a worked example.
 

@@ -3,7 +3,7 @@ if exists('b:current_syntax')
 endif
 syntax case match
 syntax iskeyword @,48-57,_,45,33,63,47,58,42
-for s:line in readfile(expand('<sfile>:p:h:h') . '/words.txt')
+for s:line in readfile(fnamemodify(resolve(expand('<sfile>:p')), ':h:h:h') . '/words.txt')
   let s:words = split(s:line)
   let s:group = remove(s:words, 0)
   execute 'syntax keyword clothe' . s:group join(s:words)

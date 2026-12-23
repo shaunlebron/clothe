@@ -1,4 +1,4 @@
-set runtimepath^=./highlight
+set runtimepath^=./plugins/vim
 filetype plugin indent on
 syntax on
 edit test/Meter.java.clo

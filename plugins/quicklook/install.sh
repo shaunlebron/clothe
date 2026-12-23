@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 dest="$HOME/Applications/Clothe.app"
 mkdir -p "$HOME/Applications"
 if [[ -L "$dest" ]] || { [[ -e "$dest" ]] &&
