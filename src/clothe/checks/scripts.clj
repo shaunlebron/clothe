@@ -67,6 +67,15 @@
     (assert (= (for :list [x rest :when (> x 1) y rest :when (< x y)] (+ x y)) [5]))
     (assert (= (for :set [x rest] x) (set tail)))
     (assert (= (for :dict [[x *ys] [[1 2 3]]] {x ys}) {1 [2 3]}))
+    (def obj (Scale))
+    (def cells [[0]])
+    (assert (= (for :list [obj.x tail] obj.x) [2 3]))
+    (assert (= obj.x 3))
+    (assert (= (for :list [(get-in cells [0 0]) tail] (get-in cells [0 0])) [2 3]))
+    (assert (= cells [[3]]))
+    (doseq [[obj.x [(get cells 0) *obj.more]] [[4 [5 6 7]]]] (assert (= obj.x 4)))
+    (assert (= cells [5]))
+    (assert (= obj.more [6 7]))
     (assert (= (Scale.twice first) (py/floor-div last 2)))
     (assert (= (py/list [x tail y tail :when (< x y)] (+ x y)) [5]))
     (assert (py/is-not (py/bind n (bit-xor 4 2)) nil))
@@ -169,6 +178,7 @@
                   "(for :async [x xs] x)" "(for [:async] x)" "(for [:async x] x)"
                   "(for [x xs :async] x)" "(for [:async :when x] x)"
                   "(for [:async :async x xs] x)" "(for :other [x xs] x)" "(for [:when x] x)"
+                  "(for [(+ x 1) xs] x)" "(for [[x (f)] xs] x)" "(doseq [42 xs] (f))"
                   "(def [*a *b] xs)" "(def [**opts] xs)" "(def x {**opts :key})"]]
       (assert (try (emit code) false (catch clojure.lang.ExceptionInfo _ true)) code))))
 

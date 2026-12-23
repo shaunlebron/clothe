@@ -113,7 +113,8 @@ Use native zero-based indices. The result of `py/slice` excludes the
 upper bound. Use `nil` for an omitted endpoint. Comprehensions accept nested bindings
 and `:when` filters. Vectors unpack results, including nested vectors
 and a single `*rest` target per level. Use `*items` in lists and `**options`
-in dictionaries.
+in dictionaries. A binding can also assign to an attribute (`obj.x`) or
+a subscript (`get` or `get-in`). Each iteration updates that target.
 
 Bare `for` emits a generator. Select a collection with `:list`, `:set` or
 `:dict`. Give `:dict` a single-entry map or a mapping unpack such as `**m`.
@@ -128,6 +129,8 @@ The older `py/list` and `py/gen` forms still work.
   (for :list [x values :when (> x 0)] (* x x)))
 (defn :async names [pages]
   (for :list [:async page pages user page] user.name))
+(def projections (for :list [camera.fov angles] camera.projection))
+(def samples (for :list [(get a 0) values] (get a 0)))
 (def totals (for [row rows] (sum row)))
 (def unique (for :set [row rows x row] x))
 (def squares (for :dict [x values] {x (* x x)}))
@@ -142,6 +145,8 @@ def positives(values):
   return [(x * x) for x in values if (x > 0)]
 async def names(pages):
   return [user.name async for page in pages for user in page]
+projections = [camera.projection for camera.fov in angles]
+samples = [a[0] for a[0] in values]
 totals = (sum(row) for row in rows)
 unique = {x for row in rows for x in row}
 squares = {x: (x * x) for x in values}
@@ -153,18 +158,18 @@ head, *tail = [0, *values]
 
 ```clojure implementation
 ;; implementation
-(defn binding-name [x]
+(defn binding-target [x]
   (if (vector? x)
     (do (check (seq x) "Expected binding names" *form*)
         (check (<= (count (filter spread? x)) 1) "Multiple rest bindings" *form*)
         (str (s/comma
                (for [n x]
                  (cond
-                   (vector? n) (str "(" (binding-name n) ")")
-                   (spread? n) (unpack s/id n)
-                   :else (s/id n))))
+                   (vector? n) (str "(" (binding-target n) ")")
+                   (spread? n) (unpack s/assignment-target n)
+                   :else (s/assignment-target n))))
              (when (= 1 (count x)) ",")))
-    (s/id x)))
+    (s/assignment-target x)))
 
 (defn read-dict [_ items loc]
   (if-not (some mapping? items)
@@ -203,7 +208,7 @@ head, *tail = [0, *values]
           (recur more (conj clauses (str " if " (expr source))))
           (do (check (not (keyword? x)) "Expected a comprehension target" *form*)
               (recur more (conj clauses (str (if async? " async for " " for ")
-                                             (binding-name x) " in " (expr source)))))))
+                                             (binding-target x) " in " (expr source)))))))
       (apply str clauses))))
 
 (defn comprehension [kind binding value]
@@ -325,7 +330,7 @@ def dimensions(path):
    :comment "#"
    :boolean #(if % "True" "False")
    :arguments arguments
-   :binding binding-name
+   :binding binding-target
    :readers {:symbol read-symbol "{" read-dict}
    :literal literal
    :expressions expressions
@@ -344,5 +349,5 @@ def dimensions(path):
       'yield #(str "yield " (expr %))
       'continue (fn [] "continue")
       'dotimes (s/iteration #(suite (str "for " (s/id %1) " in range(" %2 ")") %3))
-      'doseq (s/iteration #(suite (str "for " (binding-name %1) " in " %2) %3))})})
+      'doseq (s/iteration #(suite (str "for " (binding-target %1) " in " %2) %3))})})
 ```

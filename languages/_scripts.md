@@ -128,12 +128,14 @@ declarations inside the loop body.
 (defn indent [s] (str/replace s #"(?m)^" common/indent-unit))
 (defn end [s] (str s (:end *dialect*)))
 
+(defn assignment-target [x]
+  (check (or (symbol? x) (and (seq? x) (#{'get 'get-in} (first x))))
+         "Expected an assignment target" *form*)
+  (expr x))
+
 (defn assignment
   ([x step value] (assignment (list 'get x step) value))
-  ([x value]
-   (check (or (symbol? x) (and (seq? x) (#{'get 'get-in} (first x))))
-          "Expected an assignment target" *form*)
-   (str (expr x) " = " (expr value))))
+  ([x value] (str (assignment-target x) " = " (expr value))))
 
 (defn local [prefix x value]
   (end (str prefix ((:binding *dialect* id) x) " = " (expr value))))
