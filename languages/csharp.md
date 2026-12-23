@@ -9,8 +9,7 @@ The return type follows the method name.
 ;; implementation
 (ns clothe.csharp
   (:require [clothe.common :as common]
-            [clothe.comments :as comments]
-            [clothe.compile :as compiler :refer [*form* expr statement definition]]
+            [clothe.compile :refer [*form* expr statement definition]]
             [clothe.reader :as reader]
             [clothe.syntax :refer [check identifier]]
             [clojure.string :as str]))
@@ -347,7 +346,7 @@ yield return null;
               (fn [i t bound]
                 (str "for (" t " " i " = 0; (" i " < " bound "); " i "++)")))
    'cs/for (fn [[init test step] & xs]
-             (str "for (" (compiler/statement-code init) " " (expr test) "; " (expr step) ") " (body xs)))
+             (str "for (" (statement init) " " (expr test) "; " (expr step) ") " (body xs)))
    'doseq iteration
    'with-open (fn [binding & xs] (str "using (" (local binding " = ") ") " (body xs)))
    'try try-body
@@ -393,7 +392,7 @@ class Camera {
          (apply str (for [[op x] (partition 2 clauses)]
                       (case op
                         :get (str "get { return " (expr x) "; } ")
-                        :set (str "set { " (compiler/statement-code x) " } "))))
+                        :set (str "set { " (statement x) " } "))))
          "}")))
 
 (defn method-text [form]
@@ -437,7 +436,7 @@ namespace UnityFlex {
         base? (= :- (first tail))]
     (str (attributes *form* "\n") (modifiers mods) kind " " (identifier n)
          (when base? (str " : " (type-name (second tail)))) " "
-         (block (map #(comments/decorate % (member-text %)) (if base? (drop 2 tail) tail))))))
+         (block (map member-text (if base? (drop 2 tail) tail))))))
 
 {:id :cs
  :readers readers

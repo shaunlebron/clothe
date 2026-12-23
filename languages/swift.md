@@ -6,9 +6,8 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 ;; implementation
 (ns clothe.swift
   (:require [clojure.string :as str]
-            [clothe.comments :as comments]
             [clothe.common :as common :refer [block braces identifier type-name]]
-            [clothe.compile :refer [expr require-form statement statement-code definition *form* *dialect*]]
+            [clothe.compile :refer [expr require-form statement definition *form* *dialect*]]
             [clothe.reader :as reader]))
 ```
 
@@ -305,8 +304,7 @@ let ids: Set<Int> = Set<Int>()
                 (= op 'do) [(body (rest tail) result?)]
                 (or (not result?) (#{'return 'match 'case} op)) [(statement tail)]
                 (= op 'pp/if)
-                [(comments/decorate tail
-                   (binding [*form* tail] (apply build-directive #(body % true) (rest tail))))]
+                [(binding [*form* tail] (apply build-directive #(body % true) (rest tail)))]
                 (= op 'cond) [(body [(common/branches (rest tail))] true)]
                 (and (= op 'if) (or (vector? (second tail))
                                     (some #(and (seq? %) (= 'return (first %))) (drop 2 tail))))
@@ -314,7 +312,7 @@ let ids: Set<Int> = Set<Int>()
                   (require-form (= 4 (count tail)) "Expected two result branches" tail)
                   [(str "if " (conditions test) " " (braces (body [yes] true))
                         " else " (braces (body [no] true)))])
-                :else [(comments/decorate tail (str "return " (expr tail)))])))))
+                :else [(str "return " (expr tail))])))))
 
 ```
 
@@ -549,7 +547,7 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
 
 (defn short-closure [form]
   (binding [*short?* true]
-    (str "{ " (statement-code form) " }")))
+    (str "{ " (statement form) " }")))
 
 (defn capture [entry]
   (if (vector? entry)
@@ -571,7 +569,7 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
         lines (cond
                 result (body forms (not (#{"Void" "()"} result)))
                 (next forms) (body forms false)
-                (and (seq? item) (get-in *dialect* [:statements (first item)])) (statement-code item)
+                (and (seq? item) (get-in *dialect* [:statements (first item)])) (statement item)
                 :else (expr item))]
     (let [prefix (when (seq header) (str " " (str/trim header) " in"))]
       (if (str/includes? lines "\n")
@@ -1032,12 +1030,12 @@ if ready {
   (str (str/join "\n\n"
          (for [form forms]
            (cond
-             (not (seq? form)) (comments/decorate form (expr form))
+             (not (seq? form)) (expr form)
              (get-in *dialect* [:module (first form)]) (definition form)
              (and (#{'if 'cond} (first form))
                   (some (complement seq?) (if (= 'if (first form))
                                             (drop 2 form)
-                                            (take-nth 2 (drop 2 form))))) (comments/decorate form (expr form))
+                                            (take-nth 2 (drop 2 form))))) (expr form)
              :else (statement form))))
        "\n"))
 

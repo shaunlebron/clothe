@@ -10,7 +10,6 @@ For a fragment without `ns`, run `bb compile java fragment.java.clo`.
 ;; implementation
 (ns clothe.java
   (:require [clojure.string :as str]
-            [clothe.comments :as comments]
             [clothe.common :as common :refer [identifier variable]]
             [clothe.compile :as compiler :refer [*form* definition expr statement]]
             [clothe.reader :as reader]
@@ -336,7 +335,7 @@ try (InputStream in = open(file)) {
 (defn for-loop [header & forms]
   (check (and (vector? header) (= 3 (count header))) "Expected [init test step]" header)
   (let [[init test step] header
-        clause #(when (some? %) (str/replace (compiler/statement-code %) #";$" ""))]
+        clause #(when (some? %) (str/replace (statement %) #";$" ""))]
     (str "for (" (clause init) "; " (when (some? test) (expr test)) "; " (clause step) ") " (body forms))))
 
 (defn switch [x & arms]
@@ -454,10 +453,10 @@ public final class Meter implements Runnable {
   (block
     (for [form forms]
       (cond
-        (vector? form) (comments/decorate form (bindings-text form true))
+        (vector? form) (bindings-text form true)
         (not (seq? form)) (check false "Expected a Java member" form)
         (#{'defclass 'definterface} (first form)) (definition form)
-        :else (comments/decorate form (method-text owner form))))))
+        :else (method-text owner form)))))
 
 (defn aggregate [kind & items]
   (let [[mods [n & tail]] (split-with keyword? items)

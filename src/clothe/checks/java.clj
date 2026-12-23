@@ -66,7 +66,7 @@
     (assert (str/includes? (emit "(defclass X
                                      ;; callback
                                      @Override (run :- void [] (send (char \"/\") 10_000 0.35f)))")
-                           "// callback\n  @Override\n  void run() {\n    send('/', 10_000, 0.35f);"))
+                           "class X {\n  @Override\n  void run() {\n    send('/', 10_000, 0.35f);"))
     (assert (= "interface Hooks {\n  void run();\n  default void reset() {}\n  static void init() {}\n  private void log() {}\n}\n"
                (emit "(definterface Hooks
                         (run :- void [])

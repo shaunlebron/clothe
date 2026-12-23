@@ -60,8 +60,7 @@
            "Expected distinct supported outputs" outputs)
     (when (= 4 (count decl)) (check-globals (last decl)))
     (let [body-for (fn [kind]
-                     (let [forms (read-forms source kind)
-                           body (with-meta (rest forms) (meta forms))]
+                     (let [body (rest (read-forms source kind))]
                        (check (seq body) "Empty module" decl)
                        (let [language (languages kind)]
                          (when-let [validate (:check-module language)] (validate language decl body)))

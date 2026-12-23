@@ -1,7 +1,6 @@
 (ns clothe.reader
   "Read Clothe source as data. No evaluation or user-defined reader macros."
-  (:require [clojure.string :as str]
-            [clothe.comments :as comments]))
+  (:require [clojure.string :as str]))
 
 (defrecord NativeString [prefix text])
 (defn native-string? [x] (instance? NativeString x))
@@ -48,7 +47,7 @@
                 (while (.find breaks)
                   (vswap! row inc)
                   (vreset! line-start (+ start (.end breaks))))))
-            (if (and (not= mode :string) (re-find #"^[\s,]" text))
+            (if (and (not= mode :string) (re-find #"^[\s,;]" text))
               (recur)
               [(if (and (= text "<") (.group tokens "generic")) :generic text)
                (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start)))])))))))
@@ -116,7 +115,7 @@
   (case open
     ("#?(" "#?@(") items
     "(" (with-meta (apply list items) loc)
-    "[" (vary-meta items merge loc)
+    "[" (with-meta items loc)
     "{" (if (get-in language [:readers open])
           (read-extension language open items loc)
           (do
@@ -141,12 +140,7 @@
       [])))
 
 (defn read-forms [languages source output]
-  (let [scan (scanner source)
-        notes (volatile! (sorted-map))
-        previous (volatile! nil)
-        gaps (volatile! #{})
-        ignored (volatile! [])
-        next-token (comments/collect scan notes previous gaps)
+  (let [next-token (scanner source)
         ;; Internal symbols can only be introduced by their reader forms.
         reserved (into {} (mapcat :reader-errors (vals languages)))]
     (letfn [(language [kind] (or (languages kind) {:id kind}))
@@ -183,33 +177,24 @@
               (let [dialect (language kind)]
                 (when-not (get-in dialect [:readers :interpolation])
                   (fail loc "Invalid string escape \\("))
-                (loop [part text, parts []]
+                (loop [part text, end loc, parts []]
                   (if (str/ends-with? part "\"")
                     (read-extension dialect :interpolation (conj parts (string-value part loc))
-                                    (span loc @previous))
+                                    (span loc end))
                     (let [literal (string-value (str (subs part 0 (- (count part) 2)) "\"") loc)
-                          items (group kind "(" @previous)
-                          [tail end] (scan :string)]
+                          items (group kind "(" end)
+                          [tail end] (next-token :string)]
                       (when-not (seq items) (fail loc "Expected an interpolation expression"))
                       (when-not tail (fail loc "Unclosed interpolated string"))
-                      (vreset! previous end)
-                      (recur (str "\"" tail)
+                      (recur (str "\"" tail) end
                              (conj parts literal (if (next items) items (first items)))))))))
             (append-form [kind items [text loc :as token]]
-              (let [out (if (#{"#?(" "#?@("} text)
-                          (let [branch (select-branch kind text (group kind text loc) loc)]
-                            (into items (comments/selected branch loc @previous)))
-                          (conj items (form kind token)))]
-                ;; Some readers need spans even for keywords, strings and nil.
-                (if (::locations (meta items))
-                  (vary-meta out update ::locations into
-                             (for [i (range (count items) (count out))]
-                               (or (meta (nth out i)) (span loc @previous))))
-                  out)))
+              (if (#{"#?(" "#?@("} text)
+                (into items (select-branch kind text (group kind text loc) loc))
+                (conj items (form kind token))))
             (group [kind open start]
-              (let [close (closing open)
-                    track? (contains? (:item-locations (language kind)) open)]
-                (loop [items (if track? (with-meta [] {::locations []}) []), branch-start nil]
+              (let [close (closing open)]
+                (loop [items []]
                   (let [[text loc :as token] (next-token (= open :generic))]
                     (cond
                       (nil? token) (fail start (str "Unclosed " (if (= open :generic) "<" open) ", expected " close))
@@ -219,18 +204,9 @@
                       :else
                       ;; Each branch value belongs to the immediately preceding output key.
                       (let [branch? (and (#{"#?(" "#?@("} open) (odd? (count items)))
-                            child (if branch? (peek items) kind)
-                            items (append-form child items token)]
-                        (when (and branch? (not= child kind))
-                          (vswap! ignored conj [branch-start (comments/end @previous)]))
-                        (recur items (when-not branch? (comments/start loc)))))))))]
+                            child (if branch? (peek items) kind)]
+                        (recur (append-form child items token))))))))]
       (loop [forms []]
         (if-let [token (next-token)]
           (if (= output ::header) [(form output token)] (recur (append-form output forms token)))
-          (let [items (read-items (language output) forms)
-                active (reduce (fn [m [a b]]
-                                 (apply dissoc m (map key (subseq m >= a <= b))))
-                               @notes @ignored)]
-            (if (seq active)
-              (vary-meta items assoc ::comments/notes active ::comments/gaps @gaps)
-              items)))))))
+          (read-items (language output) forms))))))

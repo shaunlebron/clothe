@@ -28,20 +28,8 @@ and conditional branches. It reads the namespace first to find the outputs.
 While reading a body, each `#?` or `#?@` branch temporarily switches to the
 language named by its key.
 
-Clothe keeps line comments in generated code. Start a comment with one or
-more semicolons. Python emits `#`, Lua emits `--` and the other targets
-emit `//`. Only comments from selected reader branches survive.
-
-The reader stores comments separately so they never count as arguments or
-change the final value of a function. A trailing comment follows the
-completed statement or declaration. Comments inside an expression can move
-above the enclosing statement. JavaScript also keeps comments with object
-fields and array elements in both patterns and values.
-
-After indentation, Clothe pads trailing comments to their original column
-with at least one space after the code. Consecutive comment lines starting
-in that column stay aligned with the first. In commented files, a blank
-line between emitted forms or comment groups keeps the groups separate.
+Outside strings, a semicolon starts a comment that runs to the end of the
+line. The reader skips comments, so they never appear in generated code.
 
 Each language can add entries to its `:readers` map. A handler receives the
 language map, the token or collected value, and the source location.
