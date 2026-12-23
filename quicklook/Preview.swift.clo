@@ -1,0 +1,61 @@
+(import AppKit)
+(import QuickLookUI)
+
+(def languages
+  {"c" "C", "h" "Header", "cpp" "C++", "cs" "C#", "m" "Objective-C", "mm" "Objective-C++"
+   "java" "Java", "js" "JavaScript", "lua" "Lua", "py" "Python", "swift" "Swift"
+   "metal" "Metal", "glsl" "GLSL"})
+
+@(objc PreviewViewController)
+(defclass :final PreviewViewController :- NSViewController QLPreviewingController
+  [titleLabel :- NSTextField (NSTextField :labelWithString "")
+   editor :- NSTextView (NSTextView)]
+
+  (:override loadView []
+    (set! view (NSView :frame (NSRect :x 0 :y 0 :width 880 :height 640)))
+    (set! preferredContentSize view.frame.size)
+    (set! titleLabel.frame (NSRect :x 16 :y 610 :width 848 :height 18))
+    (set! titleLabel.autoresizingMask [.width .minYMargin])
+    (set! titleLabel.font (NSFont.systemFont :ofSize 13 :weight .semibold))
+    (set! titleLabel.textColor .secondaryLabelColor)
+    (set! titleLabel.lineBreakMode .byTruncatingMiddle)
+    (view.addSubview titleLabel)
+
+    (let scroll (NSScrollView :frame (NSRect :x 0 :y 0 :width 880 :height 600)))
+    (set! scroll.autoresizingMask [.width .height])
+    (set! scroll.hasVerticalScroller true)
+    (set! scroll.hasHorizontalScroller true)
+    (set! scroll.autohidesScrollers true)
+    (set! editor.frame scroll.contentView.bounds)
+    (set! editor.isEditable false)
+    (set! editor.isSelectable true)
+    (set! editor.isHorizontallyResizable true)
+    (set! editor.isVerticallyResizable true)
+    (set! editor.autoresizingMask [.width])
+    (set! editor.textContainerInset (NSSize :width 12 :height 14))
+    (set! editor.maxSize (NSSize :width 10000000 :height 10000000))
+    (set! editor.textContainer?.widthTracksTextView false)
+    (set! editor.textContainer?.containerSize editor.maxSize)
+    (set! scroll.documentView editor)
+    (view.addSubview scroll))
+
+  (preparePreviewOfFile [:at url :- URL, :completionHandler handler :- @escaping (fn [Error? :-> Void])]
+    (set! _ view)
+    (guard :let [file (try? (FileHandle :forReadingFrom url))]
+           :else (handler (CocoaError .fileReadUnknown)) (return))
+    (defer (set! _ (try? (file.close))))
+    (let limit 262144)
+    (guard :let [data (try? (?? (file.read :upToCount (+ limit 1)) (Data)))]
+           :else (handler (CocoaError .fileReadUnknown)) (return))
+    (let source (String :decoding (data.prefix limit) :as UTF8.self))
+    (let ext (get (url.deletingPathExtension) .pathExtension))
+    (let language (?? (get languages ext) ext))
+    (let suffix (if language.isEmpty "" (+ " / " language)))
+    (let note (if (> data.count limit) "    ·    First 256 KiB" ""))
+    (set! titleLabel.stringValue (+ "Clothe" suffix "    ·    " url.lastPathComponent note))
+    (guard :let [path (Bundle.main.url :forResource "words" :withExtension "txt")]
+           [words (try? (String :contentsOf path :encoding .utf8))]
+           :else (handler (CocoaError .fileNoSuchFile)) (return))
+    (editor.textStorage?.setAttributedString (highlight source (vocabulary words)))
+    (editor.scrollRangeToVisible (NSRange :location 0 :length 0))
+    (handler nil)))

@@ -1,0 +1,10 @@
+(import AppKit)
+
+(let app NSApplication.shared)
+(app.setActivationPolicy .regular)
+(app.activate :ignoringOtherApps true)
+(let alert (NSAlert))
+(set! alert.messageText "Clothe Quick Look")
+(set! alert.informativeText
+  "Select a .clo file in Finder and press Space to preview it. If needed, enable Clothe under Quick Look in System Settings → General → Login Items & Extensions.")
+(alert.runModal)
