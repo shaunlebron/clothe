@@ -42,6 +42,13 @@
       (defn :classmethod twice [cls x] (* 2 x)))
     (def [single] [1])
     (def [[first (py/spread tail)] last] [[1 2 3] 4])
+    (defn forward [f *args **opts] (f *args **opts))
+    (def opts {:by 3})
+    (def args [2])
+    (assert (= (forward scale *args **opts) 6))
+    (assert (= {**opts :by 4} {:by 4}))
+    (def [head *rest] [first *tail])
+    (assert (= rest tail))
     (assert (= (Scale.twice first) (py/floor-div last 2)))
     (assert (= (py/list [x tail y tail :when (< x y)] (+ x y)) [5]))
     (assert (py/is-not (py/bind n (bit-xor 4 2)) nil))
@@ -129,7 +136,18 @@
                    (catch clojure.lang.ExceptionInfo _ true))
               pattern))))
 
+(defn python-tests []
+  (let [emit #(compiler/compile-source (compiler/dialect :py) %)
+        branches "#?(:c *p :py [*p **opts])"]
+    (assert (= '[(deref p)] (compiler/read-forms branches :c)))
+    (assert (= '[[(py/spread p) (py/kwargs opts)]] (compiler/read-forms branches :py)))
+    (assert (= "f(*obj.some_args, **obj.options)\n" (emit "(f *obj.some-args **obj.options)")))
+    (assert (= "f(*items(), **options())\n" (emit "(f (py/spread (items)) (py/kwargs (options)))")))
+    (doseq [code ["(def [*a *b] xs)" "(def [**opts] xs)" "(def x {**opts :key})"]]
+      (assert (try (emit code) false (catch clojure.lang.ExceptionInfo _ true)) code))))
+
 (defn check! [dir]
+  (python-tests)
   (object-tests)
   (let [dest (fs/create-dirs (fs/path dir "scripts"))
         source (fs/file spec/root "test/scripts.clo")]

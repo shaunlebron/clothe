@@ -9,6 +9,7 @@ initializing and reassigning locals. Python loops keep the enclosing scope.
 (ns clothe.python
   (:require [clothe.common :as common]
             [clothe.compile :refer [*form* expr statement]]
+            [clothe.reader :as reader]
             [clothe.scripts :as s]
             [clothe.syntax :refer [check]]
             [clojure.string :as str]))
@@ -25,12 +26,16 @@ initializing and reassigning locals. Python loops keep the enclosing scope.
 
 Import one module per form, optionally with `:as` and an alias. A vector selects its names. In a call, a
 keyword introduces a named argument. Use strings for positional string
-arguments. A vector parameter supplies a default value.
+arguments. A vector parameter supplies a default value. Prefix a name
+with `*` for positional arguments or `**` for keyword arguments. Both
+also work in parameter lists. For computed operands, use
+`(py/spread expr)` or `(py/kwargs expr)`.
 
 ```clojure input
 ;; input
 (import pathlib [Path])
 (import math)
+(defn forward [f *args **opts] (f *args **opts))
 (defn read-text [path [encoding "utf-8"]]
   (call (Path path) .read_text :encoding encoding))
 ```
@@ -38,6 +43,8 @@ arguments. A vector parameter supplies a default value.
 # output
 from pathlib import Path
 import math
+def forward(f, *args, **opts):
+  return f(*args, **opts)
 def read_text(path, encoding="utf-8"):
   return Path(path).read_text(encoding=encoding)
 ```
@@ -53,6 +60,24 @@ def read_text(path, encoding="utf-8"):
    (check (= :as marker) "Expected import module :as alias" *form*)
    (str "import " (s/path module) " as " (s/id alias))))
 
+(defn read-symbol [_ x loc]
+  (if-let [[_ stars operand] (re-matches #"(\*{1,2})([^*].*)" (str x))]
+    (do (when (#{"nil" "true" "false"} operand)
+          (reader/fail loc "Expected a name after * or **"))
+        (with-meta (list (if (= stars "*") 'py/spread 'py/kwargs)
+                         (with-meta (symbol operand) (update loc :col + (count stars)))) loc))
+    (with-meta x loc)))
+
+(defn spread? [x] (and (seq? x) (= 'py/spread (first x))))
+(defn mapping? [x] (and (seq? x) (= 'py/kwargs (first x))))
+
+(defn unpack [emit x]
+  (check (= 2 (count x)) "Expected one unpacking operand" x)
+  (str (if (mapping? x) "**" "*") (emit (second x))))
+
+(defn argument [x]
+  (if (mapping? x) (unpack expr x) (expr x)))
+
 (defn arguments [xs]
   (loop [[x value & more :as args] xs, parts []]
     (cond
@@ -60,15 +85,16 @@ def read_text(path, encoding="utf-8"):
       (keyword? x)
       (do (check (next args) "Missing keyword argument" *form*)
           (recur more (conj parts (str (s/id (symbol (name x))) "=" (expr value)))))
-      :else (recur (next args) (conj parts (expr x))))))
+      :else (recur (next args) (conj parts (argument x))))))
 
 (defn parameters [params]
   (check (vector? params) "Expected parameters" *form*)
   (s/comma (for [x params]
-             (if (vector? x)
-               (do (check (= 2 (count x)) "Expected [name default]" x)
-                   (str (s/id (first x)) "=" (expr (second x))))
-               (s/id x)))))
+             (cond
+               (or (spread? x) (mapping? x)) (unpack s/id x)
+               (vector? x) (do (check (= 2 (count x)) "Expected [name default]" x)
+                               (str (s/id (first x)) "=" (expr (second x))))
+               :else (s/id x)))))
 
 (defn suite [head text] (str head ":\n" (s/indent text)))
 
@@ -86,17 +112,22 @@ def read_text(path, encoding="utf-8"):
 Use native zero-based indices. The result of `py/slice` excludes the
 upper bound. Use `nil` for an omitted endpoint. Comprehensions accept nested bindings
 and `:when` filters. Vectors unpack results, including nested vectors
-and a single `py/spread` rest target per level.
+and a single `*rest` target per level. Use `*items` in lists and `**options`
+in dictionaries.
 
 ```clojure input
 ;; input
 (defn positives [values]
   (py/list [x values :when (> x 0)] (* x x)))
+(def options {**defaults :width 1920})
+(def [head *tail] [0 *values])
 ```
 ```python output
 # output
 def positives(values):
   return [(x * x) for x in values if (x > 0)]
+options = {**defaults, "width": 1920}
+head, *tail = [0, *values]
 ```
 
 ```clojure implementation
@@ -104,17 +135,33 @@ def positives(values):
 (defn binding-name [x]
   (if (vector? x)
     (do (check (seq x) "Expected binding names" *form*)
-        (let [spread? #(and (seq? %) (= 'py/spread (first %)))]
-          (check (<= (count (filter spread? x)) 1) "Multiple rest bindings" *form*)
-          (str (s/comma
-                 (for [n x]
-                   (cond
-                     (vector? n) (str "(" (binding-name n) ")")
-                     (spread? n) (do (check (= 2 (count n)) "Expected rest name" n)
-                                     (str "*" (s/id (second n))))
-                     :else (s/id n))))
-               (when (= 1 (count x)) ","))))
+        (check (<= (count (filter spread? x)) 1) "Multiple rest bindings" *form*)
+        (str (s/comma
+               (for [n x]
+                 (cond
+                   (vector? n) (str "(" (binding-name n) ")")
+                   (spread? n) (unpack s/id n)
+                   :else (s/id n))))
+             (when (= 1 (count x)) ",")))
     (s/id x)))
+
+(defn read-dict [_ items loc]
+  (if-not (some mapping? items)
+    (reader/collection-value {} "{" items loc)
+    (loop [[k v & more :as xs] items, entries []]
+      (cond
+        (empty? xs) {::entries entries}
+        (mapping? k) (recur (next xs) (conj entries [k]))
+        (empty? (next xs)) (reader/fail loc "Expected a value for each map key")
+        :else (recur more (conj entries [k v]))))))
+
+(defn entry [[k v]]
+  (if (mapping? k) (unpack expr k) (str (expr k) ": " (expr v))))
+
+(defn literal [x]
+  (if-let [entries (::entries x)]
+    (str "{" (s/comma (map entry entries)) "}")
+    (s/literal "None" "[" "]" #(str %1 ": " %2) x)))
 
 (defn comprehension [open close binding value]
   (check (and (vector? binding) (seq binding) (even? (count binding))
@@ -230,7 +277,8 @@ def dimensions(path):
    :boolean #(if % "True" "False")
    :arguments arguments
    :binding binding-name
-   :literal (partial s/literal "None" "[" "]" #(str %1 ": " %2))
+   :readers {:symbol read-symbol "{" read-dict}
+   :literal literal
    :expressions expressions
    :module {'defclass class-text 'import import-module 'defn function-text 'def (partial s/local "")}
    :statements
