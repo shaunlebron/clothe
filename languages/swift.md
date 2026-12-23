@@ -321,10 +321,11 @@ let ids: Set<Int> = Set<Int>()
 ## Argument labels and access paths
 
 Keywords label the following argument. The same rule covers constructors, ordinary functions and dotted method calls.
-Use a leading dot for a receiver-first call and a trailing dot for an enum
-constructor. `get`, `call` and `set!` take one selector. The `-in` variants take
-a path with optional `?` and forced `!` steps. Only `call-in` permits those
-markers after the final selector.
+Use `(obj?.foo x)` for a direct optional call and `(call (fetch) .foo x)`
+for a computed receiver. A trailing dot marks an enum constructor.
+`get`, `call` and `set!` take one selector. The `-in` variants take a path
+with optional `?` and forced `!` steps. Only `call-in` permits those markers
+after the final selector.
 
 ```clojure input expression
 ;; input expression
@@ -378,10 +379,9 @@ app?.controllers["main"]?.refresh(1)
   (let [s (str f)]
     (cond
       (common/generic? f) (str (swift-type f) (tuple expr args))
-      (str/ends-with? s ".") (str (constructor f) (tuple expr args))
       (str/starts-with? s ".")
-      (do (require-form (seq args) "Expected a method receiver" f)
-          (str (expr (first args)) (variable f) (tuple expr (rest args))))
+      (throw (ex-info "Use call with a receiver and .method" {:form *form*}))
+      (str/ends-with? s ".") (str (constructor f) (tuple expr args))
       :else (str (variable f) (tuple expr args)))))
 
 (defn selector [method labels]

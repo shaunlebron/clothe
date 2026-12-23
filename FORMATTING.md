@@ -247,10 +247,24 @@ Use `.` for a value and `->` for a pointer, including on assignment.
 | `(options.complete mask)` | `(call options .complete mask)` |
 | `(cam->update dt)` | `(call cam ->update dt)` |
 
-Use selectors for indices and computed receivers. Keep the direct prefix
-when possible, as in `(get cam->points i)` or `(get-in cam->points [i .x])`.
-Use `(get (fetch state) ->progress)` when a call supplies the receiver.
+For a computed receiver, use `(call (fetch id) .complete mask)`. In a
+`->` chain, use `call` to invoke a method and `get` to read a field.
 
-For callbacks, use `(call handlers i x)` for a single index and
+| Clothe | Output |
+| --- | --- |
+| `(-> (source) (call .read) (call .take 2))` | `source().read().take(2)` |
+| `(-> (source) (get .read) (call .take 2))` | `source().read.take(2)` |
+
+In Swift, keep dotted names together, including optional chains such
+as `(obj?.foo x)`. Use `call-in` when an index or optional step breaks
+the chain. For example, `(call-in app.rows [i .cell.refresh] x)` emits
+`app.rows[i].cell.refresh(x)`. Only the final selector is called.
+
+In the C family, use selectors for indices and computed receivers. Keep
+the direct prefix when possible, as in `(get cam->points i)` or
+`(get-in cam->points [i .x])`. Use `(get (fetch state) ->progress)` to read
+a field and `(call (fetch state) ->update dt)` to invoke a member.
+
+For indexed callbacks in the C family, use `(call handlers i x)` for one index and
 `(call-in handlers [i .update] dt)` for a path. Put the arguments after
-the selector or path. Clothe does not accept `((get handlers i) x)`.
+the selector or path. These targets reject `((get handlers i) x)`.

@@ -40,8 +40,10 @@ truthiness, equality, index bases and module loading still apply.
 
 ## Names and values
 
-Use dotted names for direct access, `get` for an index, and `call`
-for a method on a computed receiver. A trailing `?` or `!` on an
+Use dotted names for direct access and `get` for an index. In Python and
+JavaScript, use `(call (source) .read)` for a computed receiver.
+In Lua, use `call` for a dot call on a computed receiver and `lua/call`
+for a colon call that passes the receiver as `self`. A trailing `?` or `!` on an
 identifier becomes `_QMARK_` or `_BANG_`.
 
 ```clojure implementation

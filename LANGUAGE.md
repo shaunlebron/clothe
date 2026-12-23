@@ -566,6 +566,13 @@ once. Bind any side effect that should run once to a local first.
 
 ## Calling a selected function
 
+Clothe dropped leading-dot calls because `(.foo x)` looked like Swift's
+implicit member expression `.foo(x)` but emitted `x.foo()`. Removing the
+shorthand also lets us see whether `call` and `call-in` work well for both
+simple calls and paths that mix optional chaining with dynamic indices.
+In Swift, `(call (fetch) .foo x)` emits `fetch().foo(x)`, and
+`(call-in app [?.rows i ?.foo] x)` emits `app?.rows[i]?.foo(x)`.
+
 [Sqwift](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md)
 uses `call` and `call-in` to invoke the last selection in a path. Clothe uses
 the same distinction for native calls. Write `(p->update dt)` for

@@ -64,7 +64,7 @@
    (def twice (numbers.map #(* % 2)))
    (def sorted (numbers.sorted :by #(> %1 %2)))
    (def addOne (fn [x :- Int :-> Int] (+ x 1)))
-   (def upper (.map [\"a\" \"b\"] (fn [s] (.uppercased s))))")
+   (def upper (call [\"a\" \"b\"] .map (fn [s] (s.uppercased))))")
 
 (def queries
   "(defn extract [_ item :- Any :-> String]
@@ -140,6 +140,7 @@
         (assert (try (read-as source :swift) false (catch clojure.lang.ExceptionInfo _ true)) source)))
     (doseq [invalid ["(defn f [x :- Int :=])" "(defn f [x y :- Int := 1])"
                      "(def f (fn [x :- Int := 1] x))" "(defprotocol P (f [x :- Int := 1]))"
+                     "(def a (.read x))" "(def a (-> x .read))" "(def a (-> x (.take 2)))"
                      "(=== a)" "(!== a b c)" "(is x)" "(is x [Int Int])"
                      "\"\\()\"" "\"\\(a\"" "\"\\(a)" "(swift/interpolate x)" "(pp/if X a b)"
                      "##(when DEBUG)" "##(if DEBUG (draw))" "##(when (defined X) (draw))"
