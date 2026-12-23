@@ -89,7 +89,8 @@
         (when-not value (fail loc (str "Invalid number " text)))
         (with-meta value loc))
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
-      (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?:/[A-Za-z_][\w-]*)?" text)
+      ;; A leading colon marks a keyword. Internal colons belong to the symbol.
+      (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?::{1,2}[A-Za-z_][\w.?!-]*)*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/"))
       (let [x (symbol text)]
         (when-let [message (or (reserved x) (reserved (namespace x)))]

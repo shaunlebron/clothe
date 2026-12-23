@@ -2328,7 +2328,27 @@ int main(void) {
           (assert (fails? #(emit (loop-form bad))) [kind op bad]))))))
 
 (defn method-call-tests []
-  (doseq [kind [:java :cs :py :js]]
+  (let [source "#?(:lua camera:Apply :java this::accept)"
+        emit #(example-output (compiler/dialect %1) {:context "expression" :text %2})]
+    (assert (= [(symbol "camera:Apply")] (compiler/read-forms source :lua)))
+    (assert (= [(symbol "this::accept")] (compiler/read-forms source :java)))
+    (assert (= "this::accept" (emit :java source)))
+    (assert (= "sink.target::accept" (emit :java "sink.target::accept")))
+    (assert (= "camera:Apply()" (emit :lua "(camera:Apply)") (emit :lua "(call camera :Apply)")))
+    (assert (= "scene.camera:Apply(pitch)" (emit :lua "(scene.camera:Apply pitch)")))
+    (assert (= "get_camera():apply_now(pitch):render()"
+               (emit :lua "(-> (get-camera) (call :apply-now pitch) (call :render))")))
+    (assert (= "camera.Apply(\"pitch\")" (emit :lua "(call camera .Apply :pitch)")))
+    (assert (= "camera[\"Apply\"]" (emit :lua "(get camera :Apply)")))
+    (doseq [name ["a:" "a::" "a:::b"]]
+      (assert (fails? #(compiler/read-forms name :lua)) name))
+    (doseq [kind [:java :cs :py :js :c :cpp]]
+      (assert (fails? #(emit kind "(camera:Apply x)")) kind))
+    (doseq [kind [:lua :cs :py :js :c :cpp]]
+      (assert (fails? #(emit kind "this::accept")) kind))
+    (doseq [bad ["camera:Apply" "(camera:Apply:again)" "(lua/call camera .Apply)"]]
+      (assert (fails? #(emit :lua bad)) bad)))
+  (doseq [kind [:java :cs :py :js :lua]]
     (let [emit #(example-output (compiler/dialect kind) {:context "expression" :text %})]
       (assert (= "source().read().take(2)"
                  (emit "(-> (source) (call .read) (call .take 2))")

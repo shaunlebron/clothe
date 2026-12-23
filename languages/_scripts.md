@@ -42,8 +42,8 @@ truthiness, equality, index bases and module loading still apply.
 
 Use dotted names for direct access and `get` for an index. In Python and
 JavaScript, use `(call (source) .read)` for a computed receiver.
-In Lua, use `call` for a dot call on a computed receiver and `lua/call`
-for a colon call that passes the receiver as `self`. A trailing `?` or `!` on an
+In Lua, use `(call (source) .read)` for a plain function and
+`(call (source) :read)` to pass the receiver as `self`. A trailing `?` or `!` on an
 identifier becomes `_QMARK_` or `_BANG_`.
 
 ```clojure implementation
@@ -70,9 +70,9 @@ identifier becomes `_QMARK_` or `_BANG_`.
     (expr x)
     (str "(" (expr x) ")")))
 
-(defn method-call [separator x step & xs]
+(defn method-call [x step & xs]
   (check (and (symbol? step) (str/starts-with? (name step) ".")) "Expected .method" *form*)
-  (str (receiver x) separator (id (symbol (subs (name step) 1))) ((:arguments *dialect* args) xs)))
+  (str (receiver x) "." (id (symbol (subs (name step) 1))) ((:arguments *dialect* args) xs)))
 
 (defn literal [null open close entry x]
   (cond
@@ -98,7 +98,7 @@ identifier becomes `_QMARK_` or `_BANG_`.
           'get-in (fn [x steps]
                     (check (and (vector? steps) (seq steps)) "Expected a nonempty path" *form*)
                     (reduce common/selector (receiver x) steps))
-          'call (partial method-call ".")
+          'call method-call
           'inc #(str "(" (expr %) " + 1)")
           'dec #(str "(" (expr %) " - 1)")
           'pos? #(str "(" (expr %) " > 0)")

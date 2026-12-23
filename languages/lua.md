@@ -24,15 +24,18 @@ default. Use `:global` for callbacks the host looks up by name.
 ## Tables and methods
 
 Vectors create one-based tables. Map keys, including keywords, become
-explicit table keys. A dotted call uses a plain function. `lua/call` sends
-the receiver as `self`. Use `lua/values` where Lua accepts multiple values.
+explicit table keys. A dot calls a plain function. A colon passes the
+receiver as `self`. Write `(camera:Apply pitch)` for a direct call or
+`(call (get-camera) :Apply pitch)` for a computed receiver. Only the
+selector in `call` has this meaning. `(get camera :Apply)` indexes the
+string key `"Apply"`. Use `lua/values` where Lua accepts multiple values.
 
 ```clojure input
 ;; input
 (def angles [0 90 180])
 (def camera {:pitch 0})
 (set! camera.pitch (get angles 2))
-(lua/call camera .Apply camera.pitch)
+(camera:Apply camera.pitch)
 ```
 ```lua output
 -- output
@@ -59,6 +62,19 @@ camera:Apply(camera.pitch)
 (defn function-text [name params forms]
   (scope (str name "(" (s/parameters params) ")") (s/function-body forms)))
 
+(defn colon-call [receiver method args]
+  (str (s/receiver receiver) ":" (s/id method) (s/args args)))
+
+(defn call [op args]
+  (if-let [[_ owner method] (and (simple-symbol? op) (re-matches #"([^:]+):([^:]+)" (name op)))]
+    (colon-call (symbol owner) (symbol method) args)
+    (s/call op args)))
+
+(defn method-call [receiver step & args]
+  (if (keyword? step)
+    (colon-call receiver (symbol (name step)) args)
+    (apply s/method-call receiver step args)))
+
 (def expressions
   (merge s/expressions
     {'not= (common/binary "~=")
@@ -67,7 +83,7 @@ camera:Apply(camera.pitch)
      'if choice
      'str concat-text
      'count #(str "(#" (expr %) ")")
-     'lua/call (partial s/method-call ":")
+     'call method-call
      'lua/values (fn [& xs] (s/comma (map expr xs)))
      'fn (fn [params & forms] (function-text "function" params forms))}))
 ```
@@ -153,6 +169,7 @@ end
 
 (merge s/script
   {:id :lua
+   :call call
    :comment "--"
    :binding s/names
    :literal (partial s/literal "nil" "{" "}" #(str "[" %1 "] = " %2))

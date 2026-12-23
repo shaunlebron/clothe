@@ -495,6 +495,11 @@ for float tokens. This keeps signed zero and decimal precision intact
 without rewriting source text before parsing. Source spans use one-based
 rows and columns with an exclusive end.
 
+A leading colon starts a keyword. Internal colons stay in the symbol so
+each target can interpret them. Lua reads `(camera:Apply pitch)` as a
+method call with an implicit receiver. Java reads `this::accept` as a
+method reference. A trailing colon is invalid.
+
 The reader selects `#?` and `#?@` branches per output before analysis.
 Each output keyword pairs with one form. With `#?@`, that form must be
 a vector whose elements splice into the surrounding sequence. For

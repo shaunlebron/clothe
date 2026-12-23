@@ -39,8 +39,6 @@ for a generic type, `[int]` for an array and `<Class ?>` for a wildcard.
     (= s ":=") :=
     (re-matches #"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*" s)
     (with-meta (list 'java/annotation (symbol (subs s 1))) loc)
-    (re-matches #"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*::[A-Za-z_]\w*" s)
-    (with-meta (cons 'java/ref (map symbol (str/split s #"::"))) loc)
     :else (reader/fail loc (str "Unexpected Java token " s))))
 
 (defn attach [items]
@@ -229,6 +227,14 @@ The element type comes first in both `(java/array byte size)` and
     (string? x) (pr-str x)
     :else (check false "Expected a Java literal" x)))
 
+(defn reference [owner method]
+  (str (expr owner) "::" (identifier method)))
+
+(defn value-name [x]
+  (if-let [[_ owner method] (re-matches #"([^:]+)::([^:]+)" (str x))]
+    (reference (symbol owner) (symbol method))
+    (variable x)))
+
 (defn method-call [owner member & args]
   (check (and (simple-symbol? member) (str/starts-with? (name member) "."))
          "Expected .method" member)
@@ -249,7 +255,7 @@ The element type comes first in both `(java/array byte size)` and
      'call method-call
      'fn lambda
      'char character
-     'java/ref (fn [owner method] (str (expr owner) "::" (identifier method)))
+     'java/ref reference
      'java/array (fn [t n]
                    (let [[_ base suffix] (re-matches #"(.+?)((?:\[\])*)" (type-name t))]
                      (str "new " base "[" (expr n) "]" suffix)))
@@ -507,7 +513,7 @@ interface Source {
  :readers {:token read-token :number read-number :items attach :generic read-generic}
  :prefixes {"@" 'java/annotation}
  :reader-errors {'java/annotation "Write a Java annotation with @"}
- :identifier variable
+ :identifier value-name
  :literal literal
  :end ";"
  :call common/call
