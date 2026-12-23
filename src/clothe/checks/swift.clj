@@ -124,7 +124,27 @@
       (assert (str/includes? (emit "(defn f [:var x :- (inout Int)])") "func f(var x: inout Int)"))
       (assert (= "typealias Pair = (Int, (x: Int, y: Int))\n"
                  (emit "(deftypealias Pair (tuple Int (tuple :x Int :y Int)))"))))
-    (doseq [invalid ["(defn f [] (let [:var x 1] (print x)))"
+    (let [languages (assoc compiler/dialects :swift swift)
+          read-as #(reader/read-forms languages %1 %2)
+          source "#?(:c ##(when (defined FLAG) (draw)) :swift ##(when DEBUG (run #(+ % 1))))"]
+      (assert (= 'pp/when (ffirst (read-as source :c))))
+      (assert (= "let label = \"\\(now()) \\(String(\"\\(n)\"))\"\n"
+                 (compiler/compile-source swift "(def label \"\\((now)) \\(String \"\\(n)\")\")")))
+      (assert (= "let x = (a !== b)\n"
+                 (compiler/compile-source swift "(def x #?(:swift (!== a b) :c (not= a b)))")))
+      (assert (= 'swift/short (-> (read-as source :swift) first last last first)))
+      (assert (= (compiler/compile-source swift "(def text \"x \\(n)\")")
+                 (compiler/compile-source swift "#?(:swift (def text \"x \\(n)\") :c (print 1))")))
+      (doseq [source ["#?(:swift (print 1) :c \"\\(x)\")" "#?(:swift (print 1) :c #(draw))"
+                      "#?(:c (draw) :swift ##(include \"a.h\"))" "#?(:swift (print 1) :c :=)"]]
+        (assert (try (read-as source :swift) false (catch clojure.lang.ExceptionInfo _ true)) source)))
+    (doseq [invalid ["(defn f [x :- Int :=])" "(defn f [x y :- Int := 1])"
+                     "(def f (fn [x :- Int := 1] x))" "(defprotocol P (f [x :- Int := 1]))"
+                     "(=== a)" "(!== a b c)" "(is x)" "(is x [Int Int])"
+                     "\"\\()\"" "\"\\(a\"" "\"\\(a)" "(swift/interpolate x)" "(pp/if X a b)"
+                     "##(when DEBUG)" "##(if DEBUG (draw))" "##(when (defined X) (draw))"
+                     "##(if DEBUG (do) (draw))" "##(include \"a.h\")"
+                     "(defn f [] (let [:var x 1] (print x)))"
                      "(defn f [] (let :var x 1))"
                      "(deftypealias Pair (Int Int))" "(defn f [x :- (:a Int :b Int)])"
                      "(defn f [:-> [(Int Int)]] 1)" "@objc" "@(bad)"
@@ -159,7 +179,25 @@
                          (c.scaledWidth :by factor))"))
                (compiler/compile-source swift declarations)
                (compiler/compile-source swift queries)
-               "precondition(optional((2, 3)) == 5 && optional(nil) == 0)
+               (compiler/compile-source swift
+                 "(defclass Box []
+                    ##(when (not false)
+                        (text [:for n :- Int := (+ 1 2), enabled :- Bool := false :-> String]
+                          ##(if true
+                              \"n=\\(n), next=\\(+ n 1), \\(enabled), \\(String \"ok\"), \\\\(literal)\"
+                              \"other\"))))
+                  (defn checkBox [_ a :- Box, _ b :- Box, _ x :- Any :-> Bool]
+                    (var valid false)
+                    ##(when (and true (not false))
+                        (set! valid (and (=== a a) (!== a b) (is x [Int]))))
+                    valid)
+                  ##(if false
+                      (def sample 0)
+                      (do (def sample 1) (def box (Box))))")
+               "precondition(sample == 1 && checkBox(box, Box(), [1]))
+                precondition(box.text() == \"n=3, next=4, false, ok, \\\\(literal)\")
+                precondition(box.text(for: 7, enabled: true).hasPrefix(\"n=7, next=8, true\"))
+                precondition(optional((2, 3)) == 5 && optional(nil) == 0)
                 precondition(extract(\"ok\") == \"ok\" && extract(1) == \"missing\")
                 precondition(parse(\"3\") == 3 && parse(nil) == 0 && parse(\"-1\") == 0)
                 precondition(countOK([reply, .empty, reply]) == 4)

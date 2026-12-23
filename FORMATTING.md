@@ -142,7 +142,8 @@ its modifiers. Keep the native marker and capitalization.
 
 Swift tuple types require `(tuple ...)`. Write a closure parameter as
 `handler :- @escaping @Sendable (fn [Int :-> Void])`. Leave argument labels
-before the parameter name.
+before the parameter name. Put a Swift default value after the type,
+as in `failed :- Bool := false`.
 
 ## Clothe syntax vectors
 

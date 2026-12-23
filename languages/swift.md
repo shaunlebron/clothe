@@ -21,10 +21,32 @@ Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signat
 - [Structs, classes and enums](#structs-classes-and-enums)
 - [Patterns and iteration](#patterns-and-iteration)
 - [Conditional queries](#conditional-queries)
+- [Conditional compilation](#conditional-compilation)
 - [Fragment emission](#fragment-emission)
   - [Control flow](#control-flow)
 
 ## Types, values and bindings
+
+Use `\(...)` to interpolate a value or a Clothe expression. The parentheses
+can enclose a call directly. Write `\((now))` for a call without arguments
+and `\\(` for a literal backslash followed by a parenthesis.
+Use `===` and `!==` for object identity and `is` for a type test.
+
+```clojure input
+;; input
+(def message "Open \(host)? Total: \(+ subtotal tax)")
+(when (and (=== current conn) (!== current old) (is value [String]))
+  (show message))
+```
+
+```swift output
+// output
+let message = "Open \(host)? Total: \((subtotal + tax))"
+
+if ((current === conn) && (current !== old) && (value is [String])) {
+  show(message)
+}
+```
 
 Use `(let x value)` for a constant and `(var x value)` for a variable.
 
@@ -185,6 +207,17 @@ let ids: Set<Int> = Set<Int>()
                        (str/join ", " (for [[k v] x] (str (expr k) ": " (expr v))))) "]")
     :else (require-form false "Expected a Swift value" x)))
 
+(defn interpolate [& parts]
+  (str "\""
+       (apply str
+         (map-indexed
+           (fn [i part]
+             (if (even? i)
+               (let [s (pr-str part)] (subs s 1 (dec (count s))))
+               (str "\\(" (expr part) ")")))
+           parts))
+       "\""))
+
 (defn quoted [x]
   (cond
     (seq? x) (tuple quoted x)
@@ -237,6 +270,29 @@ let ids: Set<Int> = Set<Int>()
     (and (= :- (second items)) (= 3 (count items))) (apply single-binding :var (concat items ['_]))
     :else (apply single-binding :var items)))
 
+(defn build-test [x]
+  (cond
+    (simple-symbol? x) (identifier x)
+    (boolean? x) (str x)
+    (and (seq? x) (#{'os 'arch 'canImport 'targetEnvironment 'hasFeature 'hasAttribute} (first x))
+         (= 2 (count x)) (simple-symbol? (second x)))
+    (str (first x) "(" (variable (second x)) ")")
+    :else (require-form false "Expected a Swift build condition" x)))
+
+(defn branch-forms [x]
+  (if (and (seq? x) (= 'do (first x)))
+    (do (require-form (next x) "Expected a build branch" x)
+        (rest x))
+    [x]))
+
+(defn build-directive [emit flag & forms]
+  (let [[yes no] (common/build-branches forms)
+        branch #(emit (mapcat branch-forms %))]
+    (str "#if " (common/build-condition build-test flag) "\n"
+         (branch yes) "\n"
+         (when no (str "#else\n" (branch no) "\n"))
+         "#endif")))
+
 (declare conditions)
 
 (defn body [forms result?]
@@ -248,6 +304,9 @@ let ids: Set<Int> = Set<Int>()
               (cond
                 (= op 'do) [(body (rest tail) result?)]
                 (or (not result?) (#{'return 'match 'case} op)) [(statement tail)]
+                (= op 'pp/if)
+                [(comments/decorate tail
+                   (binding [*form* tail] (apply build-directive #(body % true) (rest tail))))]
                 (= op 'cond) [(body [(common/branches (rest tail))] true)]
                 (and (= op 'if) (or (vector? (second tail))
                                     (some #(and (seq? %) (= 'return (first %))) (drop 2 tail))))
@@ -369,14 +428,18 @@ Sqwift signatures use the parameter name as the default label. Prefix a name wit
 `_` to omit its label or a keyword to change it. A final `:->` introduces the
 result type. Omitting it declares a function without a result.
 
+Put `:=` and a default expression after one parameter’s type in a function,
+method or initializer. Declare that parameter separately from grouped names.
+Closures and protocol requirements cannot declare defaults.
+
 ```clojure input
 ;; input
-(defn square [_ x :- Int :-> Int] (* x x))
+(defn square [_ x :- Int := 2 :-> Int] (* x x))
 ```
 
 ```swift output
 // output
-func square(_ x: Int) -> Int {
+func square(_ x: Int = 2) -> Int {
   return (x * x)
 }
 ```
@@ -398,8 +461,8 @@ func twice(_ x: Int) -> Int {
 ```clojure implementation
 ;; implementation
 (defn signature
-  ([params] (signature params false))
-  ([params closure?]
+  ([params] (signature params :function))
+  ([params context]
      (require-form (vector? params) "Expected a Swift signature vector" params)
      (loop [[x & more :as xs] (seq params), args []]
        (cond
@@ -409,12 +472,18 @@ func twice(_ x: Int) -> Int {
              [args (swift-type (first more))])
          :else
          (let [prefix (cond (= x '_) "_ " (keyword? x) (str (label x) " "))
-               [names t tail] (common/typed-group (if prefix more xs))]
-           (require-form (not (and prefix (or closure? (next names))))
+               [names t tail] (common/typed-group (if prefix more xs))
+               default? (= := (first tail))]
+           (require-form (not (and prefix (or (= context :closure) (next names))))
                          "Labels require an individual function parameter" params)
            (require-form (not-any? #{'_} names) "Expected a local parameter name" params)
-           (recur tail (into args (for [local names]
-                                   (str prefix (identifier local) ": " (parameter-type t))))))))))
+           (when default?
+             (require-form (and (= context :function) (not (next names)) (next tail))
+                           "Expected a default value on one function parameter" params))
+           (recur (if default? (nnext tail) tail)
+                  (into args (for [local names]
+                               (str prefix (identifier local) ": " (parameter-type t)
+                                    (when default? (str " = " (expr (second tail)))))))))))))
 
 (defn function [f params & forms]
   (if (= params :-)
@@ -467,9 +536,11 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
     (apply function id params forms)))
 
 (defn read-token [s loc]
-  (if (re-matches #"(?:\\\.[A-Za-z_][\w.]*|%(?:[1-9]\d*)?(?:\.\w+)*|[@~][A-Za-z_][\w-]*)" s)
+  (cond
+    (= s ":=") :=
+    (re-matches #"(?:\\\.[A-Za-z_][\w.]*|%(?:[1-9]\d*)?(?:\.\w+)*|[@~][A-Za-z_][\w-]*)" s)
     (with-meta (symbol s) loc)
-    (reader/fail loc (str "Unexpected token " s))))
+    :else (reader/fail loc (str "Unexpected token " s))))
 
 (defn read-short [_ items loc]
   (when (some #(and (seq? %) (= 'swift/short (first %))) (tree-seq coll? seq items))
@@ -491,7 +562,7 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
   (require-form (and (vector? params) (seq forms)) "Expected closure parameters and body" params)
   (let [captures (:captures (meta *form*))
         typed? (some keyword? params)
-        [args result] (if typed? (signature params true) [(map identifier params) nil])
+        [args result] (if typed? (signature params :closure) [(map identifier params) nil])
         names (str/join ", " args)
         header (str (when (seq captures) (str "[" (str/join ", " (map capture captures)) "] "))
                     (if typed? (str "(" names ")") names)
@@ -651,7 +722,7 @@ struct Cross: Equatable {
 
 (declare container)
 
-(defn member [protocol? form]
+(defn member-code [protocol? form]
   (require-form (seq? form) "Expected a Swift member" form)
   (let [form (with-meta
                (if (and (= 'prop (first form)) (not (vector? (second form))))
@@ -677,16 +748,22 @@ struct Cross: Equatable {
            (= head 'deinit)
            (do (require-form (= [] x) "Expected deinit []" form) (str "deinit " (block (nnext form))))
            (#{'init 'init? 'init!} head)
-           (let [[args result] (signature x)]
+           (let [[args result] (signature x (if protocol? :protocol :function))]
              (require-form (nil? result) "Initializer has no result annotation" form)
              (str head "(" (str/join ", " args) ")" (when-not protocol? (str " " (block (nnext form))))))
            protocol?
-           (let [[args result] (signature x)]
+           (let [[args result] (signature x :protocol)]
              (require-form (= 2 (count form)) "Protocol requirements have no body" form)
              (str "func " (identifier head) "(" (str/join ", " args) ")" (when result (str " -> " result))))
            :else
            (do (require-form (vector? x) "Expected a method signature" form)
                (apply function form))))))
+
+(defn member [protocol? form]
+  (if (and (seq? form) (#{'pp/when 'pp/if} (first form)))
+    (binding [*form* form]
+      (apply build-directive #(str/join "\n" (map (partial member protocol?) %)) (rest form)))
+    (member-code protocol? form)))
 
 (defn container [kind id & items]
   (let [header? (= :- (first items))
@@ -877,6 +954,41 @@ if case let text as String = item, (!text.isEmpty) {
                            (block no)))))))
 ```
 
+## Conditional compilation
+
+Use `##(if ...)` for two alternatives and `##(when ...)` for one or more
+forms. Group a branch with `do`. Indent two spaces from the opening `(`.
+These directives work at file scope, among members and in function bodies.
+Swift selects the branch at compile time. `#(...)` still reads a closure.
+
+Combine flags with `and`, `or` and `not`. Swift also accepts `os`, `arch`,
+`canImport`, `targetEnvironment`, `hasFeature` and `hasAttribute` tests.
+
+```clojure input
+;; input
+##(when (canImport UIKit)
+    (import UIKit))
+(defn verbose [:-> Bool]
+  ##(if (or DEBUG (targetEnvironment simulator))
+      true
+      false))
+```
+
+```swift output
+// output
+#if canImport(UIKit)
+import UIKit
+#endif
+
+func verbose() -> Bool {
+  #if (DEBUG || targetEnvironment(simulator))
+  return true
+  #else
+  return false
+  #endif
+}
+```
+
 ## Fragment emission
 
 Top-level Swift code may mix declarations and statements. Compile a file with
@@ -929,11 +1041,17 @@ if ready {
              :else (statement form))))
        "\n"))
 
+(def module-directive (partial build-directive #(str/trim-newline (fragment %))))
+(def statement-directive (partial build-directive #(body % false)))
+
 {:id :swift
  :identifier variable
  :literal literal
  :generic-type swift-type
- :readers {:items read-items "#<" common/read-generic :token read-token "#(" read-short}
+ :readers {:items read-items "#<" common/read-generic :token read-token
+           :interpolation (fn [_ parts _] (cons 'swift/interpolate parts))
+           "#(" read-short "##(" common/read-directive}
+ :reader-errors {"pp" "Write a build condition as ##(...)" 'swift/interpolate "Use string interpolation"}
  :prefixes {"'" 'quote "@" 'swift/attribute}
  :metadata-target? #(or (simple-symbol? %) (seq? %) (vector? %))
  :call call
@@ -942,7 +1060,8 @@ if ready {
  :types '{void "Void" int "Int" double "Double" float "Float" bool "Bool"}
  :metadata metadata
  :fragment fragment
- :module {'import (fn [id] (str "import " (variable id)))
+ :module {'pp/if module-directive 'pp/when module-directive
+          'import (fn [id] (str "import " (variable id)))
           'def (declaration (partial single-binding :def))
           'swift* raw
           'deftypealias (declaration alias-decl)
@@ -957,10 +1076,15 @@ if ready {
  :parameter (fn [x t] (str "_ " x ": " t))
  :local (fn [kind x t value] (str (name kind) " " x ": " t (when value (str " = " value))))
 
- :expressions (merge common/expressions access {'fn closure 'swift/short short-closure 'if if-value})
+ :expressions (merge common/expressions access
+                {'fn closure 'swift/short short-closure 'if if-value
+                 'swift/interpolate interpolate
+                 '=== (common/binary "===") '!== (common/binary "!==")
+                 'is (fn [x t] (str "(" (expr x) " is " (swift-type t) ")"))})
  :statements
  (merge common/statements
-        {'let (partial single-binding :let)
+        {'pp/if statement-directive 'pp/when statement-directive
+         'let (partial single-binding :let)
          'var var-statement
          'if conditional
          'when (fn [test & forms] (str "if " (conditions test) " " (block forms)))

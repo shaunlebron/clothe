@@ -16,11 +16,15 @@
 (defn fail [loc message]
   (throw (ex-info message loc)))
 
-;; Consume every character, including invalid input. The last alternative
-;; catches an unterminated quote or a stray dispatch character at its origin.
+;; A string segment ends at a quote or an unescaped interpolation opener.
+;; Anchor the continuation so an invalid tail cannot skip source characters.
+(def string-part #"(?:[^\"\\]++|\\(?!\().)*+(?:\"|\\\()")
+(def string-tail (re-pattern (str "\\G" string-part)))
+
+;; The last alternative catches stray characters at their origin.
 (defn token-pattern [atom-pattern]
-  (re-pattern (str #"[\s,]+|;[^\r\n]*|[@L]?\"(?:[^\"\\]++|\\.)*+\"|#\?@?\(|##?\(|#\[|#<|[()\[\]{}^]|"
-                   atom-pattern "|.")))
+  (re-pattern (str #"[\s,]+|;[^\r\n]*|[@L]\"(?:[^\"\\]++|\\.)*+\"|\"" string-part
+                   #"|#\?@?\(|##?\(|#\[|#<|[()\[\]{}^]|" atom-pattern "|.")))
 
 ;; Split adjacent closers in #<A #<B C>>. Inside ordinary lists, > remains
 ;; part of a symbol. Keep -> intact even in a generic method name.
@@ -31,8 +35,8 @@
   (let [tokens (re-matcher normal-tokens source)
         row (volatile! 1)
         line-start (volatile! 0)]
-    (fn next-token [& [angle?]]
-      (.usePattern tokens (if angle? angle-tokens normal-tokens))
+    (fn next-token [& [mode]]
+      (.usePattern tokens (case mode :string string-tail true angle-tokens normal-tokens))
       (loop []
         (when (.find tokens)
           (let [text (.group tokens)
@@ -43,7 +47,7 @@
                 (while (.find breaks)
                   (vswap! row inc)
                   (vreset! line-start (+ start (.end breaks))))))
-            (if (re-find #"^[\s,]" text)
+            (if (and (not= mode :string) (re-find #"^[\s,]" text))
               (recur)
               [text (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start)))])))))))
 
@@ -146,6 +150,8 @@
             (form [kind [text loc]]
               (cond
                 (closing text) (group kind text loc)
+                (and (str/starts-with? text "\"") (str/ends-with? text "\\("))
+                (interpolate kind text loc)
                 (get-in (language kind) [:prefixes text])
                 (let [token (next-token)]
                   (when-not token (fail loc (str "Expected a form after " text)))
@@ -168,6 +174,24 @@
                   (when-not ((or accepts? simple-symbol?) x) (fail loc "Expected a name after metadata"))
                   (with-meta x (merge (meta x) (span loc (or (meta x) end)) attrs)))
                 :else (atom-value (language kind) reserved text loc)))
+            ;; Read each interpolation with the current branch's ordinary form reader.
+            ;; Resume literal scanning immediately after its matching parenthesis.
+            (interpolate [kind text loc]
+              (let [dialect (language kind)]
+                (when-not (get-in dialect [:readers :interpolation])
+                  (fail loc "Invalid string escape \\("))
+                (loop [part text, parts []]
+                  (if (str/ends-with? part "\"")
+                    (read-extension dialect :interpolation (conj parts (string-value part loc))
+                                    (span loc @previous))
+                    (let [literal (string-value (str (subs part 0 (- (count part) 2)) "\"") loc)
+                          items (group kind "(" @previous)
+                          [tail end] (scan :string)]
+                      (when-not (seq items) (fail loc "Expected an interpolation expression"))
+                      (when-not tail (fail loc "Unclosed interpolated string"))
+                      (vreset! previous end)
+                      (recur (str "\"" tail)
+                             (conj parts literal (if (next items) items (first items)))))))))
             (append-form [kind items [text loc :as token]]
               (let [out (if (#{"#?(" "#?@("} text)
                           (let [branch (select-branch kind text (group kind text loc) loc)]
