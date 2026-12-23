@@ -14,7 +14,7 @@
   [:private :final weight :- double
    :private average :- double
    :private initialized :- boolean
-   :private :final listeners :- #<List IntConsumer> :init (new ArrayList :<>)]
+   :private :final listeners :- <List IntConsumer> :init (new ArrayList :<>)]
 
   (:public Meter [weight :- double]
     (set! this.weight weight))

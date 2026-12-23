@@ -21,12 +21,13 @@
 (def string-part #"(?:[^\"\\]++|\\(?!\().)*+(?:\"|\\\()")
 (def string-tail (re-pattern (str "\\G" string-part)))
 
+;; Only an attached name opens a generic. Leave <, <= and << as operators.
 ;; The last alternative catches stray characters at their origin.
 (defn token-pattern [atom-pattern]
   (re-pattern (str #"[\s,]+|;[^\r\n]*|[@L]\"(?:[^\"\\]++|\\.)*+\"|\"" string-part
-                   #"|#\?@?\(|##?\(|#\[|#<|[()\[\]{}^]|" atom-pattern "|.")))
+                   #"|#\?@?\(|##?\(|#\[|(?<generic><)(?=[A-Za-z_])|[()\[\]{}^]|" atom-pattern "|.")))
 
-;; Split adjacent closers in #<A #<B C>>. Inside ordinary lists, > remains
+;; Split adjacent closers in <A <B C>>. Inside ordinary lists, > remains
 ;; part of a symbol. Keep -> intact even in a generic method name.
 (def normal-tokens (token-pattern #"[^\s,;\"()\[\]{}^#]+"))
 (def angle-tokens (token-pattern #"(?:->|[^\s,;\"()\[\]{}^#>])++"))
@@ -49,7 +50,8 @@
                   (vreset! line-start (+ start (.end breaks))))))
             (if (and (not= mode :string) (re-find #"^[\s,]" text))
               (recur)
-              [text (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start)))])))))))
+              [(if (and (= text "<") (.group tokens "generic")) :generic text)
+               (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start)))])))))))
 
 (defn string-value [text loc]
   (when (= text "\"") (fail loc "Unclosed string"))
@@ -99,7 +101,7 @@
               (read-token text loc)
               (fail loc (str "Unexpected token " text))))))
 
-(def closing {"#<" ">" "#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "##(" ")" "#[" "]" "[" "]" "{" "}"})
+(def closing {:generic ">" "#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "##(" ")" "#[" "]" "[" "]" "{" "}"})
 
 (defn read-extension [language open value loc]
   (if-let [handler (get-in language [:readers open])]
@@ -207,9 +209,9 @@
               (let [close (closing open)
                     track? (contains? (:item-locations (language kind)) open)]
                 (loop [items (if track? (with-meta [] {::locations []}) []), branch-start nil]
-                  (let [[text loc :as token] (next-token (= open "#<"))]
+                  (let [[text loc :as token] (next-token (= open :generic))]
                     (cond
-                      (nil? token) (fail start (str "Unclosed " open ", expected " close))
+                      (nil? token) (fail start (str "Unclosed " (if (= open :generic) "<" open) ", expected " close))
                       (= text close) (collection-value (language kind) open
                                                        (read-items (language kind) items) (span start loc))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))

@@ -62,7 +62,7 @@ its elements. A string in type position passes through as Swift type syntax.
 (def words :- {String Words} {})
 (def points :- [(tuple Int Int)] ['(1 2) (tuple 3 4)])
 (def :var language :- String? nil)
-(def ids :- #<Set Int> (#<Set Int>))
+(def ids :- <Set Int> (<Set Int>))
 ```
 
 ```swift output
@@ -1048,7 +1048,7 @@ if ready {
  :identifier variable
  :literal literal
  :generic-type swift-type
- :readers {:items read-items "#<" common/read-generic :token read-token
+ :readers {:items read-items :generic common/read-generic :token read-token
            :interpolation (fn [_ parts _] (cons 'swift/interpolate parts))
            "#(" read-short "##(" common/read-directive}
  :reader-errors {"pp" "Write a build condition as ##(...)" 'swift/interpolate "Use string interpolation"}

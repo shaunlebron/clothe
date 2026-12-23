@@ -61,7 +61,13 @@ neither of `yield` and `await`. Check support when the form is used.
 
 ## Generic applications
 
-Languages opt into `#<Name Arg ...>` for explicit generic arguments.
+Languages opt into `<Name Arg ...>` for explicit generic arguments.
+Keep the name against the opening bracket. A token starting with `<` and
+a letter or underscore opens a generic. In `(< a b)`, the space keeps `<`
+a comparison. Only the immediate level of a generic consumes `>` as a
+closer, so `<Box (> float const *)>` can end with a type thread.
+Member access still works in `(<p->make int> x)`.
+
 The surrounding form determines whether this names a type or a callee.
 The language checks the argument types and decides how to spell the name.
 
@@ -73,7 +79,7 @@ The language checks the argument types and decides how to spell the name.
 
 (defn read-generic [_ [base & args] loc]
   (when-not (and (symbol? base) (seq args))
-    (reader/fail loc "Expected #<Name argument ...>"))
+    (reader/fail loc "Expected <Name argument ...>"))
   (->Generic base args))
 
 (defn generic-text [base emit args]

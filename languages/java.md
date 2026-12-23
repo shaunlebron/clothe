@@ -29,8 +29,8 @@ For a fragment without `ns`, run `bb compile java fragment.java.clo`.
 
 Stack annotations before the declaration. Use `@Override` for a marker
 and `@(SuppressWarnings "deprecation")` for arguments. Field and parameter
-annotations precede the name and its modifiers. Use `#<Map String [byte]>`
-for a generic type, `[int]` for an array and `#<Class ?>` for a wildcard.
+annotations precede the name and its modifiers. Use `<Map String [byte]>`
+for a generic type, `[int]` for an array and `<Class ?>` for a wildcard.
 
 ```clojure implementation
 ;; implementation
@@ -467,7 +467,7 @@ interface Source {
          ";")))
 
 {:id :java
- :readers {:token read-token :number read-number :items attach "#<" common/read-generic}
+ :readers {:token read-token :number read-number :items attach :generic common/read-generic}
  :prefixes {"@" 'java/annotation}
  :reader-errors {'java/annotation "Write a Java annotation with @"}
  :identifier variable

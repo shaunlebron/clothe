@@ -54,8 +54,8 @@
     (assert (= "@MainActor class B {}\n" (compiler/compile-forms swift (forms :swift))))
     (assert (str/includes? code "@Override\n  @SuppressWarnings(\"unused\")\n  int next(final int n)"))
     (assert (str/includes?
-              (emit "(defclass Data [@Deprecated :private :volatile items :- #<Map String #<List [byte]>>]
-                       (accept :- void [@Deprecated t :- #<Class ?>]))")
+              (emit "(defclass Data [@Deprecated :private :volatile items :- <Map String <List [byte]>>]
+                       (accept :- void [@Deprecated t :- <Class ?>]))")
               "@Deprecated\n  private volatile Map<String, List<byte[]>> items;\n  void accept(@Deprecated Class<?> t)"))
     (assert (str/includes? (emit "(defclass X
                                      ;; callback

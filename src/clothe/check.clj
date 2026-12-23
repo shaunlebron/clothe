@@ -662,7 +662,7 @@ int main(void) {
                    (using Item :- Samples/value_type)
                    (using Adjust :- (* (fn int [int])))
                    (def :static slots :- [(std/unique_ptr Sample) 2])
-                   (def :static pairs :- [#<std/array #<Box int> 2> 3])
+                   (def :static pairs :- [<std/array <Box int> 2> 3])
                    (defn store :- int [i :- int]
                      (var slot :- (& (std/unique_ptr Sample)) (get slots i))
                      (slot.reset (cpp/new Sample))
@@ -670,7 +670,7 @@ int main(void) {
                      (items.insert (items.end) (init :- (std/initializer_list Item) (slot.get)))
                      (set-in! pairs [0 i ._data] (get-in items [0 ->count]))
                      (get-in pairs [0 i ._data]))
-                   (defn limit :- int [value :- int] (#<std/clamp int> value 2 64))
+                   (defn limit :- int [value :- int] (<std/clamp int> value 2 64))
                    (defn apply-limit :- void [state :- (& Status)]
                      (var value :- Sample)
                      (sample-api/set-value (limit value.count))
@@ -2170,30 +2170,38 @@ int main(void) {
                      (example-output (compiler/dialect kind) {:context "expression" :text source}))]
     (doseq [kind [:cpp :mm :h]]
       (assert (= (emit kind "(using Rows :- (std/array (Box int) 2))")
-                 (emit kind "(using Rows :- #<std/array #<Box int> 2>)")))
-      (assert (= "new Pair<int, float>(x, y)" (expression kind "(cpp/new #<Pair int float> x y)")))
-      (assert (= "obj.make<Box<int>>()" (expression kind "(#<obj.make #<Box int>>)")))
-      (assert (= "p->make<int>(x)" (expression kind "(#<p->make int> x)")))
-      (assert (= "std::max<int>(a, b)" (expression kind "(#<std/max int> a b)")))
-      (assert (str/includes? (emit kind "(defn f :- void [] (#<run int>))") "run<int>();")))
-    (assert (= "array<float, 2>{a, b}" (expression :metal "(init :- #<array float 2> a b)")))
-    (assert (= "Box<float>(x)" (expression :metal "(#<Box float> x)")))
+                 (emit kind "(using Rows :- <std/array <Box int> 2>)")))
+      (assert (= "new Pair<int, float>(x, y)" (expression kind "(cpp/new <Pair int float> x y)")))
+      (assert (= "obj.make<Box<int>>()" (expression kind "(<obj.make <Box int>>)")))
+      (assert (= "foo->bar()" (expression kind "(foo->bar)")))
+      (assert (= "using P = Box<const float *>;\n"
+                 (emit kind "(using P :- <Box (> float const *)>)")))
+      (assert (= "p->make<int>(x)" (expression kind "(<p->make int> x)")))
+      (assert (= "std::max<int>(a, b)" (expression kind "(<std/max int> a b)")))
+      (assert (str/includes? (emit kind "(defn f :- void [] (<run int>))") "run<int>();")))
+    (assert (= "array<float, 2>{a, b}" (expression :metal "(init :- <array float 2> a b)")))
+    (assert (= "Box<float>(x)" (expression :metal "(<Box float> x)")))
     (assert (= "let xs: Set<Int> = Set<Int>()\n"
-               (compiler/compile-source swift "(def xs :- #<Set Int> (#<Set Int>))")))
+               (compiler/compile-source swift "(def xs :- <Set Int> (<Set Int>))")))
     (assert (= "typealias ResultSet = Result<Set<Int>, Error>\n"
-               (compiler/compile-source swift "(deftypealias ResultSet #<Result #<Set Int> Error>)")))
+               (compiler/compile-source swift "(deftypealias ResultSet <Result <Set Int> Error>)")))
     (doseq [kind [:m :mm :h]]
       (assert (= "typedef NSArray<NSString *> *Names;\n"
-                 (emit kind "(typedef Names :- (* #<NSArray NSString*>))"))))
+                 (emit kind "(typedef Names :- (* <NSArray NSString*>))"))))
     (doseq [kind [:c :glsl]]
-      (assert (fails? #(read-forms "#<Box int>" kind)))
-      (assert (= '[ok] (read-forms (str "#?(:cpp #<Box int> " kind " ok)") kind))))
-    (doseq [bad ["#<>" "#<Box>" "#<1 int>" "#<Box #<Pair int>" "#<Box int]"]]
+      (assert (fails? #(read-forms "<Box int>" kind)))
+      (assert (= '[ok] (read-forms (str "#?(:cpp <Box int> " kind " ok)") kind))))
+    (doseq [bad ["#<Box int>" "<Box>" "<Box <Pair>>" "<Box <Pair int>" "<Box int]"]]
       (assert (fails? #(read-forms bad :cpp)) bad))
-    (assert (fails? #(emit :m "(typedef Names :- #<NSArray 1>)")))
-    (assert (fails? #(compiler/compile-source swift "(def x :- #<Set 2> nil)")))
-    (let [[t & rest] (read-forms "#<Box #<Pair int>> (> x y) (bit-shift-right x 1) p->x" :cpp)]
-      (assert (= 19 (:end-col (meta t))))
+    (assert (fails? #(emit :m "(typedef Names :- <NSArray 1>)")))
+    (assert (fails? #(compiler/compile-source swift "(def x :- <Set 2> nil)")))
+    (doseq [kind (keys compiler/dialects)]
+      (assert (= '[(< a b) (<= a b) (> a b) (>= a b) (-> x f)]
+                 (read-forms "(< a b) (<= a b) (> a b) (>= a b) (-> x f)" kind)) kind))
+    (assert (= "std::max<int>((a < b), (a > b))"
+               (expression :cpp "(<std/max int> (< a b) (> a b))")))
+    (let [[t & rest] (read-forms "<Box <Pair int>> (> x y) (bit-shift-right x 1) p->x" :cpp)]
+      (assert (= 17 (:end-col (meta t))))
       (assert (= rest (read-forms "(> x y) (bit-shift-right x 1) p->x" :cpp))))))
 
 (defn grouped-name-tests []

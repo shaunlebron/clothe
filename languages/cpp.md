@@ -50,14 +50,14 @@ namespace parts {
 
 ## Scoped names and templates
 
-Use `#<Name Arg ...>` for a type, a constructor or a function with explicit
+Use `<Name Arg ...>` for a type, a constructor or a function with explicit
 template arguments. The earlier list spelling still works in type positions.
 Use a slash before the final name. Template arguments can be types or integer literals.
 Reserve `id` and the `objc` namespace for Objective-C forms so that a missing ownership qualifier cannot silently become a template.
 
 ```clojure input
 ;; input
-(using Rows :- #<std/array #<Box int> 2>)
+(using Rows :- <std/array <Box int> 2>)
 ```
 
 ```cpp output
@@ -97,7 +97,7 @@ using Rows = std::array<Box<int>, 2>;
 
 (defn with-generics [dialect]
   (-> dialect
-      (assoc-in [:readers "#<"] common/read-generic)
+      (assoc-in [:readers :generic] common/read-generic)
       (assoc :generic-type generic-type
              :call (fn [op args]
                      (if (common/generic? op)
@@ -202,7 +202,7 @@ For `doseq`, reuse the [C iteration handler](c.md#iteration) with a range bindin
 
 ```clojure input expression
 ;; input expression
-(cpp/new #<Point float> x y)
+(cpp/new <Point float> x y)
 ```
 
 ```cpp output

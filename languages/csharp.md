@@ -52,7 +52,7 @@ the call site.
         (reader/->NumericLiteral text "" nil))))
 
 (def readers
-  {"#<" common/read-generic
+  {:generic common/read-generic
    "#[" (fn [_ items loc]
           (when (empty? items) (reader/fail loc "Empty attribute group"))
           {::group items})

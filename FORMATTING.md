@@ -204,8 +204,8 @@ adjacent pointer layers in one step. A vector step supplies array dimensions.
 Use `View*` for `View *` and `(> View struct *)` for `struct View *`.
 Use `typedef` only when declaring an alias.
 
-Use `#<Name Arg ...>` for explicit generic arguments, including nested types
-such as `#<std/vector #<Box int>>`. Keep return types after the function name
+Use `<Name Arg ...>` for explicit generic arguments, including nested types
+such as `<std/vector <Box int>>`. Keep return types after the function name
 with `:-` in C-family declarations. Swift uses `:->` in its signature vector.
 
 Keep the shorter spelling when depth is equal, including `float*`,

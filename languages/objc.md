@@ -41,8 +41,8 @@ A protocol narrows an object type. ARC ownership qualifies storage or the object
 
 ```clojure input
 ;; input
-(typedef Texture :- #<id MTLTexture>)
-(typedef Names :- (* #<NSArray NSString*>))
+(typedef Texture :- <id MTLTexture>)
+(typedef Names :- (* <NSArray NSString*>))
 (def :static owner :- (objc/weak id))
 (typedef Slot :- (> Texture objc/strong *))
 ```
@@ -251,7 +251,7 @@ These handlers also apply to [Objective-C++](objcpp.md).
 ;; implementation
 (defn with-objc [dialect]
   (-> dialect
-      (assoc-in [:readers "#<"] common/read-generic)
+      (assoc-in [:readers :generic] common/read-generic)
       (assoc :generic-type (fn [form]
                              (if (and (:generic-type dialect) (not= 'id (:base form)))
                                ((:generic-type dialect) form)
