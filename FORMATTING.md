@@ -186,6 +186,17 @@ Use a quoted native spelling for target-specific qualifiers, as in
 Use `bool` directly for native Boolean values, including callback signatures
 and pointers. Write `int` when the host requires an integer flag.
 
+## Clothe expression threading
+
+In a multiline `->` form, align each step with the first expression after
+`->`. Keep nested arguments indented relative to their own step.
+
+```clojure
+(-> (field.getText)
+    (call .toString)
+    (call .trim))
+```
+
 ## Clothe type threading
 
 Prefer `>` whenever it reduces the nesting depth of a type. Read from the
