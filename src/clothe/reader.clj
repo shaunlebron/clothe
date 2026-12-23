@@ -144,7 +144,7 @@
         ;; Internal symbols can only be introduced by their reader forms.
         reserved (into {} (mapcat :reader-errors (vals languages)))]
     (letfn [(language [kind] (or (languages kind) {:id kind}))
-            (form [kind [text loc]]
+            (form [kind [text loc] & [read-atom]]
               (cond
                 (closing text) (group kind text loc)
                 (and (str/starts-with? text "\"") (str/ends-with? text "\\("))
@@ -170,6 +170,7 @@
                             (atom-value (language kind) reserved name end)))]
                   (when-not ((or accepts? simple-symbol?) x) (fail loc "Expected a name after metadata"))
                   (with-meta x (merge (meta x) (span loc (or (meta x) end)) attrs)))
+                read-atom (read-atom text loc #(atom-value (language kind) reserved %1 %2))
                 :else (atom-value (language kind) reserved text loc)))
             ;; Read each interpolation with the current branch's ordinary form reader.
             ;; Resume literal scanning immediately after its matching parenthesis.
@@ -188,12 +189,13 @@
                       (when-not tail (fail loc "Unclosed interpolated string"))
                       (recur (str "\"" tail) end
                              (conj parts literal (if (next items) items (first items)))))))))
-            (append-form [kind items [text loc :as token]]
+            (append-form [kind items [text loc :as token] read-atom]
               (if (#{"#?(" "#?@("} text)
                 (into items (select-branch kind text (group kind text loc) loc))
-                (conj items (form kind token))))
+                (conj items (form kind token read-atom))))
             (group [kind open start]
-              (let [close (closing open)]
+              (let [close (closing open)
+                    read-atom (get-in (language kind) [:readers :group-atoms open])]
                 (loop [items []]
                   (let [[text loc :as token] (next-token (= open :generic))]
                     (cond
@@ -205,8 +207,8 @@
                       ;; Each branch value belongs to the immediately preceding output key.
                       (let [branch? (and (#{"#?(" "#?@("} open) (odd? (count items)))
                             child (if branch? (peek items) kind)]
-                        (recur (append-form child items token))))))))]
+                        (recur (append-form child items token read-atom))))))))]
       (loop [forms []]
         (if-let [token (next-token)]
-          (if (= output ::header) [(form output token)] (recur (append-form output forms token)))
+          (if (= output ::header) [(form output token)] (recur (append-form output forms token nil)))
           (read-items (language output) forms))))))

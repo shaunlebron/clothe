@@ -109,8 +109,34 @@ def read_text(path, encoding="utf-8"):
 
 ## Sequences and comprehensions
 
-Use native zero-based indices. The result of `py/slice` excludes the
-upper bound. Use `nil` for an omitted endpoint. Comprehensions accept nested bindings
+Use native zero-based indices. Inside `#[...]`, write a slice as one
+token, omitting any bound. The stop is exclusive. Separate dimensions
+with spaces. For a computed bound, use a standalone colon between forms.
+Outside `#[...]`, `:end` is still a keyword. The older `py/slice` form
+uses `nil` for an omitted endpoint.
+
+```clojure input
+;; input
+(def prefix (get xs #[:end]))
+(def backwards (get xs #[::-1]))
+(def middle (get xs #[(inc i) : (- n 2)]))
+(def block (get matrix #[: 1:4]))
+(def column (get matrix #[: 0]))
+(def trimmed (get-in xs [#[1:] #[::2]]))
+(set! xs #[start:stop] values)
+```
+```python output
+# output
+prefix = xs[:end]
+backwards = xs[::-1]
+middle = xs[(i + 1):(n - 2)]
+block = matrix[:, 1:4]
+column = matrix[:, 0]
+trimmed = xs[1:][::2]
+xs[start:stop] = values
+```
+
+Comprehensions accept nested bindings
 and `:when` filters. Vectors unpack results, including nested vectors
 and a single `*rest` target per level. Use `*items` in lists and `**options`
 in dictionaries. A binding can also assign to an attribute (`obj.x`) or
@@ -185,6 +211,7 @@ head, *tail = [0, *values]
   (if (mapping? k) (unpack expr k) (str (expr k) ": " (expr v))))
 
 (defn literal [x]
+  (check (not (::subscript x)) "Use #[...] as a subscript" x)
   (if-let [entries (::entries x)]
     (str "{" (s/comma (map entry entries)) "}")
     (s/literal "None" "[" "]" #(str %1 ": " %2) x)))
@@ -226,9 +253,46 @@ head, *tail = [0, *values]
    (check (keyword? kind) "Expected a comprehension keyword" *form*)
    (comprehension kind binding value)))
 
+(defn read-index [text loc read-atom]
+  (if (or (str/starts-with? text "\"") (not (str/includes? text ":")))
+    (read-atom text loc)
+    (let [parts (str/split text #":" -1)]
+      (when (> (count parts) 3) (reader/fail loc "Expected at most two slice colons"))
+      (loop [[part & more] parts, col (:col loc), bounds []]
+        (let [end (+ col (count part))
+              bound (when (seq part) (read-atom part (assoc loc :col col :end-col end)))
+              bounds (conj bounds bound)]
+          (if more
+            (recur more (inc end) bounds)
+            {::slice bounds}))))))
+
+(defn read-subscript [_ items loc]
+  (when (empty? items) (reader/fail loc "Expected a subscript"))
+  (let [colon? #(= [nil nil] (::slice %))]
+    (if (and (some seq? items) (some colon? items))
+      (let [parts (cond-> items (colon? (peek items)) (conj nil))
+            parts (if (colon? (first parts)) (into [nil] parts) parts)]
+        (when-not (and (#{3 5} (count parts))
+                       (every? colon? (take-nth 2 (rest parts)))
+                       (not-any? ::slice (take-nth 2 parts)))
+          (reader/fail loc "Expected computed slice bounds separated by colons"))
+        {::subscript [{::slice (take-nth 2 parts)}]})
+      {::subscript items})))
+
+(defn slice-bounds [bounds]
+  (str/join ":" (map #(when (some? %) (expr %)) bounds)))
+
+(defn selector [owner step]
+  (if-let [items (::subscript step)]
+    (str owner "[" (s/comma (for [item items]
+                              (if-let [bounds (::slice item)]
+                                (slice-bounds bounds)
+                                (expr item)))) "]")
+    (common/selector owner step)))
+
 (defn slice-text [x start stop & step]
   (check (<= (count step) 1) "Expected at most one slice step" *form*)
-  (str (expr x) "[" (str/join ":" (map #(when (some? %) (expr %)) (list* start stop step))) "]"))
+  (str (expr x) "[" (slice-bounds (list* start stop step)) "]"))
 
 (def expressions
   (merge s/expressions
@@ -331,7 +395,9 @@ def dimensions(path):
    :boolean #(if % "True" "False")
    :arguments arguments
    :binding binding-target
-   :readers {:symbol read-symbol "{" read-dict}
+   :selector selector
+   :readers {:symbol read-symbol "{" read-dict
+             "#[" read-subscript :group-atoms {"#[" read-index}}
    :literal literal
    :expressions expressions
    :module {'defclass class-text 'import import-module 'defn function-text 'def (partial s/local "")}

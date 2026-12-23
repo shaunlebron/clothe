@@ -92,12 +92,15 @@ identifier becomes `_QMARK_` or `_BANG_`.
     (do (check (seq x) "Expected binding names" *form*) (comma (map id x)))
     (id x)))
 
+(defn selector [owner step]
+  ((:selector *dialect* common/selector) owner step))
+
 (def expressions
   (merge (select-keys common/expressions '[+ - * / rem = not= < > <= >= -> cond])
-         {'get #(common/selector (receiver %1) %2)
+         {'get #(selector (receiver %1) %2)
           'get-in (fn [x steps]
                     (check (and (vector? steps) (seq steps)) "Expected a nonempty path" *form*)
-                    (reduce common/selector (receiver x) steps))
+                    (reduce selector (receiver x) steps))
           'call method-call
           'inc #(str "(" (expr %) " + 1)")
           'dec #(str "(" (expr %) " - 1)")

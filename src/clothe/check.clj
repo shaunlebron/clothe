@@ -2346,7 +2346,7 @@ int main(void) {
                       [:readonly a b :- int]
                       (:static F :- void [#[Out] x :- [byte], :scoped y :- (ref Y)]
                         (yield :break)))")
-        mixed "#?@(:cs [#[A] (defclass X [])] :m [#[obj :draw]])"]
+        mixed "#?@(:cs [#[A] (defclass X [])] :m [#[obj :draw]] :py [(get a #[: 1:4])])"]
     (assert (str/includes? text "[A]\n[B, C]\nclass X"))
     (assert (str/includes? text "readonly int a, b;"))
     (assert (str/includes? text "[Out] byte[] x, scoped ref Y y"))
@@ -2361,6 +2361,7 @@ int main(void) {
                             (Visit x y)))))")))
     (assert (= (emit "#[A] (defclass X [])") (emit mixed)))
     (assert (= '((objc/send obj :draw)) (read-forms mixed :m)))
+    (assert (= "a[:, 1:4]\n" (compiler/compile-source (compiler/dialect :py) mixed)))
     (let [code (emit "(defclass :abstract :partial Hooks
                         (:public :abstract Run :- void [])
                         (:static :extern Read :- int [])

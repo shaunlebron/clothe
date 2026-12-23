@@ -67,6 +67,16 @@
     (assert (= (for :list [x rest :when (> x 1) y rest :when (< x y)] (+ x y)) [5]))
     (assert (= (for :set [x rest] x) (set tail)))
     (assert (= (for :dict [[x *ys] [[1 2 3]]] {x ys}) {1 [2 3]}))
+    (def xs [0 1 2 3 4])
+    (def stop 4)
+    (assert (= (get xs #[1:stop:2]) [1 3]))
+    (assert (= (get-in xs [#[1:] #[::-1]]) [4 3 2 1]))
+    (assert (= (get xs #[(inc 0) : (- stop 1)]) [1 2]))
+    (assert (= (get xs #[:]) xs))
+    (set! xs #[1:4] [7])
+    (assert (= xs [0 7 4]))
+    (assert (= (for :list [(get xs #[:]) [[1 2] [3 4]]] (sum xs)) [3 7]))
+    (assert (= xs [3 4]))
     (def obj (Scale))
     (def cells [[0]])
     (assert (= (for :list [obj.x tail] obj.x) [2 3]))
@@ -170,9 +180,17 @@
     (assert (= '[[(py/spread p) (py/kwargs opts)]] (compiler/read-forms branches :py)))
     (assert (= "f(*obj.some_args, **obj.options)\n" (emit "(f *obj.some-args **obj.options)")))
     (assert (= "f(*items(), **options())\n" (emit "(f (py/spread (items)) (py/kwargs (options)))")))
+    (doseq [[index expected] [["1:4" "1:4"] [":4" ":4"] ["1:" "1:"] [":" ":"]
+                              ["::" "::"] ["::-1" "::-1"] ["lo:hi:step-size" "lo:hi:step_size"]
+                              [":end" ":end"] ["1:4 : 0" "1:4, :, 0"]
+                              ["\"a:b\"" "\"a:b\""] [": (count xs)" ":len(xs)"]]]
+      (assert (= (str "xs[" expected "]\n") (emit (str "(get xs #[" index "])"))) index))
+    (assert (= "xs[\"end\"]\n" (emit "(get xs :end)")))
+    (assert (= "xs[1:4]\n" (emit "(py/slice xs 1 4)")))
     (assert (= "(*row for row in rows)\n" (emit "(for [row rows] *row)")))
     (assert (= "{*row for row in rows}\n" (emit "(for :set [row rows] *row)")))
-    (doseq [code ["(for :dict [x xs] x x)" "(for :dict [x xs] {})"
+    (doseq [code ["(get x #[])" "(get x #[1:2:3:4])" "(get x #[:::])" "(def x #[1:2])"
+                  "(for :dict [x xs] x x)" "(for :dict [x xs] {})"
                   "(for :dict [x xs] {x 1 y 2})" "(for :dict [x xs] {**x})"
                   "(for :dict [x xs] *x)" "(for :list [x xs] **x)"
                   "(for :async [x xs] x)" "(for [:async] x)" "(for [:async x] x)"
