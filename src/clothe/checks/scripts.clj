@@ -42,6 +42,20 @@
       (defn :classmethod twice [cls x] (* 2 x)))
     (def [single] [1])
     (def [[first (py/spread tail)] last] [[1 2 3] 4])
+    (import asyncio)
+    (defn :async pages []
+      (yield [1 2])
+      (yield [3]))
+    (defn :async items [row]
+      (doseq [n row] (yield n)))
+    (defn :async collect []
+      (assert (= (for :list [row [[1] [2]] :async n (items row)] n) [1 2]))
+      (assert (= (for :dict [:async row (pages) :when row :async n (items row)]
+                   {n (* n n)}) {1 1 2 4 3 9}))
+      (defn :async flatten [rows]
+        (for :list [:async row rows n row :when (> n 1)] n))
+      (await (flatten (for [:async page (pages)] page))))
+    (assert (= (asyncio.run (collect)) [2 3]))
     (defn forward [f *args **opts] (f *args **opts))
     (def opts {:by 3})
     (def args [2])
@@ -49,6 +63,10 @@
     (assert (= {**opts :by 4} {:by 4}))
     (def [head *rest] [first *tail])
     (assert (= rest tail))
+    (assert (= (list (for [x rest] (* x x))) [4 9]))
+    (assert (= (for :list [x rest :when (> x 1) y rest :when (< x y)] (+ x y)) [5]))
+    (assert (= (for :set [x rest] x) (set tail)))
+    (assert (= (for :dict [[x *ys] [[1 2 3]]] {x ys}) {1 [2 3]}))
     (assert (= (Scale.twice first) (py/floor-div last 2)))
     (assert (= (py/list [x tail y tail :when (< x y)] (+ x y)) [5]))
     (assert (py/is-not (py/bind n (bit-xor 4 2)) nil))
@@ -143,7 +161,15 @@
     (assert (= '[[(py/spread p) (py/kwargs opts)]] (compiler/read-forms branches :py)))
     (assert (= "f(*obj.some_args, **obj.options)\n" (emit "(f *obj.some-args **obj.options)")))
     (assert (= "f(*items(), **options())\n" (emit "(f (py/spread (items)) (py/kwargs (options)))")))
-    (doseq [code ["(def [*a *b] xs)" "(def [**opts] xs)" "(def x {**opts :key})"]]
+    (assert (= "(*row for row in rows)\n" (emit "(for [row rows] *row)")))
+    (assert (= "{*row for row in rows}\n" (emit "(for :set [row rows] *row)")))
+    (doseq [code ["(for :dict [x xs] x x)" "(for :dict [x xs] {})"
+                  "(for :dict [x xs] {x 1 y 2})" "(for :dict [x xs] {**x})"
+                  "(for :dict [x xs] *x)" "(for :list [x xs] **x)"
+                  "(for :async [x xs] x)" "(for [:async] x)" "(for [:async x] x)"
+                  "(for [x xs :async] x)" "(for [:async :when x] x)"
+                  "(for [:async :async x xs] x)" "(for :other [x xs] x)" "(for [:when x] x)"
+                  "(def [*a *b] xs)" "(def [**opts] xs)" "(def x {**opts :key})"]]
       (assert (try (emit code) false (catch clojure.lang.ExceptionInfo _ true)) code))))
 
 (defn check! [dir]

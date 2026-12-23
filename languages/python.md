@@ -115,10 +115,24 @@ and `:when` filters. Vectors unpack results, including nested vectors
 and a single `*rest` target per level. Use `*items` in lists and `**options`
 in dictionaries.
 
+Bare `for` emits a generator. Select a collection with `:list`, `:set` or
+`:dict`. Give `:dict` a single-entry map or a mapping unpack such as `**m`.
+Unpacking in the result of a comprehension requires Python 3.15 or newer.
+Put `:async` before each binding that iterates an asynchronous source.
+Unmarked bindings iterate synchronously. Use `:when` after either kind.
+The older `py/list` and `py/gen` forms still work.
+
 ```clojure input
 ;; input
 (defn positives [values]
-  (py/list [x values :when (> x 0)] (* x x)))
+  (for :list [x values :when (> x 0)] (* x x)))
+(defn :async names [pages]
+  (for :list [:async page pages user page] user.name))
+(def totals (for [row rows] (sum row)))
+(def unique (for :set [row rows x row] x))
+(def squares (for :dict [x values] {x (* x x)}))
+(def merged (for :dict [m maps] **m))
+(def flat (for :list [row rows] *row))
 (def options {**defaults :width 1920})
 (def [head *tail] [0 *values])
 ```
@@ -126,6 +140,13 @@ in dictionaries.
 # output
 def positives(values):
   return [(x * x) for x in values if (x > 0)]
+async def names(pages):
+  return [user.name async for page in pages for user in page]
+totals = (sum(row) for row in rows)
+unique = {x for row in rows for x in row}
+squares = {x: (x * x) for x in values}
+merged = {**m for m in maps}
+flat = [*row for row in rows]
 options = {**defaults, "width": 1920}
 head, *tail = [0, *values]
 ```
@@ -163,15 +184,42 @@ head, *tail = [0, *values]
     (str "{" (s/comma (map entry entries)) "}")
     (s/literal "None" "[" "]" #(str %1 ": " %2) x)))
 
-(defn comprehension [open close binding value]
-  (check (and (vector? binding) (seq binding) (even? (count binding))
-              (not= :when (first binding))) "Expected comprehension bindings" *form*)
-  (str open (expr value)
-       (apply str (for [[x source] (partition 2 binding)]
-                    (if (= :when x)
-                      (str " if " (expr source))
-                      (str " for " (binding-name x) " in " (expr source)))))
-       close))
+(defn dict-result [x]
+  (if (mapping? x)
+    (unpack expr x)
+    (do (check (and (map? x) (not (::entries x)) (= 1 (count x)))
+               "Expected one dictionary entry or **mapping" *form*)
+        (entry (first x)))))
+
+(defn comprehension-clauses [bindings]
+  (check (and (vector? bindings) (seq bindings) (not= :when (first bindings)))
+         "Expected comprehension bindings" *form*)
+  (loop [xs bindings, clauses []]
+    (if (seq xs)
+      (let [async? (= :async (first xs))
+            [x source & more :as pair] (if async? (next xs) xs)]
+        (check (next pair) "Expected a binding and source or a filter" *form*)
+        (if (and (not async?) (= :when x))
+          (recur more (conj clauses (str " if " (expr source))))
+          (do (check (not (keyword? x)) "Expected a comprehension target" *form*)
+              (recur more (conj clauses (str (if async? " async for " " for ")
+                                             (binding-name x) " in " (expr source)))))))
+      (apply str clauses))))
+
+(defn comprehension [kind binding value]
+  (let [[open close] (case kind
+                       nil ["(" ")"]
+                       :list ["[" "]"]
+                       (:set :dict) ["{" "}"]
+                       (check false "Unknown comprehension kind" *form*))]
+    (str open (if (= :dict kind) (dict-result value) (expr value))
+         (comprehension-clauses binding) close)))
+
+(defn for-expression
+  ([binding value] (comprehension nil binding value))
+  ([kind binding value]
+   (check (keyword? kind) "Expected a comprehension keyword" *form*)
+   (comprehension kind binding value)))
 
 (defn slice-text [x start stop & step]
   (check (<= (count step) 1) "Expected at most one slice step" *form*)
@@ -197,8 +245,9 @@ head, *tail = [0, *values]
      'fn (fn [params x] (str "(lambda " (parameters params) ": " (expr x) ")"))
      'await #(str "(await " (expr %) ")")
      'py/slice slice-text
-     'py/list (partial comprehension "[" "]")
-     'py/gen (partial comprehension "(" ")")
+     'for for-expression
+     'py/list (partial comprehension :list)
+     'py/gen (partial comprehension nil)
      'py/spread #(str "*" (expr %))
      'py/bytes (fn [x]
                  (check (string? x) "Expected a byte string" *form*)
