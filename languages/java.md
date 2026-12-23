@@ -36,6 +36,7 @@ for a generic type, `[int]` for an array and `<Class ?>` for a wildcard.
 ;; implementation
 (defn read-token [s loc]
   (cond
+    (= s ":=") :=
     (re-matches #"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*" s)
     (with-meta (list 'java/annotation (symbol (subs s 1))) loc)
     (re-matches #"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*::[A-Za-z_]\w*" s)
@@ -80,7 +81,16 @@ for a generic type, `[int]` for an array and `<Class ?>` for a wildcard.
                  (variable a))
            separator))))
 
+(defn read-generic [language [base & args :as items] loc]
+  (if (and (simple-symbol? base) (empty? args))
+    (common/->Generic base [])
+    (common/read-generic language items loc)))
+
+(defn diamond? [t]
+  (and (common/generic? t) (empty? (:args t))))
+
 (defn type-name [t]
+  (check (not (diamond? t)) "Java diamond inference is only valid after new or new-proxy" t)
   (cond
     (common/generic? t)
     (common/generic-text (variable (:base t)) #(if (= '? %) "?" (type-name %)) (:args t))
@@ -102,7 +112,7 @@ for a generic type, `[int]` for an array and `<Class ?>` for a wildcard.
       (str/join (if fields? "\n" ", ") lines)
       (let [[mods more] (split-with keyword? xs)
             [names t tail] (common/typed-group more)
-            init? (and fields? (= :init (first tail)))
+            init? (and fields? (= := (first tail)))
             prefix (modifiers (if fields? (into access [:static :final :transient :volatile]) #{:final}) mods)
             head (str prefix (type-name t) " ")]
         (when init?
@@ -136,13 +146,31 @@ Write `nil` for Java’s `null`, `(char "/")` for a character and
 `(cast value :- long)` for a cast. Numeric tokens retain underscores,
 radix and suffixes such as `10_000`, `0x80L` and `0.35f`.
 
-Use `:<>` to infer constructor type arguments. Use `:body` before the
-members of an anonymous class. The element type comes first in both
-`(java/array byte size)` and `(java/array-of int [x y])`.
+Use `(new <HashMap>)` to infer type arguments. Keep `(new HashMap)` for
+a raw constructor and `(new <HashMap String Integer>)` for explicit
+arguments. Only `new` and `new-proxy` accept a generic without arguments.
 
 ```clojure input expression
 ;; input expression
-(new Runnable :body
+(new <HashMap> 16)
+```
+
+```java output
+// output
+new HashMap<>(16)
+```
+
+Use `(new Foo x y)` for an ordinary constructor call. Use
+`(new-proxy Foo [x y] ...)` when the expression also defines an anonymous
+class. Like Clojure’s `proxy`, the form groups constructor arguments in a
+vector so the fields and methods can follow directly, as in `defclass`.
+Even an empty `[]` marks the boundary. The first member can be a field or
+an unannotated method, so `@Override` alone cannot signal where the body
+begins. This replaces the old `:body` marker.
+
+```clojure input expression
+;; input expression
+(new-proxy Runnable []
   @Override
   (:public run :- void [] (flush)))
 ```
@@ -157,6 +185,9 @@ new Runnable() {
 }
 ```
 
+The element type comes first in both `(java/array byte size)` and
+`(java/array-of int [x y])`.
+
 ```clojure implementation
 ;; implementation
 (defn block [lines]
@@ -168,12 +199,13 @@ new Runnable() {
 (declare members assignments)
 
 (defn construct [t & args]
-  (let [diamond? (= :<> (first args))
-        [params tail] (split-with #(not= :body %) (if diamond? (rest args) args))]
-    (check (and (or (simple-symbol? t) (common/generic? t))
-                (not (and diamond? (common/generic? t)))) "Expected a Java constructor type" t)
-    (str "new " (type-name t) (when diamond? "<>") (args-text params)
-         (when (seq tail) (str " " (members nil (rest tail)))))))
+  (check (or (simple-symbol? t) (common/generic? t)) "Expected a Java constructor type" t)
+  (let [target (if (diamond? t) (str (variable (:base t)) "<>") (type-name t))]
+    (str "new " target (args-text args))))
+
+(defn new-proxy [t params & forms]
+  (check (vector? params) "Expected a constructor argument vector after the new-proxy type" *form*)
+  (str (apply construct t params) " " (members nil forms)))
 
 (defn lambda [params & forms]
   (check (vector? params) "Expected lambda parameters" params)
@@ -213,6 +245,7 @@ new Runnable() {
     (into {} (for [[op emit] assignments]
                [op (fn [target value] (str "(" (emit target value) ")"))]))
     {'new construct
+     'new-proxy new-proxy
      'call method-call
      'fn lambda
      'char character
@@ -349,7 +382,7 @@ try (InputStream in = open(file)) {
 
 ## Classes and interfaces
 
-Use vectors for fields and `:init` for a single initializer. A constructor
+Use vectors for fields and `:=` for a single initializer. A constructor
 has the class name and no return type. A method has a result type, including
 `void`, and uses explicit `return`. Methods marked `:abstract` or `:native`
 end in a semicolon and cannot have a body. Interface methods follow the
@@ -362,7 +395,7 @@ Nested types use the same forms as top-level types.
 ;; input
 (defclass :public :final Meter :implements [Runnable]
   [:private :final scale :- double
-   :private value :- double :init 0.0]
+   :private value :- double := 0.0]
   (:public Meter [scale :- double]
     (set! this.scale scale))
   @Override
@@ -471,7 +504,7 @@ interface Source {
          ";")))
 
 {:id :java
- :readers {:token read-token :number read-number :items attach :generic common/read-generic}
+ :readers {:token read-token :number read-number :items attach :generic read-generic}
  :prefixes {"@" 'java/annotation}
  :reader-errors {'java/annotation "Write a Java annotation with @"}
  :identifier variable
