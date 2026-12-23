@@ -19,6 +19,7 @@ The return type follows the method name.
 
 - [Attributes and numbers](#attributes-and-numbers)
 - [Fields and parameters](#fields-and-parameters)
+- [LINQ queries](#linq-queries)
 - [Expressions](#expressions)
 - [Statements](#statements)
 - [Properties and methods](#properties-and-methods)
@@ -148,6 +149,64 @@ class Sample {
           (recur (seq (if init? (drop 2 more) more)) (conj result text)))))))
 ```
 
+## LINQ queries
+
+Use `for` to produce a query and `doseq` to run a loop. Each binding
+introduces a `from` clause, optionally with a type after `:-`. Each
+`:when` filters the bindings in scope. The result expression supplies
+`select`. Include `(using System.Linq)` for standard LINQ operators.
+
+```clojure input expression
+;; input expression
+(for [team teams :when team.Active
+      user team.Users :when user.Visible]
+  user.Name)
+```
+```csharp output
+// output
+(from team in teams where team.Active from user in team.Users where user.Visible select user.Name)
+```
+
+Keep collection conversions explicit. C# expresses them as method calls.
+The parentheses around a query let the next call operate on the whole result.
+
+```clojure input expression
+;; input expression
+(-> (for [n :- int, values :when (> n 0)] (* n n))
+    (call .ToArray))
+```
+```csharp output
+// output
+(from int n in values where (n > 0) select (n * n)).ToArray()
+```
+
+```clojure implementation
+;; implementation
+(defn take-binding [items]
+  (let [size (if (= :- (second items)) 4 2)]
+    (check (and (simple-symbol? (first items)) (>= (count items) size))
+           "Expected name, optional type and value" *form*)
+    (split-at size items)))
+
+(defn query [bindings result]
+  (check (and (vector? bindings) (seq bindings) (not= :when (first bindings)))
+         "Expected a query binding vector" *form*)
+  (loop [items bindings, clauses []]
+    (cond
+      (empty? items)
+      (str "(" (str/join " " clauses) " select " (expr result) ")")
+
+      (= :when (first items))
+      (do (check (next items) "Expected a condition after :when" *form*)
+          (recur (nnext items) (conj clauses (str "where " (expr (second items))))))
+
+      :else
+      (let [[binding more] (take-binding items)
+            [n marker t] binding]
+        (recur more (conj clauses (str "from " (when (= :- marker) (str (type-name t) " "))
+                                       (identifier n) " in " (expr (last binding)))))))))
+```
+
 ## Expressions
 
 Repeated addition folds left, preserving the order of numeric operations and
@@ -201,7 +260,8 @@ FlexPrepare(id, out frame)
                [op (partial binary token)]))
     (into {} (for [[op token] '{set! "=" += "+=" -= "-=" *= "*=" div! "/=" bit-and! "&="}]
                [op (partial infix token)]))
-    {'-> (common/expressions '->)
+    {'for query
+     '-> (common/expressions '->)
      '+ (fn [a b & more]
           (reduce (fn [left x] (str "(" left " + " (expr x) ")"))
                   (binary "+" a b) more))
@@ -295,12 +355,6 @@ yield return null;
     (check (or (= 1 (count init)) (and typed? (empty? init))) "Expected one local binding" items)
     (str (modifiers mods) (if typed? (type-name (second args)) "var")
          " " (identifier n) (when (seq init) (str sep (expr (first init)))))))
-
-(defn take-binding [items]
-  (let [size (if (= :- (second items)) 4 2)]
-    (check (and (simple-symbol? (first items)) (>= (count items) size))
-           "Expected name, optional type and value" *form*)
-    (split-at size items)))
 
 (defn iteration [items & forms]
   (check (vector? items) "Expected doseq bindings" *form*)

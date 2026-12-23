@@ -2367,6 +2367,38 @@ int main(void) {
       (doseq [bad ["(.read x)" "(-> x .read)" "(-> x (.take 2))"]]
         (assert (fails? #(emit bad)) [kind bad])))))
 
+(defn csharp-query-tests [dir]
+  (let [emit #(compiler/compile-source (compiler/dialect :cs) %)
+        wrap #(str "(defclass Query (:static Main :- int [] " % "))")
+        code (emit (str "(using System.Linq)"
+                     (wrap "(var xs (cs/array-of [1 2 3]))
+                            (var query (for [n xs :when (> n 1)
+                                             m xs :when (< m n)]
+                                         (+ n m)))
+                            (set! (get xs 0) 0)
+                            (var actual (call query .ToArray))
+                            (var expected (cs/array-of [2 3 5]))
+                            (var squares (-> (for [x :- int, xs :when (> x 0)] (* x x))
+                                             (call .ToList)))
+                            (return (if (and (actual.SequenceEqual expected)
+                                             (= (squares.Sum) 13)) 0 1))")))]
+    (assert (str/includes? code "var query = (from n in xs where (n > 1) from m in xs where (m < n) select (n + m));"))
+    (assert (str/includes? code "(from int x in xs where (x > 0) select (x * x)).ToList()"))
+    (assert (str/includes? (emit (wrap "(return (call (for [x xs] x) .Count))"))
+                           "return (from x in xs select x).Count();"))
+    (doseq [bad ["(for [] x)" "(for (x xs) x)" "(for [x] x)" "(for [x :- int] x)"
+                 "(for [:when ok x xs] x)" "(for [x xs :when] x)" "(for [x xs :while ok] x)"
+                 "(for [[x y] xs] x)" "(for [x xs] x y)" "(for [x xs])"
+                 "(for :list [x xs] x)" "(for :array [x xs] x)"
+                 "(for :set [x xs] x)" "(for :dict [x xs] {x x})"]]
+      (assert (fails? #(emit (wrap (str "(var result " bad ")")))) bad))
+    (when (and (fs/which "mcs") (fs/which "mono"))
+      (let [source (fs/file dir "Query.cs")
+            exe (fs/file dir "Query.exe")]
+        (spit source code)
+        (run {} "mcs" "-warnaserror" (str "-out:" exe) source)
+        (run {} "mono" exe)))))
+
 (defn csharp-tests []
   (let [emit #(compiler/compile-source (compiler/dialect :cs) %)
         text (emit "#[A] #[B C] (defclass X
@@ -2414,6 +2446,7 @@ int main(void) {
   (iteration-tests)
   (method-call-tests)
   (csharp-tests)
+  (csharp-query-tests dir)
   (java-tests/check! dir)
   (fragment-tests)
   (host-tests-fragments dir)
