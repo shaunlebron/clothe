@@ -128,6 +128,10 @@
                              "@convention(c) (Int32) -> Void"))
       (assert (str/includes? (emit "(defstruct X [@State :private :var n :- Int, 0])")
                              "@State private var n: Int = 0"))
+      (assert (= "let notify = { [unowned self, title] in self.update(title) }\n"
+                 (emit "(def notify (fn :captures [[:unowned self] title] [] (self.update title)))")))
+      (assert (= "let add = { [bias] (n: Int) -> Int in return (n + bias) }\n"
+                 (emit "(def add (fn :captures [bias] [n :- Int :-> Int] (+ n bias)))")))
       (assert (str/includes? (emit "(defn f [:var x :- (inout Int)])") "func f(var x: inout Int)"))
       (assert (= "typealias Pair = (Int, (x: Int, y: Int))\n"
                  (emit "(deftypealias Pair (tuple Int (tuple :x Int :y Int)))"))))
@@ -162,6 +166,12 @@
                      "(defn bad [x :- @escaping Int])"
                      "(def f (fn [:name x :- Int] x))" "(def a (call-in f [?]))"
                      "(def f #(+ % #(* % 2)))" "(def f #(print %&))"
+                     "(def f ^{:captures [[:weak self]]} (fn [] (run)))"
+                     "(def f (fn :captures self [] (run)))"
+                     "(def f (fn :captures [] [] (run)))"
+                     "(def f (fn :captures [[:weak]] [] (run)))"
+                     "(def f (fn :captures [[:strong self]] [] (run)))"
+                     "(def f (fn :captures [[:weak self]] (run)))"
                      "(defenum Bad [:case invalid :other x])" "(defclass A [] (init [:-> Int] 1))"
                      "(defn f [] (guard [ready] :else (return)))"
                      "(defn f [] (guard :let x))" "(defn f [] (when [:let :when ok] (print)))"
@@ -189,6 +199,8 @@
                (compiler/compile-source swift queries)
                (compiler/compile-source swift
                  "(defclass Box []
+                    (watch [:-> (fn [:-> Bool])]
+                      (fn :captures [[:weak self]] [] (not= self nil)))
                     ##(when (not false)
                         (text [:for n :- Int := (+ 1 2), enabled :- Bool := false :-> String]
                           ##(if true
@@ -203,6 +215,11 @@
                       (def sample 0)
                       (do (def sample 1) (def box (Box))))")
                "precondition(countSteps() == 3)
+                var watched: Box? = Box()
+                let alive = watched!.watch()
+                precondition(alive())
+                watched = nil
+                precondition(!alive())
                 precondition(sample == 1 && checkBox(box, Box(), [1]))
                 precondition(box.text() == \"n=3, next=4, false, ok, \\\\(literal)\")
                 precondition(box.text(for: 7, enabled: true).hasPrefix(\"n=7, next=8, true\"))

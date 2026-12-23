@@ -519,6 +519,21 @@ let doubled = numbers.map({ ($0 * 2) })
 let addOne = { (x: Int) -> Int in return (x + 1) }
 ```
 
+Put `:captures` and a capture vector before the parameter vector. Use a
+name for a strong capture, `[:weak name]` or `[:unowned name]` for a
+non-owning capture. Keep `[]` for a closure with no parameters.
+
+```clojure input expression
+;; input expression
+(fn :captures [[:weak self] prefix] [value]
+  (self?.update prefix value))
+```
+
+```swift output
+// output
+{ [weak self, prefix] value in self?.update(prefix, value) }
+```
+
 ```clojure implementation
 ;; implementation
 (defn functions [id params & forms]
@@ -552,10 +567,8 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
       (str (name mode) " " (identifier id)))
     (identifier entry)))
 
-(defn closure [params & forms]
-  (require-form (and (vector? params) (seq forms)) "Expected closure parameters and body" params)
-  (let [captures (:captures (meta *form*))
-        typed? (some keyword? params)
+(defn emit-closure [captures params forms]
+  (let [typed? (some keyword? params)
         [args result] (if typed? (signature params :closure) [(map identifier params) nil])
         names (str/join ", " args)
         header (str (when (seq captures) (str "[" (str/join ", " (map capture captures)) "] "))
@@ -571,6 +584,13 @@ let addOne = { (x: Int) -> Int in return (x + 1) }
       (if (str/includes? lines "\n")
         (str "{" prefix (subs (braces lines) 1))
         (str "{" prefix " " lines " }")))))
+
+(defn closure [head & tail]
+  (let [[captures params & forms] (if (= :captures head) tail (list* nil head tail))]
+    (when (= :captures head)
+      (require-form (and (vector? captures) (seq captures)) "Expected a nonempty capture vector" *form*))
+    (require-form (and (vector? params) (seq forms)) "Expected closure parameters and body" *form*)
+    (emit-closure captures params forms)))
 ```
 
 ## Structs, classes and enums
@@ -650,11 +670,13 @@ struct Cross: Equatable {
   (cond
     (#{:static :var :override :required :convenience :mutating} annotation) {annotation true}
     (and (symbol? annotation) (str/starts-with? (str annotation) "@")) {:attribute (str annotation)}
-    (and (map? annotation) (every? #{:swift-attributes :captures :objc :static :override :var} (keys annotation))
+    (and (map? annotation) (contains? annotation :captures))
+    (reader/fail loc "Use (fn :captures [...] [params] body)")
+    (and (map? annotation) (every? #{:swift-attributes :objc :static :override :var} (keys annotation))
          (or (not (contains? annotation :swift-attributes))
              (and (vector? (:swift-attributes annotation))
                   (every? string? (:swift-attributes annotation))))) annotation
-    :else (reader/fail loc "Expected Swift modifiers, captures or an attribute")))
+    :else (reader/fail loc "Expected Swift modifiers or an attribute")))
 
 (def modifier-order
   [:private :fileprivate :internal :public :open :final :override :required :convenience :static :mutating])
