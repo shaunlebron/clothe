@@ -183,9 +183,9 @@
                 precondition(counter.value == 1)"))
     (when (= "Mac OS X" (System/getProperty "os.name"))
       (compile-and-run! dir "prayer"
-        (compiler/compile-source swift (slurp (fs/file spec/root "test/prayer.cljsw"))))
+        (compiler/compile-source swift (slurp (fs/file spec/root "test/prayer.swift.clo"))))
       (let [source (fs/file dir "touches.swift")]
-        (spit source (compiler/compile-source swift (slurp (fs/file spec/root "test/touches.cljsw"))))
+        (spit source (compiler/compile-source swift (slurp (fs/file spec/root "test/touches.swift.clo"))))
         (p/shell {:shutdown p/destroy} "swiftc" "-warnings-as-errors" "-module-cache-path"
                  (str (fs/path dir "cache")) "-typecheck" (str source))))
     (println "Verified Sqwift fragments and native Swift execution")))

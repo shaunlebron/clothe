@@ -533,8 +533,8 @@ order on the form. Modifiers like `:override` stay inside the declaration.
 The same member declarations work in classes, structs and enums. The
 experimental forms `defprotocol`, `extension` and `defactor` reuse this syntax.
 Use `swift*` for observers, setters, subscripts and
-other declarations without a dedicated form. [Cross](../test/prayer.cljsw)
-and [TouchesView](../test/touches.cljsw) show native integration.
+other declarations without a dedicated form. [Cross](../test/prayer.swift.clo)
+and [TouchesView](../test/touches.swift.clo) show native integration.
 
 ```clojure input
 ;; input
@@ -880,7 +880,7 @@ if case let text as String = item, (!text.isEmpty) {
 ## Fragment emission
 
 Top-level Swift code may mix declarations and statements. Compile a file with
-`bb compile languages/swift.md file.cljsw` from the Clothe directory.
+`bb compile languages/swift.md file.swift.clo` from the Clothe directory.
 Write `@objc (:override draw [_ rect :- NSRect] ...)` for an attributed method. Use `@(name args...)`
 for attributes with arguments. The reader attaches consecutive attributes
 to the next form in source order.

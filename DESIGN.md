@@ -350,8 +350,8 @@ native comparisons and headless shader tests.
 
 The [Swift checks](src/clothe/checks/swift.clj) also run Sqwift examples
 for breathing curves, overloads, closures, optional bindings, enum patterns
-and iteration. On macOS they run [Cross](test/prayer.cljsw) headlessly and
-type-check [the Hube touch bridge](test/touches.cljsw) against SwiftUI.
+and iteration. On macOS they run [Cross](test/prayer.swift.clo) headlessly and
+type-check [the Hube touch bridge](test/touches.swift.clo) against SwiftUI.
 Neither test needs a Sqwift checkout.
 
 [Swift](languages/swift.md) remains a fragment target. Its own signature

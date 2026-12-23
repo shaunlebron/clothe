@@ -53,10 +53,10 @@ use the output name, so a header uses `:h` even when included by Objective-C++.
 | `:metal` | [Metal](languages/metal.md) | Shader aggregates, methods and namespaces |
 
 [Swift](languages/swift.md) compiles standalone Sqwift fragments. From this
-directory, try the [AppKit geometry example](test/prayer.cljsw) on macOS.
+directory, try the [AppKit geometry example](test/prayer.swift.clo) on macOS.
 
 ```sh
-bb compile languages/swift.md test/prayer.cljsw | swift -
+bb compile languages/swift.md test/prayer.swift.clo | swift -
 ```
 
 The example checks the path geometry and selector without opening a window.
