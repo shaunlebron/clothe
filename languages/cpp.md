@@ -29,7 +29,7 @@ Compile the enclosed declarations in the current module settings.
 
 ```clojure input
 ;; input
-(cpp/namespace parts #(include "mesh.h"))
+(cpp/namespace parts ##(include "mesh.h"))
 ```
 
 ```cpp output

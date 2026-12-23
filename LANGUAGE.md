@@ -134,7 +134,7 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `(cast table.contents :- (> char const *))` | Shaun’s extension of Sqwift’s annotation order to Clothe casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
 | `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:-`. Clothe uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(var x 1)` | Fennel’s [var][native-trial] | A standalone C declaration lasts to the end of the block. |
-| `#(when ...)`, `#(if ...)` | Clothe uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
+| `##(when ...)`, `##(if ...)` | Clothe uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | Clothe extends the counted loop to nested indices in binding order. |
@@ -145,7 +145,7 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `state :- FRenderState&` | C++ references expressed in Clothe’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
 | `#[NSString :stringWithFormat @"%@" & value]` | Objective-C variadic messages and Clojure’s `&` rest marker | Keep the selector labels distinct from the trailing arguments. |
 | `(objc/bridge value :- Type)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. Clothe adds no memory manager. |
-| `#(define FLAG)`, `#(define OFFSET 0x90u)` | C object-like macros | Preserve presence flags and single-token replacements, including unsigned hexadecimal constants. |
+| `##(define FLAG)`, `##(define OFFSET 0x90u)` | C object-like macros | Preserve presence flags and single-token replacements, including unsigned hexadecimal constants. |
 | `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with Clothe reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
 | `(std/clamp columns 2 64)` | Clothe maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
@@ -155,8 +155,8 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `(> Gfx* [7])` | Clothe composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
 | `[GLboolean 4]` | Clothe extends the existing type constructors to native API buffers | Use the exact element type from the C header so a write advances by the right number of bytes. |
 | `(defstruct (typedef Request) [...])`, `(enum [Slots 32])` | Clothe applies the existing `typedef` constructor and name/value vectors to C declarations | Preserve anonymous struct aliases and numeric constants on both sides of a binary interface. |
-| `#(_include "guide.glsl")` | Shaun’s convention for project build directives | Clothe emits `#_include`. The host expands it using explicitly supplied shader files. Native `#include` stays intact. |
-| `#(include :<> "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
+| `##(_include "guide.glsl")` | Shaun’s convention for project build directives | Clothe emits `#_include`. The host expands it using explicitly supplied shader files. Native `#include` stays intact. |
+| `##(include :<> "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `(defn :static :inline f ...)` | Native declaration specifiers | Preserve order and keep linkage beside the definition. |
 | `(defn ^:constructor f ...)` | Clothe function metadata and the native `__attribute__((constructor))` extension | Run a parameterless `void` function when the library loads. Keep it out of headers so inclusion cannot register it twice. |
 | `:globals`, `:reads`, `:writes`, `:outputs` | Clothe’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
@@ -208,7 +208,7 @@ with a reader conditional.
 
 | Native source | Clothe choice | What to review |
 | --- | --- | --- |
-| `#ifdef X` and `#if defined(X)` | `#(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
+| `#ifdef X` and `#if defined(X)` | `##(when (defined X) …)` emits the latter | A bare `X` tests its value, so a flag defined as zero behaves differently. |
 | Include guard or `#pragma once` | Standalone headers default to `#pragma once` | Set `:guard` in `clothe.edn` to preserve a named guard. Keep deliberately repeatable includes in native code. |
 | Initialized locals | Use `var` or `const` for a C block declaration. | Both accept the same leading specifiers. The target compiler checks assignments. |
 | Floating types | Explicit types keep their spelling. The projection module defines `real` per target. | Check precision before migrating. |
@@ -498,7 +498,7 @@ The reader selects `#?` and `#?@` branches per output before analysis.
 Each output keyword pairs with one form. With `#?@`, that form must be
 a vector whose elements splice into the surrounding sequence. For
 example, `#?@(:h [:static :inline])` contributes two specifiers.
-The host preprocessor still selects `#(if ...)` branches.
+The host preprocessor still selects `##(if ...)` branches.
 
 ## Build targets
 
@@ -524,7 +524,7 @@ owns native compilation, linking and launch. Keep those steps out of Clothe.
 Keep presence tests composable. Use `(defined X)` and `(not (defined X))`
 inside either conditional. The number of branches determines the outer form.
 
-Use `#(when ...)` or `#(if ...)` when a statement depends on symbols that only exist
+Use `##(when ...)` or `##(if ...)` when a statement depends on symbols that only exist
 in particular builds. The [Manifold camera](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Camera.h.clo)
 can call `trackAim` only in the play and gravity builds. Clothe checks both
 branches and emits scoped blocks. Clang evaluates the flags. Use ordinary
@@ -532,22 +532,21 @@ branches and emits scoped blocks. Clang evaluates the flags. Use ordinary
 
 [Freeze](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/freeze.h.clo) needs either two browser
 prototypes or two desktop definitions with the same names. A single
-`#(if ...)` around the module body lets the compiler check each side
+`##(if ...)` around the module body lets the compiler check each side
 independently. Keep separate declarations and function signatures
 inside each alternative. The native preprocessor still selects the
 implementation, so one generated header serves both builds.
 
-The [Clothe reader](src/clothe/reader.clj) reserves `#(...)` for preprocessor directives.
-Clojure uses this spelling for anonymous functions, and Edamame rejects
-nested anonymous functions. Clothe needs nested directives for build modes.
-The earlier `#pp (...)` tag added four columns at each level. Use the
-compact spelling for `define`, `include`, `import`, `when` and `if`.
+The [Clothe reader](src/clothe/reader.clj) uses `##(...)` for C-family and Swift
+directives. The first `#` selects a reader form and the second represents the
+native directive. This leaves `#(...)` available for Swift shorthand closures.
+Indent each body two spaces from the opening parenthesis.
 Keep Objective-C’s `#import` distinct from `#include`. Even an unguarded
 header is read once with `#import`. Search order is an independent choice. The template marker
 `#include_clothe` belongs to the generator and disappears during assembly.
 
 [Manifold Garden’s Win64 player](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/camera.c.clo) uses
-file-scope `#(when …)` and `#(if …)` around header directives. Clang
+file-scope `##(when …)` and `##(if …)` around header directives. Clang
 selects the mode after the Unity declarations and before the render
 callbacks. Header branches introduce no Clothe bindings. `^:dllimport` on
 an external function preserves the Windows `__declspec(dllimport)`
@@ -963,12 +962,12 @@ Check sizes and field offsets against the independent protocol layout.
 ## Display-list addresses
 
 [Mario input](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/sm64/src/game/controls.h.clo) reads a clock in
-milliseconds. Keep the platform choice inside the function with `#(if ...)`
+milliseconds. Keep the platform choice inside the function with `##(if ...)`
 so native builds never parse the browser call. Put `:EMSCRIPTEN_KEEPALIVE`
 before the name of each exported function. For the two FOV functions
 compiled on both platforms, [platform.h.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/sm64/src/game/platform.h.clo)
 defines FLEX_WEB_EXPORT to expand to that attribute only on the web.
-A single `#(if (defined TARGET_WEB) ... ...)` selects the branch even
+A single `##(if (defined TARGET_WEB) ... ...)` selects the branch even
 when a macro has an empty replacement. Use typed fallback functions for
 native calls. Keep GLSL in shader files and let the Makefile supply named
 C strings to the generated host.

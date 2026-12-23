@@ -19,7 +19,7 @@
 ;; Consume every character, including invalid input. The last alternative
 ;; catches an unterminated quote or a stray dispatch character at its origin.
 (defn token-pattern [atom-pattern]
-  (re-pattern (str #"[\s,]+|;[^\r\n]*|[@L]?\"(?:[^\"\\]++|\\.)*+\"|#\?@?\(|#\(|#\[|#<|[()\[\]{}^]|"
+  (re-pattern (str #"[\s,]+|;[^\r\n]*|[@L]?\"(?:[^\"\\]++|\\.)*+\"|#\?@?\(|##?\(|#\[|#<|[()\[\]{}^]|"
                    atom-pattern "|.")))
 
 ;; Split adjacent closers in #<A #<B C>>. Inside ordinary lists, > remains
@@ -95,7 +95,7 @@
               (read-token text loc)
               (fail loc (str "Unexpected token " text))))))
 
-(def closing {"#<" ">" "#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "#[" "]" "[" "]" "{" "}"})
+(def closing {"#<" ">" "#?(" ")" "#?@(" ")" "(" ")" "#(" ")" "##(" ")" "#[" "]" "[" "]" "{" "}"})
 
 (defn read-extension [language open value loc]
   (if-let [handler (get-in language [:readers open])]

@@ -8,6 +8,7 @@ the complete [C](c.md) language.
 (ns clothe.shader
   (:require [babashka.fs :as fs]
             [clothe.c :as c]
+            [clothe.common :as common]
             [clothe.compile :refer [*form*]]
             [clothe.syntax :refer [check]]))
 ```
@@ -24,7 +25,7 @@ from the same output language. This example uses GLSL.
 
 ```clojure input
 ;; input
-#(_include "light.glsl")
+##(_include "light.glsl")
 (def uv :- "in vec2")
 ```
 
@@ -63,7 +64,7 @@ Each shader language adds its own types, numeric reader and module rules.
                         '[set! set-in! if cond when while dotimes break continue return])
           :module {'defn c/function 'def shader-variable 'pp/include c/include-file
                    'pp/_include shader-include 'pp/define c/define 'pp/undef c/undefine}
-          :readers {"#(" c/read-directive}
+          :readers {"##(" common/read-directive}
           :call (fn [op args]
                   (check (simple-symbol? op) "Expected a shader operation" *form*)
                   (c/invoke (callee op) args))}))

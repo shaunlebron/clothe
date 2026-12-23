@@ -28,8 +28,8 @@ Keep version and extension directives ahead of precision and variable declaratio
 
 ```clojure input
 ;; input
-#(version 300 es)
-#(extension GL_EXT_clip_cull_distance :enable)
+##(version 300 es)
+##(extension GL_EXT_clip_cull_distance :enable)
 (glsl/precision highp float)
 (def uv :- "in vec2")
 ```
@@ -57,12 +57,12 @@ in vec2 uv;
 
 (defn version [number & profile]
   (check (and (reader/positive-integer? number) (or (empty? profile) (= '[es] profile)))
-         "Expected #(version number [es])" *form*)
+         "Expected ##(version number [es])" *form*)
   (str "#version " (:text number) (when (seq profile) " es") "\n"))
 
 (defn extension [id behavior]
   (check (and (simple-symbol? id) (#{:enable :require :warn :disable} behavior))
-         "Expected #(extension NAME :behavior)" *form*)
+         "Expected ##(extension NAME :behavior)" *form*)
   (str "#extension " (identifier id) " : " (name behavior) "\n"))
 
 (defn precision [level type]

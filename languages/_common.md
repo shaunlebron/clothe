@@ -201,6 +201,26 @@ In an expression, all three children of `if` must produce values. Nested branche
     (seq more) (list 'if test value (branches more))
     :else (list 'when test value)))
 
+(defn read-directive [{:keys [id module]} [head & args] loc]
+  (let [op (when (simple-symbol? head) (symbol "pp" (name head)))]
+    (when-not (contains? module op)
+      (reader/fail loc (str "Unknown preprocessor directive " head " in " id)))
+    (cons op args)))
+
+(defn build-condition [leaf form]
+  (cond
+    (and (seq? form) (= 'not (first form)) (= 2 (count form)))
+    (str "!" (build-condition leaf (second form)))
+    (and (seq? form) (#{'and 'or} (first form)) (<= 3 (count form)))
+    (str "(" (str/join (if (= 'and (first form)) " && " " || ")
+                       (map #(build-condition leaf %) (rest form))) ")")
+    :else (leaf form)))
+
+(defn build-branches [forms]
+  (let [two? (= 'pp/if (first *form*))]
+    (require-form (if two? (= 2 (count forms)) (seq forms)) "Invalid build condition" *form*)
+    (if two? [[(first forms)] [(second forms)]] [forms])))
+
 (defn binary [op]
   (fn [a b] (str "(" (expr a) " " op " " (expr b) ")")))
 

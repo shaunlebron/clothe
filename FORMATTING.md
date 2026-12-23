@@ -65,7 +65,7 @@ with `:else`.
 
 ## Clothe native math
 
-Put `#(include :<> "math.h")` at file scope in the native module or
+Put `##(include :<> "math.h")` at file scope in the native module or
 its host. Spell native functions at the intended precision, as in `(fabsf pitch)`
 and `(fminf a b)`. Use `min` and `max` in shared C/GLSL math or when
 the native host provides those names.
@@ -75,20 +75,20 @@ the native host provides those names.
 Preserve `#import` versus `#include` and the original header search order. Use `:<>` for angle
 brackets and a bare string for quoted includes.
 
-In a shader, use `#(_include "adapter.metal")` for project-expanded
-source. Keep `#(include :<> "metal_stdlib")` for the native compiler.
+In a shader, use `##(_include "adapter.metal")` for project-expanded
+source. Keep `##(include :<> "metal_stdlib")` for the native compiler.
 
-Keep the `#` against the opening parenthesis. Indent the body two spaces
-from the `#`, including nested directives.
+Keep `##` against the opening parenthesis. Indent the body two spaces
+from the opening `(`, including nested directives.
 
 ```clojure
-#(import :<> "Metal/Metal.h")
-#(include :<> "stddef.h")
-#(include "camera.h" :refer [render])
+##(import :<> "Metal/Metal.h")
+##(include :<> "stddef.h")
+##(include "camera.h" :refer [render])
 
-#(when PLAY
-  #(when DEBUG (log-frame))
-  (render camera))
+##(when PLAY
+    ##(when DEBUG (log-frame))
+    (render camera))
 ```
 
 ## Clothe Objective-C messages

@@ -51,7 +51,7 @@ C builds on [common forms](_common.md) and [C-family types](_c_types.md). Each b
 
 ## Reader forms
 
-`#(...)` reads a preprocessor directive. The first symbol selects the
+`##(...)` reads a preprocessor directive. The first symbol selects the
 directive and the remaining forms supply its arguments. Shaders use the
 same spelling with their own allowed declarations and directives.
 See [Includes and macros](#includes-and-macros) for the emitted text.
@@ -68,12 +68,6 @@ See [Includes and macros](#includes-and-macros) for the emitted text.
         (reader/fail loc "Expected ^{:attributes [name ...]}"))
       annotation)
     :else (reader/fail loc "Expected declaration metadata")))
-
-(defn read-directive [{:keys [id module]} [head & args] loc]
-  (let [op (when (simple-symbol? head) (symbol "pp" (name head)))]
-    (when-not (contains? module op)
-      (reader/fail loc (str "Unknown preprocessor directive " head " in " id)))
-    (cons op args)))
 ```
 
 ## Pointer shorthand
@@ -526,21 +520,20 @@ while (ready) {
 ```clojure implementation
 ;; implementation
 (defn flag-condition [form]
-  (cond
-    (simple-symbol? form) (identifier form)
-    (and (seq? form) (= 'defined (first form)) (= 2 (count form)) (simple-symbol? (second form)))
-    (str "defined(" (identifier (second form)) ")")
-    (and (seq? form) (= 'not (first form)) (= 2 (count form)))
-    (str "!" (flag-condition (second form)))
-    (and (seq? form) (#{'and 'or} (first form)) (<= 3 (count form)))
-    (str "(" (str/join (if (= 'and (first form)) " && " " || ") (map flag-condition (rest form))) ")")
-    :else (check false "Expected a build flag or an and/or/not expression" form)))
+  (common/build-condition
+    (fn [x]
+      (cond
+        (simple-symbol? x) (identifier x)
+        (and (seq? x) (= 'defined (first x)) (= 2 (count x)) (simple-symbol? (second x)))
+        (str "defined(" (identifier (second x)) ")")
+        :else (check false "Expected a build flag or an and/or/not expression" x)))
+    form))
 
 (defn directive [flag & forms]
-  (let [two? (= 'pp/if (first *form*))]
-    (check (and (native?) (if two? (= 2 (count forms)) (seq forms))) "Invalid build condition" *form*)
-    (str "#if " (flag-condition flag) "\n" *pad* (block (if two? [(first forms)] forms)) "\n"
-         (when two? (str *pad* "#else\n" *pad* (block [(second forms)]) "\n")) *pad* "#endif")))
+  (check (native?) "Expected a native build condition" *form*)
+  (let [[yes no] (common/build-branches forms)]
+    (str "#if " (flag-condition flag) "\n" *pad* (block yes) "\n"
+         (when no (str *pad* "#else\n" *pad* (block no) "\n")) *pad* "#endif")))
 
 (defn loop-control []
   (check (:in-loop *ctx*) "Expected loop control inside a loop" *form*)
@@ -664,9 +657,9 @@ Quoted paths can be remapped by the build. Angle brackets keep the host path. Ea
 
 ```clojure input
 ;; input
-#(include :<> "math.h")
-#(define LIMIT 8)
-#(undef LIMIT)
+##(include :<> "math.h")
+##(define LIMIT 8)
+##(undef LIMIT)
 ```
 
 ```c output
@@ -707,20 +700,20 @@ Quoted paths can be remapped by the build. Angle brackets keep the host path. Ea
 
 (defn define [arg & values]
   (check (and (simple-symbol? arg) (<= (count values) 1))
-         "Expected #(define NAME) or #(define NAME token)" *form*)
+         "Expected ##(define NAME) or ##(define NAME token)" *form*)
   (str "#define " (identifier arg)
        (when (seq values) (str " " ((:macro-value *dialect*) (first values)))) "\n"))
 ```
 
 ## Conditional compilation
 
-A single `#(if ...)` can wrap a whole module. Compile its branches with separate sets of declarations. Inside a header, only permitted directives can be nested.
+A single `##(if ...)` can wrap a whole module. Compile its branches with separate sets of declarations. Inside a header, only permitted directives can be nested.
 
 ```clojure input
 ;; input
-#(if FAST
-   (declare draw-fast :- void [])
-   (declare draw :- void []))
+##(if FAST
+    (declare draw-fast :- void [])
+    (declare draw :- void []))
 ```
 
 ```c output
@@ -912,7 +905,7 @@ A native module may consist entirely of declarations. A constructor belongs on a
   (check-metadata language [decl])
   (if (and (:native? language) (= 1 (count forms)) (seq? (first forms)) (= 'pp/if (ffirst forms)))
     (let [[_ test yes no :as form] (first forms)]
-      (check (= 4 (count form)) "Expected a single #(if flag then else) around the module body" form)
+      (check (= 4 (count form)) "Expected a single ##(if flag then else) around the module body" form)
       (flag-condition test)
       (check-metadata language (concat (branch-forms yes) (branch-forms no))))
     (check-metadata language forms)))
@@ -952,7 +945,7 @@ the shared module machinery and the handlers they select explicitly.
    :declared-name #(when (and (seq? %) (= 'defn (first %))) (identifier (second %)))
    :prepare prepare
    :check-module check-module
-   :reader-errors {"pp" "Write a preprocessor directive as #(...)"}
+   :reader-errors {"pp" "Write a preprocessor directive as ##(...)"}
    :fragment fragment
    :end ";"
    :definition definition})
@@ -975,7 +968,7 @@ the shared module machinery and the handlers they select explicitly.
        :flag-condition flag-condition
        :macro-value macro-value
        :readers {:symbol read-symbol :number read-number
-                 "#(" read-directive
+                 "##(" common/read-directive
                  "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
        :identifier variable
        :literal literal

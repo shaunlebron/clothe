@@ -28,10 +28,10 @@ bb toc
 that need the macOS toolchain. `bb toc` refreshes the language tables of
 contents. The commands using `tools/clothe/` below run from the Flex FOV root.
 
-The [reader](src/clothe/reader.clj) runs in Babashka. In C, `#(...)` marks a
+The [reader](src/clothe/reader.clj) runs in Babashka. In C, `##(...)` marks a
 preprocessor directive. It accepts `define`, `include`, `import`, `if` and `when` and supports
-nesting. A Clojure editor may interpret the same spelling as an anonymous
-function. `#[...]` sends an Objective-C message. Use the Clothe compiler to check the source.
+nesting. Swift uses `#(...)` for shorthand closures and `##(...)` for build conditions.
+`#[...]` sends an Objective-C message. Use the Clothe compiler to check the source.
 
 ## Dialects
 
@@ -157,11 +157,11 @@ Outside conditionals, every declared output must accept the reader syntax.
 
 ```clojure
 #?@(:h
-    [#(include :<> "math.h")
-     #(include :<> "stdbool.h")]
+    [##(include :<> "math.h")
+     ##(include :<> "stdbool.h")]
 
     :glsl
-    [#(include "helpers.glsl")])
+    [##(include "helpers.glsl")])
 ```
 
 | Output | Extension | Contents |
@@ -195,12 +195,12 @@ Use reader conditionals to emit ordinary preprocessor directives. Keep
 each alias on one line and undefine it after the last use.
 
 ```clojure
-#?(:h #(define real double) :glsl #(define real float))
+#?(:h ##(define real double) :glsl ##(define real float))
 
 (defn half-angle :- real [angle :- real]
   (* angle 0.5))
 
-#(undef real)
+##(undef real)
 ```
 
 Clothe emits the name `real` unchanged. The target preprocessor expands it
@@ -218,7 +218,7 @@ C translation unit. Run `bb --config tools/clothe/bb.edn generate --common` to g
 (ns flex.camera.c
   {:outputs [:c]})
 
-#(include "emscripten.h")
+##(include "emscripten.h")
 (def :static angle :- float)
 
 (defn :EMSCRIPTEN_KEEPALIVE degrees :- float [] angle)
@@ -270,7 +270,7 @@ Use native names directly in value declarations and return types.
 For example, `a :- Rotation` emits `Rotation a`. The host compiler resolves
 the name.
 Use `(struct flex-range)` for a named struct passed or returned by value.
-Supply the declaration through `#(include ...)` or the enclosing translation unit.
+Supply the declaration through `##(include ...)` or the enclosing translation unit.
 
 Write `state->last-ms` for `state->last_ms` and `point.x` for a value member.
 Chains such as `camera->position.x` and computed receivers such as
@@ -370,7 +370,7 @@ program one variable, while `static` gives each translation unit its own.
 (cpp/namespace marathon
   (def :inline scale 1.0)
   (def :inline endpoint 0.0)
-  #(include "mesh.h"))
+  ##(include "mesh.h"))
 ```
 
 Use `^:constructor` on a native source function with signature `:- void []`
@@ -388,7 +388,7 @@ with `:outputs [:glsl :metal]` and select target spellings with `#?`. Declare st
 ```clojure
 (ns sample.metal {:outputs [:metal]})
 
-#(include :<> "metal_stdlib")
+##(include :<> "metal_stdlib")
 (using-namespace metal)
 
 (defstruct Vertex
@@ -426,8 +426,8 @@ identifier and any array dimensions.
 
 This emits `uniform vec4 colors[8];` and assigns `colors[0]` to the output.
 An embedding shader can supply the version and default precision. For a
-complete shader, start with `#(version 300 es)` and `(glsl/precision highp float)`.
-Clothe puts the version before its generated comment. Use `#(_include "guide.glsl")`
+complete shader, start with `##(version 300 es)` and `(glsl/precision highp float)`.
+Clothe puts the version before its generated comment. Use `##(_include "guide.glsl")`
 to emit `#_include "guide.glsl"`. The host build replaces the marker with
 the supplied file contents before compilation. It leaves native `#include`
 directives intact. Shader calls
@@ -508,7 +508,7 @@ Use `(using Points :- #<std/vector float>)` to emit
 In C++ aliases and template arguments, bare names denote native types.
 
 Use `bool`, `bool*` and `[bool 4]` for native Boolean data. Write
-`#(include :<> "stdbool.h")` in the C or Objective-C source that supplies
+`##(include :<> "stdbool.h")` in the C or Objective-C source that supplies
 `bool`. For shared math, put the include in the C host before the shared
 header. Both C and GLSL receive `bool`. Use `int` for an integer flag or
 a host function declared to return `int`.
@@ -567,7 +567,7 @@ An untyped `0.5` infers `double` in C and `float` in shaders.
 Explicit types keep their spelling in both outputs. Use `(float expression)` for a native conversion.
 
 ```clojure
-#(include :<> "math.h")
+##(include :<> "math.h")
 
 (defn pitch-weight :- float [pitch :- float, pi :- float]
   (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
@@ -580,7 +580,7 @@ checks the arguments and resolves overloads. Native `abs`, `sin`, `min` and
 `max` also keep their names. In C, use `abs` for integers and `fabsf` for
 floats. Use `(if (< size cap) size cap)` for a C integer minimum.
 In shared C/GLSL code, use unsuffixed decimals. The projection module uses
-`#(define atan2 atan)` in GLSL so both targets can call `(atan2 y x)`.
+`##(define atan2 atan)` in GLSL so both targets can call `(atan2 y x)`.
 Each target compiler checks its own math calls.
 
 ## Stateful camera helpers
@@ -743,7 +743,7 @@ defined, split the same form at the field vector.
 
 ```clojure
 (objc/interface Counter :- NSObject [number :- int])
-#(include "counter_helpers.h")
+##(include "counter_helpers.h")
 (objc/implementation Counter
   (number :- int []
     (read-number self)))
@@ -857,26 +857,26 @@ Replace older `aget` and `aset` forms with these operations.
 Use these statements inside native functions when a build omits a dependency.
 
 ```clojure
-#(when (or PORTAL WRAP) (set! view face))
-#(if WRAP
-  (SetRotation transform &initial 0)
-  (SetRotation transform &q 0))
+##(when (or PORTAL WRAP) (set! view face))
+##(if WRAP
+    (SetRotation transform &initial 0)
+    (SetRotation transform &q 0))
 ```
 
 These emit `#if PORTAL || WRAP` and `#if WRAP` with an `#else` for the
 second form. Undefined and zero-valued flags both select the false branch.
 Combine flag names with `and`, `or` and `not`. Each branch has its own scope.
-`#(when ...)` takes one or more statements. Give `#(if ...)` two statements and
+`##(when ...)` takes one or more statements. Give `##(if ...)` two statements and
 use `do` to group several. See [the camera](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Camera.h.clo).
 
-A single `#(if ...)` can also wrap the entire body after `ns`. Both sides
+A single `##(if ...)` can also wrap the entire body after `ns`. Both sides
 are complete native modules, each with its own declarations. Use
 `(defined NAME)` for a presence test, which succeeds even for `NAME=0`.
 
 ```clojure
-#(if (defined __EMSCRIPTEN__)
-  (declare :extern flex-game-frozen :- int [])
-  (defn :static :inline flex-game-frozen :- int [] 0))
+##(if (defined __EMSCRIPTEN__)
+    (declare :extern flex-game-frozen :- int [])
+    (defn :static :inline flex-game-frozen :- int [] 0))
 ```
 
 [Freeze](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/freeze.h.clo) groups several definitions with
@@ -888,9 +888,9 @@ Keep file-scope declarations in dependency order, as in
 [VHOLUME](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/vholume/Flex.mm.clo).
 
 ```clojure
-#(include :<> "mutex")
+##(include :<> "mutex")
 (def :static :constexpr portName :- (> char const *) "VHF")
-#(include "Options.h" :refer [Options])
+##(include "Options.h" :refer [Options])
 (static_assert (= (sizeof Options) 48))
 ```
 
@@ -907,8 +907,8 @@ qualifies the pointer. Use `:const` for a declaration prefix.
 ### Native includes and imports
 
 ```clojure
-#(include :<> "stddef.h")
-#(include "projection.h" :refer [flex-hud-projection flex-projection-ray])
+##(include :<> "stddef.h")
+##(include "projection.h" :refer [flex-hud-projection flex-projection-ray])
 ```
 
 The first line emits `#include <stddef.h>`. Use `:<>` to skip local
@@ -917,37 +917,37 @@ searches beside the including file first. Both can use `-I` directories.
 Only quoted paths use the project's `:include-paths` rewrites.
 
 At file scope, group adjacent includes and imports under one condition.
-`#(when ...)` accepts one or more directives. Each branch of `#(if ...)`
+`##(when ...)` accepts one or more directives. Each branch of `##(if ...)`
 takes one directive. Both allow nested conditions. In GLSL these can
 also guard precision declarations and macro definitions.
 
 ```clojure
-#(when (defined SHARE_PORTAL_VIEWS)
-   #(include "portal_matrix.h")
-   #(include "aperture.h"))
+##(when (defined SHARE_PORTAL_VIEWS)
+    ##(include "portal_matrix.h")
+    ##(include "aperture.h"))
 ```
 
 The Windows player uses
 `(declare ^:dllimport CloseHandle :- int [file :- Object])` for a DLL
 import and `L"flex.dat"` for a wide filename.
 
-Before an include, `#(define GL_SILENCE_DEPRECATION)` emits a valueless
+Before an include, `##(define GL_SILENCE_DEPRECATION)` emits a valueless
 flag. Test presence with `(defined GL_SILENCE_DEPRECATION)`. For an object-like
 macro, add a single integer, identifier or string. For example,
-`#(define VIEW_BYTES 0xc8)` preserves the radix and
-`#(define CLIENT_EFFECTS 0x16d45218u)` preserves the unsigned suffix.
-Use `#(define WORLD_FN fn_168b1780)` to alias a native symbol.
+`##(define VIEW_BYTES 0xc8)` preserves the radix and
+`##(define CLIENT_EFFECTS 0x16d45218u)` preserves the unsigned suffix.
+Use `##(define WORLD_FN fn_168b1780)` to alias a native symbol.
 Keep function-like macros and multi-token replacements in native code.
 
 Use the optional `:refer` vector to show which names a module uses from a
 project header. Write unqualified Clothe symbols, including struct tags, functions
 and tables. Usually leave standard library includes bare.
 
-Use `#(import :<> "Metal/Metal.h")` for Objective-C’s
+Use `##(import :<> "Metal/Metal.h")` for Objective-C’s
 `#import <Metal/Metal.h>`. The preprocessor reads the header at most once
 per translation unit. Quoted paths, `:<>` and `:refer` work the same way
 for both directives. Header paths may have
-subdirectories, as in `#(include "_clothe/projection.h" :refer [flex-latitude])`.
+subdirectories, as in `##(include "_clothe/projection.h" :refer [flex-latitude])`.
 The host compiler searches its include paths. Clothe checks the shape of the list
 only. Listed names create no bindings, and unlisted names remain available.
 The native compiler checks the declarations.
@@ -963,7 +963,7 @@ compiled code. The template marker disappears before native compilation.
 - Use `[char 4096]` for a log buffer. For an array of a native alias,
   `[GLboolean 4]` preserves the API’s element width.
 
-- `#(include "resolution_table.h" :refer [flex-density])` documents the table.
+- `##(include "resolution_table.h" :refer [flex-density])` documents the table.
   Write `(get-in flex-density [i j k group])` to read the table. The native
   compiler uses the header to check the access, including whether a write
   is legal. Clothe preserves the index expression and adds no bounds checks.

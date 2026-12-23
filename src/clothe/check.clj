@@ -190,7 +190,7 @@
         output (fs/file dir "pass.glsl")
         header (fs/file dir "pass.h.clo")
         compile-file #(compiler/compile! %1 dir #{} %2)]
-    (spit source "(ns pass.glsl {:outputs [:glsl]}) #(version 300 es) (def uv :- \"in vec2\")")
+    (spit source "(ns pass.glsl {:outputs [:glsl]}) ##(version 300 es) (def uv :- \"in vec2\")")
     (assert (fails? #(compile-file source {:guard "PASS_H"})))
     (spit output "#version 300 es\n// handwritten\n")
     (assert (fails? #(compile-file source {})))
@@ -435,7 +435,7 @@
         (run {} "clang" "-x" lang "-Werror" "-fsyntax-only" client)))
     ;; Header-defined inline variables share one address across translation units.
     (assert (= "namespace parts {\n#include \"mesh.h\"\n}\n"
-               (compiler/emit :cpp (read-forms "(cpp/namespace parts #(include \"mesh.h\"))") {})))
+               (compiler/emit :cpp (read-forms "(cpp/namespace parts ##(include \"mesh.h\"))") {})))
     (let [writer (fs/file dir "writer.cpp")
           module (compiler/read-module
                    "(ns example.h {:outputs [:h]})
@@ -522,11 +522,11 @@ int main() { return copy({limit}) != 7; }"))
     ;; The Win64 code has no SDK headers. Clang checks the import and
     ;; wide literal while the preprocessor chooses the active header.
     (let [forms (read-forms
-                  "#(include :<> \"stdint.h\")
+                  "##(include :<> \"stdint.h\")
                    (declare ^:dllimport loadData :- int [name :- (* (const uint16_t))])
-                   #(if SKIP
-                     #(include \"missing.h\")
-                     #(when ACTIVE #(include \"path.h\")))
+                   ##(if SKIP
+                       ##(include \"missing.h\")
+                       ##(when ACTIVE ##(include \"path.h\")))
                    (defn readData :- int [] (loadData L\"flex.dat\"))")
           code (compiler/emit :c forms {:include-paths {"path.h" "config.h"}})]
       (assert (str/includes? code "__declspec(dllimport) int loadData"))
@@ -572,8 +572,8 @@ int main(void) {
     ;; Local and search-path headers can have the same basename.
     (let [headers (fs/create-dirs (fs/path dir "headers"))
           forms (read-forms
-                  "#(include \"choice.h\")
-                   #(include :<> \"choice.h\" :refer [SYSTEM_VALUE])
+                  "##(include \"choice.h\")
+                   ##(include :<> \"choice.h\" :refer [SYSTEM_VALUE])
                    (defn main :- int []
                      (if (and (< LOCAL_VALUE 2) (> SYSTEM_VALUE 2)) 0 1))")
           code (compiler/emit :c forms {:include-paths {"choice.h" "local.h"}})]
@@ -585,10 +585,10 @@ int main(void) {
       (run {} exe))
     ;; Repeated imports must work even for headers without guards.
     (let [forms (read-forms
-                  "#(import \"choice.h\")
-                   #(import \"choice.h\")
-                   #(import :<> \"once.h\" :refer [Once])
-                   #(import :<> \"once.h\")
+                  "##(import \"choice.h\")
+                   ##(import \"choice.h\")
+                   ##(import :<> \"once.h\" :refer [Once])
+                   ##(import :<> \"once.h\")
                    (defn size :- int [] 1)")
           code (compiler/emit :c forms {:include-paths {"choice.h" "local.h" "once.h" "wrong.h"}})]
       (assert (str/includes? code "#import \"local.h\""))
@@ -616,8 +616,8 @@ static struct callbacks *fetch(void) { ++receivers; return items; }
 static int next_index(void) { ++indices; return 0; }
 static int argument(void) { ++arguments; return 16; }")
     (spit source "(ns calls.h {:outputs [:h]})
-#(include :<> \"math.h\")
-#(include \"native.h\")
+##(include :<> \"math.h\")
+##(include \"native.h\")
 (defn update-camera :- void [i :- int] (increment i))
 (defn shadow :- int [count :- int] count)
 (defn globals :- int []
@@ -739,7 +739,7 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
     ;; before the later initializer runs, even with optimizations enabled.
     (let [forms (read-forms
                   "(defn backendReady :- int [] 7)
-                   #(include \"worker.h\")
+                   ##(include \"worker.h\")
                    (def :static installed :- int (install))
                    (defn await-ready :- bool [required :- int]
                      (var guard :- Guard (Guard mutex))
@@ -921,7 +921,7 @@ int main(void) {
     (let [forms (read-forms "(defn f :- int [] (compare \"plain\" @\"object\"))" :m)]
       (assert (str/includes? (compiler/emit :m forms {}) "compare(\"plain\", @\"object\")")))
     (let [source "(ns demo.m {:outputs [:m]})
-                  #(define SILENT)
+                  ##(define SILENT)
                   (defn :static show :- void [obj :- id]
                     (objc/autoreleasepool
                       (display (objc/bridge obj :- (* void)))
@@ -965,7 +965,7 @@ int main(void) {
                     int main(void) { update(); return channel != 5; }")
       (run {} "clang" "-std=c11" "-Wall" "-Werror" (str writer) (str client) "-o" exe)
       (run {} exe))
-    (let [source "#(include \"cstring\")
+    (let [source "##(include \"cstring\")
                   (def :static :constexpr label :- (* (const char)) \"VHF\")
                   (def :static :constexpr bytes :- int (* 12 4))
                   (static_assert (= (sizeof float) 4))
@@ -1172,10 +1172,10 @@ int main(void) {
       (run {} exe))
     (let [flags "(defn choose :- unsigned [n :- unsigned]
                    (var result :- unsigned n)
-                   #(if (and ENABLE (not SKIP))
-                     (set! result (+ n 1))
-                     (set! result (- n (unsigned 1))))
-                   #(when (or EXTRA MORE) (set! result (* 2 n)))
+                   ##(if (and ENABLE (not SKIP))
+                       (set! result (+ n 1))
+                       (set! result (- n (unsigned 1))))
+                   ##(when (or EXTRA MORE) (set! result (* 2 n)))
                    (var copy :- Count)
                    (set! copy (cast result :- Count))
                    (cast copy :- unsigned))
@@ -1188,9 +1188,9 @@ int main(void) {
         (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
         (run {} exe)))
     ;; Alternatives can share an exported name. Both bodies must check.
-    (let [choice "#(if (defined MODE)
-                     (defn select-mode :- int [] 1)
-                     (defn select-mode :- int [] 0))"]
+    (let [choice "##(if (defined MODE)
+                       (defn select-mode :- int [] 1)
+                       (defn select-mode :- int [] 0))"]
       (spit source (str (emit "" choice) "\nint main(void) { return select_mode() != EXPECT; }"))
       (doseq [[expect defs] [[0 []] [1 ["-DMODE=0"]] [1 ["-DMODE=1"]]]]
         (apply run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe (str "-DEXPECT=" expect) defs)
@@ -1285,20 +1285,20 @@ int main(void) {
                       "int main(void) { store(0); return test() != 5; }"))
     (run {} "clang" "-std=c99" "-Wall" "-Werror" (str source) "-o" exe)
     (run {} exe)
-    (doseq [bad ["#(if MODE (defn f :- int [] 0) (defn f :- int [] (return)))"
-                 "#(if (defined A B) (declare :extern f :- int []) (declare :extern g :- int []))"
-                 "#(if MODE (do) (declare :extern f :- int []))"
-                 "#(if MODE (declare :extern f :- int []))"
+    (doseq [bad ["##(if MODE (defn f :- int [] 0) (defn f :- int [] (return)))"
+                 "##(if (defined A B) (declare :extern f :- int []) (declare :extern g :- int []))"
+                 "##(if MODE (do) (declare :extern f :- int []))"
+                 "##(if MODE (declare :extern f :- int []))"
                  "(defn f :- void [] (cast 1 :- float))"
                  "(defn f :- void [] (cast void))"
                  "(defn f :- void [] (return 1))"
                  "(defn f :- void [] (set! (deref) 1))"
                  "(defn f :- int [] (var last-ms 0) (set! last_ms 1) last-ms)"
-                 "(defn f :- int [] #(if MODE 1 2))"
-                 "(defn f :- void [] #(when (fetch) (return)))"
-                 "(defn f :- void [] #(when MODE))"
-                 "(defn f :- void [] #(if MODE (return)))"
-                 "(defn f :- void [] #(if MODE (return) (return 1)))"
+                 "(defn f :- int [] ##(if MODE 1 2))"
+                 "(defn f :- void [] ##(when (fetch) (return)))"
+                 "(defn f :- void [] ##(when MODE))"
+                 "(defn f :- void [] ##(if MODE (return)))"
+                 "(defn f :- void [] ##(if MODE (return) (return 1)))"
                  "(defn f :- void [] (run (objc/block :- void [])))"
                  "(defn f :- void [] (run (objc/block :- int [x :- int, x :- int] x)))"
                  "(defn f :- void [] (while true (run (cpp/lambda :- void [] (break)))))"
@@ -1373,7 +1373,7 @@ int main(void) {
     (assert (= "-- [[safe\nlocal x = 1\n" (emit :lua ";[[safe\n(def x 1)")))
     (assert (= "function f() {\n  // arg\n  return g(1, 2);\n}\n"
                (emit :js "(defn f [] (g 1 ;; arg\n 2))")))
-    (let [code (emit :glsl ";; shader\n\n#(version 300 es)\n(def uv :- vec2)")
+    (let [code (emit :glsl ";; shader\n\n##(version 300 es)\n(def uv :- vec2)")
           standalone (:standalone (compiler/dialect :glsl))]
       (assert (str/starts-with? (standalone code {}) "#version 300 es\n// Generated by Clothe\n// shader\n")))))
 
@@ -1405,9 +1405,9 @@ int main(void) {
   (doseq [[kind source] [[:c "^{:metal \"position\"} x"]
                          [:metal "#?(:c ^{:metal \"position\"} x :metal y)"]
                          [:c "#[window :width]"] [:cpp "#[:width]"] [:c "@\"name\""]
-                         [:swift "#(include \"x.h\")"] [:glsl "L\"x\""]
-                         [:metal "#(version 300 es)"] [:c "#(extension GL_EXT_example :enable)"]
-                         [:glsl "#(import \"x.h\")"] [:glsl "(pp/version 300 es)"]
+                         [:swift "##(include \"x.h\")"] [:glsl "L\"x\""]
+                         [:metal "##(version 300 es)"] [:c "##(extension GL_EXT_example :enable)"]
+                         [:glsl "##(import \"x.h\")"] [:glsl "(pp/version 300 es)"]
                          [:m "#?@(:c [#[window :width]] :m [ok])"]
                          [:m "#?(:m (f #?(:m ok :c #[x :width])))"]
                          [:c "#?(:m #[x :width]) #[y :width]"]]]
@@ -1430,10 +1430,10 @@ int main(void) {
   (assert (= '["*p &x" (set! (deref out) (addr frame))]
              (read-forms "\"*p &x\" ; *ignored\n(set! *out &frame)")))
   (let [[form] (read-forms
-                 "; skip #(when OFF ...) 2f\r\n  #(when A\n    #(if B (draw) (hide)))")]
+                 "; skip ##(when OFF ...) 2f\r\n  ##(when A\n      ##(if B (draw) (hide)))")]
     (assert (= '(pp/when A (pp/if B (draw) (hide))) form))
-    (assert (= {:row 2 :col 3 :end-row 3 :end-col 27} (meta form)) (meta form))
-    (assert (= 5 (:col (meta (last form))))))
+    (assert (= {:row 2 :col 3 :end-row 3 :end-col 30} (meta form)) (meta form))
+    (assert (= 7 (:col (meta (last form))))))
   (let [literal (first (read-forms "  @\"a\\\"b\"" :m))]
     (assert (= "a\"b" (:text literal)))
     (assert (= 3 (:col (meta literal)))))
@@ -1453,7 +1453,8 @@ int main(void) {
   (doseq [[source col] [["@foo" 1] ["@\"open" 1] ["*1" 1] ["&nil" 1] ["&&View" 1]
                         ["(x" 1] ["#[x" 1] ["#[x)" 4] ["(objc/send x :length)" 2]
                         ["(objc/selector count)" 2] ["[x)" 3] ["{:x}" 1] ["{:a 1 :a 2}" 1]
-                        ["\"open" 1] ["\"\\z\"" 1] ["#()" 1] ["#(foo 2)" 1]
+                        ["\"open" 1] ["\"\\z\"" 1] ["##()" 1] ["##(foo 2)" 1]
+                        ["#(include \"a.h\")" 1] ["#()" 1] ["#(foo 2)" 1]
                         ["#pp (when A (draw))" 1] ["#=(eval 1)" 1] ["^:export" 1]
                         ["0x10000000000000000ULL" 1] ["18446744073709551616ULL" 1]
                         ["09ULL" 1] ["1.0ULL" 1] ["0x" 1] ["09" 1] ["-1e" 1] ["1.0ff" 1] ["1e999" 1] ["1/2" 1]]]
@@ -1506,8 +1507,8 @@ int main(void) {
 (defn dependency-tests []
   (assert (= "#define ENTRY fn_12\n\n#define OFFSET 0x00a0u\n\n#define ENABLED 1\n\n#define OPTION \"NAME\"\n"
              (compiler/emit :c (read-forms
-                                 "#(define ENTRY fn-12) #(define OFFSET 0x00a0u)
-                                  #(define ENABLED 1) #(define OPTION \"NAME\")") {})))
+                                 "##(define ENTRY fn-12) ##(define OFFSET 0x00a0u)
+                                  ##(define ENABLED 1) ##(define OPTION \"NAME\")") {})))
   (let [emit #(compiler/compile-module
                 (compiler/read-module
                   (str "(ns test.h {:outputs [:h]} " % ")\n"
@@ -1524,15 +1525,15 @@ int main(void) {
                  "(:globals [\"a.h\" :reads [x]]) (:globals [\"b.h\" :writes [y]])"]]
       (assert (try (emit bad) false (catch clojure.lang.ExceptionInfo _ true)) bad)))
   (let [emit #(compiler/emit :c (read-forms
-                                 (str "#(include \"host.h\"" % ")\n"
+                                 (str "##(include \"host.h\"" % ")\n"
                                       "(defn f :- int [] (unlisted (lookup)))"))
                              {:include-paths {"host.h" "../host.h"}})
         bare (emit "")]
     (assert (str/includes? bare "#include \"../host.h\""))
     (assert (= bare (emit " :refer [lookup unused]"))))
-  (doseq [form ["#(include :system \"old.h\")" "#(include :<>)" "#(include :<> \"../other.h\")"
-                "#(include :<> \"bad.h\" :unknown [])" "#(include :other \"host.h\")"
-                "#(define FOO 1 2)" "#(define FOO (+ 1 2))" "#[include \"host.h\"]" "#(include \"host.h\" :refer [1])"]]
+  (doseq [form ["##(include :system \"old.h\")" "##(include :<>)" "##(include :<> \"../other.h\")"
+                "##(include :<> \"bad.h\" :unknown [])" "##(include :other \"host.h\")"
+                "##(define FOO 1 2)" "##(define FOO (+ 1 2))" "#[include \"host.h\"]" "##(include \"host.h\" :refer [1])"]]
     (assert (try (compiler/emit :c (read-forms (str "\n  " form " (defn f :- int [] 0)")) {}) false
                  (catch clojure.lang.ExceptionInfo e
                    (= {:row 2 :col 3} (select-keys (merge (meta (:form (ex-data e))) (ex-data e)) [:row :col])))) form))
@@ -1553,8 +1554,8 @@ int main(void) {
       (assert (try (compiler/emit target forms {}) false
                    (catch clojure.lang.ExceptionInfo e
                      (str/includes? (ex-message e) "Expected name :- type value"))) body)))
-  (doseq [bad ["#(import :<>)"
-               "#(import \"a.h\" :refer [1])"
+  (doseq [bad ["##(import :<>)"
+               "##(import \"a.h\" :refer [1])"
                "(pp/import \"a.h\")"
                "(defn f :- int [] (import 1))"
                "(defn f :- int [x :- (> float)] 0)"
@@ -1571,7 +1572,7 @@ int main(void) {
                "(defn f :- int [x :- (> float View*)] 0)"
                "(using BadSlot :- (* (objc/strong int)))"
                "(using BadSlot :- (* (objc/strong id id)))"
-               "#(when TEST (defn f :- int [] 0))"
+               "##(when TEST (defn f :- int [] 0))"
                "(using Wrong :- 123)"
                "(_Static_assert true)"
                "(using Old int)"
@@ -1590,12 +1591,12 @@ int main(void) {
                "(defn call-in :- int [] 0)"
                "(defn ^void f [^{:tag ints :length 4} out] (set! out 0 1))"
                "(defn f :- int [] (var ^int x 1) x)"
-               "#(include \"extra.h\" [other 2]) (defn f :- int [] 0)"
-               "#(include \"extra.h\" :only [x]) (defn f :- int [] 0)"
-               "#(include \"extra.h\" :refer x) (defn f :- int [] 0)"
-               "#(include \"extra.h\" :refer [x :- int]) (defn f :- int [] 0)"
-               "#(include \"extra.h\" :refer [host/x]) (defn f :- int [] 0)"
-               "#(include \"extra.h\" :refer [x] :refer [y]) (defn f :- int [] 0)"
+               "##(include \"extra.h\" [other 2]) (defn f :- int [] 0)"
+               "##(include \"extra.h\" :only [x]) (defn f :- int [] 0)"
+               "##(include \"extra.h\" :refer x) (defn f :- int [] 0)"
+               "##(include \"extra.h\" :refer [x :- int]) (defn f :- int [] 0)"
+               "##(include \"extra.h\" :refer [host/x]) (defn f :- int [] 0)"
+               "##(include \"extra.h\" :refer [x] :refer [y]) (defn f :- int [] 0)"
                "(defn f :- int [p :- (* (const camera extra))] 1)"
                "(defn f :- void [p :- (* (typedef Pair extra))] (return))"
                "(defn f :- void [p :- (* (typedef Pair))] (return))"
@@ -1639,7 +1640,7 @@ int main(void) {
                "(defn f :- int [p :- (> sample struct *)] (var y p->field) y)"
                "(defn f :- int [p :- (> sample struct *)] p->)"
                "(defn f :- int [p :- (> sample struct *)] p..value)"
-               "#(include \"table.h\" [table :- int, 2]) (defn f :- int [] 0)"
+               "##(include \"table.h\" [table :- int, 2]) (defn f :- int [] 0)"
                "(defn f :- void [my-table :- [(const int) 2]] (set! my_table 0 1))"
                "(defn f :- void [out :- [int]] (set! out 0 1))"
                "(defn f :- void [] (case 1))"
@@ -1698,8 +1699,8 @@ int main(void) {
                "(defn f :- int [state :- (& Foo Bar)] 0)"
                "(enum [A 1 2])"
                "(defstruct (typedef int) [x :- int])"
-               "#(include \"../other.h\") (defn f :- int [] 1)"]]
-    (let [input (str "(ns test.h {:outputs [:h]}) #(include \"table.h\") " bad)]
+               "##(include \"../other.h\") (defn f :- int [] 1)"]]
+    (let [input (str "(ns test.h {:outputs [:h]}) ##(include \"table.h\") " bad)]
       (assert (try (compiler/compile-module (compiler/read-module input) "test.h.clo" {:standalone true})
                    false
                    (catch clojure.lang.ExceptionInfo _ true)) bad)))
@@ -1838,11 +1839,11 @@ int main(void) {
     (assert (str/includes? (emit :c "(defn precision :- int [] 6)
                                     (defn digits :- int [] (precision))")
                            "return precision();"))
-    (assert (str/includes? (emit :glsl "#(when (defined GL_ES) (glsl/precision mediump float))
+    (assert (str/includes? (emit :glsl "##(when (defined GL_ES) (glsl/precision mediump float))
                                        (def uv :- \"in vec2\")")
                            "precision mediump float;"))
     (assert (= "#if (__VERSION__ >= 130)\n#define textureCube texture\n#endif\nuniform float gain;\n"
-               (emit :glsl "#(when (>= __VERSION__ 130) #(define textureCube texture))
+               (emit :glsl "##(when (>= __VERSION__ 130) ##(define textureCube texture))
                             (def gain :- \"uniform float\")")))
     (assert (fails? #(emit :glsl "(precision highp float) (def uv :- \"in vec2\")"))))
   (let [source "(ns shader {:outputs [:glsl :metal]})
@@ -1860,8 +1861,8 @@ int main(void) {
         metal "(ns shader {:outputs [:metal]}) "
         {:keys [filename code]}
         (compile-one (str metal
-                          "#(include :<> \"metal_stdlib\")
-                           #(_include \"adapter.metal\")
+                          "##(include :<> \"metal_stdlib\")
+                           ##(_include \"adapter.metal\")
                            (defstruct V [^{:metal \"position\"} pos :- float4])
                            (defn :fragment sampleColor :- float4
                              [^{:metal \"stage_in\"} v :- V,
@@ -1875,11 +1876,11 @@ int main(void) {
     (assert (str/includes? (:code (compile-one "(ns shader {:outputs [:glsl]})
                                                 (defn f :- double [x :- double] (abs x))"))
                            "double f(double x)"))
-    (doseq [source [(str metal "#(_include :<> \"adapter.metal\") (defn f :- void [] (return))")
-                    (str metal "#(_include \"guide.glsl\") (defn f :- float [] 0.0)")
-                    (str metal "#(include \"guide.glsl\") (defn f :- float [] 0.0)")
-                    "(ns shader {:outputs [:glsl]}) #(_include \"guide.metal\") (defn f :- float [] 0.0)"
-                    "(ns host {:outputs [:c]}) #(_include \"shader.glsl\") (defn f :- int [] 0)"
+    (doseq [source [(str metal "##(_include :<> \"adapter.metal\") (defn f :- void [] (return))")
+                    (str metal "##(_include \"guide.glsl\") (defn f :- float [] 0.0)")
+                    (str metal "##(include \"guide.glsl\") (defn f :- float [] 0.0)")
+                    "(ns shader {:outputs [:glsl]}) ##(_include \"guide.metal\") (defn f :- float [] 0.0)"
+                    "(ns host {:outputs [:c]}) ##(_include \"shader.glsl\") (defn f :- int [] 0)"
                     (str metal "(defstruct V [^{:metal \"texture(0)]]\"} pos :- float4])")
                     "(ns shader {:outputs [:glsl]}) (defn f :- float [^{:metal \"position\"} x :- float] x)"
                     "(ns shader {:outputs [:metal :glsl]}) (defn f :- float [] (discard))"]]
@@ -1952,10 +1953,10 @@ int main(void) {
                     (assoc :id :extra)
                     (assoc-in [:module 'pp/use] (fn [path] (str "use " path "\n"))))]
       (with-redefs [compiler/dialects (assoc compiler/dialects :extra extra)]
-        (let [module (compiler/read-module "(ns demo.extra {:outputs [:extra]}) #(use \"math\")")]
+        (let [module (compiler/read-module "(ns demo.extra {:outputs [:extra]}) ##(use \"math\")")]
           (assert (= [{:kind :extra :filename "demo.extra" :code "use math\n"}]
                      (compiler/compile-module module "demo.extra.clo" {:standalone true}))))
-        (assert (failure #(compiler/read-module "(ns demo {:outputs [:c]}) #(use \"math\")")))))
+        (assert (failure #(compiler/read-module "(ns demo {:outputs [:c]}) ##(use \"math\")")))))
     (assert (failure #(compiler/emit :metal (read-forms "(using-namespace metal)" :metal) {})))
     (doseq [kind [:c :m]]
       (assert (failure #(compiler/emit kind (read-forms "(using Count :- int)" kind) {}))))
@@ -2254,7 +2255,7 @@ int main(void) {
                   "int plain(void) {"]]
       (assert (some #{line} (str/split-lines code)) code)))
   (let [source "(ns shared {:outputs [:h :glsl]})
-                #?@(:h [#(include :<> \"math.h\") #(include :<> \"stdbool.h\")])
+                #?@(:h [##(include :<> \"math.h\") ##(include :<> \"stdbool.h\")])
                 (defn #?@(:h [:static :inline]) half :- double [x :- double]
                   (* x #?(:h 0.5 :glsl 0.25)))"
         [header shader] (map :code (compiler/compile-module (compiler/read-module source) "shared.clo" {}))]
@@ -2270,11 +2271,11 @@ int main(void) {
 
 (defn alias-tests []
   (let [source "(ns example {:outputs [:h :glsl]})
-                #?(:h #(define real double) :glsl #(define real float))
-                #?(:h #(define blend fmax) :glsl #(define blend max))
+                #?(:h ##(define real double) :glsl ##(define real float))
+                #?(:h ##(define blend fmax) :glsl ##(define blend max))
                 (defn f :- real [x :- real] (blend x 2.0))
-                #(undef blend)
-                #(undef real)"
+                ##(undef blend)
+                ##(undef real)"
         [header shader] (map :code (compiler/compile-module (compiler/read-module source) "example.clo" {}))]
     (assert (str/starts-with? header "#define real double\n") header)
     (assert (str/starts-with? shader "#define real float\n") shader)
