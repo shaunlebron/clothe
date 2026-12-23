@@ -202,7 +202,8 @@ FlexPrepare(id, out frame)
                [op (partial binary token)]))
     (into {} (for [[op token] '{set! "=" += "+=" -= "-=" *= "*=" div! "/=" bit-and! "&="}]
                [op (partial infix token)]))
-    {'+ (fn [a b & more]
+    {'-> (common/expressions '->)
+     '+ (fn [a b & more]
           (reduce (fn [left x] (str "(" left " + " (expr x) ")"))
                   (binary "+" a b) more))
      '- (fn ([x] (str "(-" (expr x) ")")) ([a b] (binary "-" a b)))

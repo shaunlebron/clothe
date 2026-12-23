@@ -2327,6 +2327,17 @@ int main(void) {
         (doseq [bad [":when" ":while" (str ":let [" local "]") ":unknown x"]]
           (assert (fails? #(emit (loop-form bad))) [kind op bad]))))))
 
+(defn method-call-tests []
+  (doseq [kind [:java :cs :py :js]]
+    (let [emit #(example-output (compiler/dialect kind) {:context "expression" :text %})]
+      (assert (= "source().read().take(2)"
+                 (emit "(-> (source) (call .read) (call .take 2))")
+                 (emit "(call (call (source) .read) .take 2)")) kind)
+      (assert (= "source().read.take(2)" (emit "(-> (source) (get .read) (call .take 2))")) kind)
+      (assert (= "items.take(2)" (emit "(items.take 2)")) kind)
+      (doseq [bad ["(.read x)" "(-> x .read)" "(-> x (.take 2))"]]
+        (assert (fails? #(emit bad)) [kind bad])))))
+
 (defn csharp-tests []
   (let [emit #(compiler/compile-source (compiler/dialect :cs) %)
         text (emit "#[A] #[B C] (defclass X
@@ -2371,6 +2382,7 @@ int main(void) {
 (defn check! [dir]
   (spec-tests dir)
   (iteration-tests)
+  (method-call-tests)
   (csharp-tests)
   (java-tests/check! dir)
   (fragment-tests)
