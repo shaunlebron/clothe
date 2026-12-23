@@ -265,10 +265,11 @@ For a computed receiver, use `(call (fetch id) .complete mask)`. In a
 | `(-> (source) (call .read) (call .take 2))` | `source().read().take(2)` |
 | `(-> (source) (get .read) (call .take 2))` | `source().read.take(2)` |
 
-In Swift, keep dotted names together, including optional chains such
-as `(obj?.foo x)`. Use `call-in` when an index or optional step breaks
-the chain. For example, `(call-in app.rows [i .cell.refresh] x)` emits
-`app.rows[i].cell.refresh(x)`. Only the final selector is called.
+In Swift and C#, prefer `obj?.foo` to `(get obj ?.foo)` and `(obj?.foo x)`
+to `(call obj ?.foo x)`. For a computed receiver, use `(get (fetch) ?.foo)`
+or `(call (fetch) ?.foo x)`. Use `get-in` and `call-in` when an index breaks
+the chain. For example, `(call-in app.rows [i ?.cell.refresh] x)` emits
+`app.rows[i]?.cell.refresh(x)`. Only the final selector is called.
 
 In the C family, use selectors for indices and computed receivers. Keep
 the direct prefix when possible, as in `(get cam->points i)` or

@@ -209,6 +209,29 @@ The parentheses around a query let the next call operate on the whole result.
 
 ## Expressions
 
+Prefer `obj?.Name` and `(obj?.Refresh x)` when the receiver is a name.
+Use `get` and `call` with a single selector for a computed receiver.
+Use `get-in` or `call-in` for a path. Place `?` before an index for
+conditional indexing. Use `??` to supply a fallback.
+
+```clojure input expression
+;; input expression
+(get (as item.Operand MethodReference) ?.FullName)
+```
+```csharp output
+// output
+(item.Operand as MethodReference)?.FullName
+```
+
+```clojure input expression
+;; input expression
+(?? (call-in view [?.Rows ? i ?.Read] key) fallback)
+```
+```csharp output
+// output
+(view?.Rows?[i]?.Read(key) ?? fallback)
+```
+
 Repeated addition folds left, preserving the order of numeric operations and
 string concatenation.
 
@@ -239,9 +262,17 @@ FlexPrepare(id, out frame)
     (vector? x) (str "{ " (comma (map expr x)) " }")
     :else (throw (ex-info "Invalid C# literal" {:form x}))))
 
+(defn value-path [x]
+  (check (and (simple-symbol? x) (re-matches #"[a-zA-Z_]\w*(?:\??\.[a-zA-Z_]\w*)*" (name x)))
+         "Expected a C# name or member chain" x)
+  (str x))
+
 (defn member [field]
   (check (and (symbol? field) (str/starts-with? (name field) ".")) "Expected .member" field)
-  (str "." (path (symbol (subs (name field) 1)))))
+  (str "." (value-path (symbol (subs (name field) 1)))))
+
+(defn access [x steps]
+  (common/access-path x steps member #{'?} false))
 
 (defn construct [t & args]
   (let [[params init] (split-with #(not= :init %) args)]
@@ -271,10 +302,11 @@ FlexPrepare(id, out frame)
      'cs/inc #(str (expr %) "++")
      'cs/pre-inc #(str "++" (expr %))
      'if #(str "(" (expr %1) " ? " (expr %2) " : " (expr %3) ")")
-     'get #(str (expr %1) (if (and (symbol? %2) (str/starts-with? (name %2) "."))
-                             (member %2) (str "[" (expr %2) "]")))
-     'cs/maybe-get #(str (expr %1) "?" (member %2))
-     'call (fn [x field & args] (str (expr x) (member field) (args-text args)))
+     '?? (common/binary "??")
+     'get #(access %1 [%2])
+     'get-in access
+     'call (fn [x step & args] (str (access x [step]) (args-text args)))
+     'call-in (fn [x steps & args] (str (access x steps) (args-text args)))
      'new construct
      'cs/array #(str "new " (type-name %1) "[" (expr %2) "]")
      'cs/array-of (fn ([xs] (str "new[] " (expr xs)))
@@ -494,10 +526,11 @@ namespace UnityFlex {
 
 {:id :cs
  :readers readers
- :identifier path
+ :reader-head-errors {'cs/maybe-get "Use (get receiver ?.field)"}
+ :identifier value-path
  :literal literal
  :end ";"
- :call (fn [op args] (str (type-name op) (args-text args)))
+ :call (fn [op args] (str (if (symbol? op) (value-path op) (type-name op)) (args-text args)))
  :expressions expressions
  :statements statements
  :module {'using (fn ([n] (str "using " (path n) ";"))

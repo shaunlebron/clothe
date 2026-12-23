@@ -319,8 +319,8 @@ let ids: Set<Int> = Set<Int>()
 ## Argument labels and access paths
 
 Keywords label the following argument. The same rule covers constructors, ordinary functions and dotted method calls.
-Use `(obj?.foo x)` for a direct optional call and `(call (fetch) .foo x)`
-for a computed receiver. A trailing dot marks an enum constructor.
+Prefer `obj?.foo` and `(obj?.foo x)` for a named receiver. Use
+`(get (fetch) ?.foo)` or `(call (fetch) ?.foo x)` for a computed receiver. A trailing dot marks an enum constructor.
 `get`, `call` and `set!` take one selector. The `-in` variants take a path
 with optional `?` and forced `!` steps. Only `call-in` permits those markers
 after the final selector.
@@ -337,6 +337,16 @@ cross.scaledWidth(by: 2)
 
 ```clojure input expression
 ;; input expression
+(call (fetch) ?.refresh 1)
+```
+
+```swift output
+// output
+fetch()?.refresh(1)
+```
+
+```clojure input expression
+;; input expression
 (call-in app [?.controllers "main" ?.refresh] 1)
 ```
 
@@ -348,23 +358,9 @@ app?.controllers["main"]?.refresh(1)
 ```clojure implementation
 ;; implementation
 (defn path [root steps invoke?]
-  (require-form (and (vector? steps) (seq steps)) "Expected a nonempty path" steps)
-  (loop [s (expr root), [x & more :as xs] (seq steps), marker? false]
-    (cond
-      (empty? xs) s
-      (#{'? '!} x)
-      (do (require-form (and (not marker?) (or (seq more) (and invoke? (> (count steps) 1)))) "Misplaced optional marker" steps)
-          (recur (str s x) more true))
-      (and (symbol? x) (str/starts-with? (str x) "?."))
-      (do (require-form (not marker?) "Repeated optional marker" steps)
-          (recur (str s "?" (variable (symbol (subs (str x) 1)))) more false))
-      (and (symbol? x) (str/starts-with? (str x) "."))
-      (recur (str s (variable x)) more false)
-      :else (recur (common/selector s x) more false))))
+  (common/access-path root steps variable #{'? '!} invoke?))
 
 (defn single-path [root x]
-  (require-form (not (or (#{'? '!} x) (str/starts-with? (str x) "?.")))
-                "Optional markers require a path vector" x)
   (path root [x] false))
 
 (defn constructor [head]

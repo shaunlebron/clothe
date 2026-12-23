@@ -36,6 +36,9 @@
      (+ a b))
    (defn optional [_ maybe :- \"(Int, Int)?\" :-> Int]
      (if [:let [(tuple a b) maybe]] (+ a b) 0))
+   (defn length [_ text :- String? :-> Int]
+     (let upper (call text ?.uppercased))
+     (?? (get upper ?.count) 0))
    (defn mutate [_ x :- (inout Int)] (set! x (+ x 1)))
    (defn register [_ handler :- @escaping @Sendable (fn [(inout Int) :async :throws :-> Void])])
    (defn change [:-> Int]
@@ -198,6 +201,7 @@
                "precondition(sample == 1 && checkBox(box, Box(), [1]))
                 precondition(box.text() == \"n=3, next=4, false, ok, \\\\(literal)\")
                 precondition(box.text(for: 7, enabled: true).hasPrefix(\"n=7, next=8, true\"))
+                precondition(length(\"abc\") == 3 && length(nil) == 0)
                 precondition(optional((2, 3)) == 5 && optional(nil) == 0)
                 precondition(extract(\"ok\") == \"ok\" && extract(1) == \"missing\")
                 precondition(parse(\"3\") == 3 && parse(nil) == 0 && parse(\"-1\") == 0)

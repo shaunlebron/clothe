@@ -580,6 +580,13 @@ simple calls and paths that mix optional chaining with dynamic indices.
 In Swift, `(call (fetch) .foo x)` emits `fetch().foo(x)`, and
 `(call-in app [?.rows i ?.foo] x)` emits `app?.rows[i]?.foo(x)`.
 
+In Swift and C#, prefer `obj?.foo` when the receiver fits in a symbol.
+A computed receiver needs a selector. Since `?.foo` is one selector,
+`get` and `call` accept it directly. For example, C# reads
+`(get (as i.Operand MethodReference) ?.FullName)` as
+`(i.Operand as MethodReference)?.FullName`. Keep a whole chain in one
+path when it crosses an index so the native optional chain stays intact.
+
 [Sqwift](https://github.com/shaunlebron/sqwift/blob/19f7c9bbcc0023d54703c00da056f7e17e336e1b/syntax.md)
 uses `call` and `call-in` to invoke the last selection in a path. Clothe uses
 the same distinction for native calls. Write `(p->update dt)` for

@@ -159,6 +159,21 @@ camera.faces[i].width
     (member owner step step)
     (str owner "[" (expr step) "]")))
 
+(defn access-path [root steps member markers trailing?]
+  (require-form (and (vector? steps) (seq steps)) "Expected a nonempty path" steps)
+  (loop [s (expr root), [x & more :as xs] (seq steps), marker? false]
+    (cond
+      (empty? xs) s
+      (markers x)
+      (do (require-form (and (not marker?) (or (seq more) (and trailing? (> (count steps) 1)))) "Misplaced optional marker" steps)
+          (recur (str s x) more true))
+      (and (symbol? x) (str/starts-with? (str x) "?."))
+      (do (require-form (not marker?) "Repeated optional marker" steps)
+          (recur (str s "?" (member (symbol (subs (str x) 1)))) more false))
+      (and (symbol? x) (str/starts-with? (str x) "."))
+      (recur (str s (member x)) more false)
+      :else (recur (selector s x) more false))))
+
 (defn call [f args]
   (require-form (symbol? f) "Expected a function name" f)
   (str (variable f) "(" (str/join ", " (map expr args)) ")"))

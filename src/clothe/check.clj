@@ -2367,6 +2367,45 @@ int main(void) {
       (doseq [bad ["(.read x)" "(-> x .read)" "(-> x (.take 2))"]]
         (assert (fails? #(emit bad)) [kind bad])))))
 
+(defn optional-access-tests [dir]
+  (let [cs (compiler/dialect :cs)
+        swift (spec/load-spec (compiler/language-file "swift.md"))
+        emit #(example-output %1 {:context "expression" :text %2})]
+    (doseq [dialect [cs swift]]
+      (assert (= "obj?.foo" (emit dialect "obj?.foo") (emit dialect "(get obj ?.foo)")
+                 (emit dialect "(get-in obj [?.foo])")))
+      (assert (= "obj?.foo(x)" (emit dialect "(obj?.foo x)") (emit dialect "(call obj ?.foo x)")
+                 (emit dialect "(call-in obj [?.foo] x)")))
+      (assert (= "fetch()?.foo" (emit dialect "(get (fetch) ?.foo)")))
+      (assert (= "fetch()?.foo(x)" (emit dialect "(call (fetch) ?.foo x)")))
+      (assert (= "(obj?.foo ?? fallback)" (emit dialect "(?? obj?.foo fallback)")))
+      (assert (= "rows?[i]" (emit dialect "(get-in rows [? i])")))
+      (assert (= "fetch()?.rows[i]?.foo(x)"
+                 (emit dialect "(call-in (fetch) [?.rows i ?.foo] x)")))
+      (doseq [bad ["(get obj ?)" "(call obj !)" "(get-in obj [])" "(get-in obj [i ?])"
+                   "(get-in obj [? ?.foo])" "(call-in obj [? ? i])"]]
+        (assert (fails? #(emit dialect bad)) [(:id dialect) bad])))
+    (assert (= "(obj as string)?.Length" (emit cs "(get (as obj string) ?.Length)")))
+    (assert (fails? #(emit cs "(cs/maybe-get (as obj string) .Length)")))
+    (assert (= "rows![i]" (emit swift "(get-in rows [! i])")))
+    (doseq [bad ["(get-in rows [! i])" "(call-in x [.f ?])" "x!.y" "x??.y" "(new X?.Y)"]]
+      (assert (fails? #(emit cs bad)) bad))
+    (when (and (fs/which "mcs") (fs/which "mono"))
+      (let [source (fs/file dir "Access.cs")
+            exe (fs/file dir "Access.exe")]
+        (spit source
+          (compiler/compile-source cs
+            "(defclass Access
+               (:static Main :- int []
+                 (var obj :- object 42)
+                 (var i 0)
+                 (var text (?? (call (as obj string) ?.Substring (cs/pre-inc i)) \"ok\"))
+                 (var rows (cs/array-of [text]))
+                 (var size (?? (get-in rows [? i ?.Length]) 0))
+                 (return (if (and (= i 0) (= size 2)) 0 1))))"))
+        (run {} "mcs" "-warnaserror" (str "-out:" exe) source)
+        (run {} "mono" exe)))))
+
 (defn csharp-query-tests [dir]
   (let [emit #(compiler/compile-source (compiler/dialect :cs) %)
         wrap #(str "(defclass Query (:static Main :- int [] " % "))")
@@ -2446,6 +2485,7 @@ int main(void) {
   (iteration-tests)
   (method-call-tests)
   (csharp-tests)
+  (optional-access-tests dir)
   (csharp-query-tests dir)
   (java-tests/check! dir)
   (fragment-tests)
