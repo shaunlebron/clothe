@@ -47,6 +47,8 @@ symbol and the language's identifier rules decide whether it is valid.
 The active language validates `^` annotations with `:metadata`. Languages
 reserve internal reader symbols and namespaces through `:reader-errors`
 so source code cannot bypass the reader by spelling them directly.
+Use `:reader-head-errors` to reject a form only in the current language
+when its name is still a valid variable, as with `addr` in C.
 
 ## Compile a module or project
 
@@ -233,6 +235,14 @@ message. In [C#](languages/csharp.md), `#[Serializable]` attaches an attribute
 to the following declaration. Both can use the same bracket reader because
 the active language supplies the interpretation. Within a reader conditional,
 use the language of that branch. A plain vector retains its usual meaning.
+
+**Keep standalone operators unambiguous.** When a language already accepts
+a prefix inside a symbol, use that shorthand whenever possible. Reserve
+`#` dispatch for operands that cannot use the shorthand. Register the
+dispatch prefix in the dialect’s `:prefixes` map. In C,
+`*p` and `#*(lookup id)` dereference pointers. In Python, `*args` and
+`#*(items)` unpack iterables. In both, `(*(f) x)` and `(* (f) x)` multiply.
+Whitespace before a delimiter should never change the operator’s meaning.
 
 Keep the compiler core limited to behavior shared by all languages. Before
 putting a rule there, ask whether an unrelated target such as Python would

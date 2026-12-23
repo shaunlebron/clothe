@@ -1016,7 +1016,7 @@ int main(void) {
                     (defn store :- void [p :- Pair*]
                       (when (not p) (return))
                       (set! *p (make-pair 3))
-                      (set! saved (deref p)))
+                      (set! saved *p))
                     (defn test :- int []
                       (var bytes :- [Byte 4])
                       (var log :- [char 4])
@@ -1026,7 +1026,7 @@ int main(void) {
                       (when (not= (get log 2) 9) (return 0))
                       (var pair :- Pair (make-pair 1))
                       (store &pair)
-                      (+ (read-x (addr pair)) (read-y (addr saved))))")
+                      (+ (read-x &pair) (read-y &saved)))")
         source (fs/file dir "host.c")
         exe (str (fs/path dir "host"))]
     (let [code (emit "" "(def :static enabled :- bool true) (defn disable :- void [] (set! enabled false))")]
@@ -1246,7 +1246,7 @@ int main(void) {
                                 (var transform :- (* (fn int [int])) apply)
                                 (set! start hooks->start)
                                 (start)
-                                (transform (deref (hooks->pick 2 3))))")]
+                                (transform #*(hooks->pick 2 3)))")]
       (assert (str/includes? callbacks "void (*start)(void)"))
       (spit source (str callbacks "
 static int x;
@@ -1256,6 +1256,17 @@ static int twice(int i) { return 2 * i; }
 int main(void) {
     struct Hooks hooks = {begin, pick};
     return dispatch(&hooks, twice) != 14;
+}"))
+      (doseq [[lang std] [["c" "c99"] ["c++" "c++17"]]]
+        (run {} "clang" "-x" lang (str "-std=" std) "-Wall" "-Werror" (str source) "-o" exe)
+        (run {} exe)))
+    (let [pointers (emit "" "(defn bump :- int [x :- int**]
+                                (set! **x (+ **x 1))
+                                **x)")]
+      (spit source (str pointers "
+int main(void) {
+    int value = 1, *p = &value;
+    return bump(&p) != 2 || value != 2;
 }"))
       (doseq [[lang std] [["c" "c99"] ["c++" "c++17"]]]
         (run {} "clang" "-x" lang (str "-std=" std) "-Wall" "-Werror" (str source) "-o" exe)
@@ -1362,7 +1373,24 @@ int main(void) {
 
 (defn reader-tests []
   (doseq [kind [:c :cpp :m :mm :h]]
-    (assert (= '[(deref p) (addr row) **] (read-forms "*p &row **" kind))))
+    (assert (= '[(deref p) (addr row) **] (read-forms "*p &row **" kind)))
+    (assert (= '[(deref (find-ptr x)) (addr (get xs i)) (deref (deref p))]
+               (read-forms "#*(find-ptr x) #&(get xs i) **p" kind)))
+    (assert (= '[(* (f) x) (& Frame) (** T) addr] (read-forms "(*(f) x) (& Frame) (** T) addr" kind)))
+    (doseq [bad ["#**(x)" "#&" "#*p" "#* *p" "#&view.x" "(addr x)" "(deref p)"]]
+      (assert (fails? #(read-forms bad kind)) [bad kind])))
+  (doseq [bad ["#*args" "#**opts" "#* obj.items" "#* *args"]]
+    (assert (fails? #(read-forms bad :py)) bad))
+  (let [branches "#?(:c **p :py **opts)"]
+    (assert (= '[(deref (deref p))] (read-forms branches :c)))
+    (assert (= '[(py/kwargs opts)] (read-forms branches :py))))
+  (let [branches "#?(:c #*(find-ptr x) :py #*(items) :cpp #&(get xs i) :m #[obj :draw])"]
+    (assert (= '[(deref (find-ptr x))] (read-forms branches :c)))
+    (assert (= '[(py/spread (items))] (read-forms branches :py)))
+    (assert (= '[(addr (get xs i))] (read-forms branches :cpp))))
+  (assert (= '[(py/kwargs (opts))] (read-forms "#?(:py #**(opts) :c &x)" :py)))
+  (doseq [kind [:glsl :metal :swift :js :lua :java :cs]]
+    (assert (fails? #(read-forms "#*(items)" kind))))
   (doseq [kind [:glsl :metal :swift]]
     (assert (= '[*p &row] (read-forms "*p &row" kind))))
   (let [swift (spec/load-spec (compiler/language-file "swift.md"))]
@@ -1548,8 +1576,7 @@ int main(void) {
                "(defn f :- int [x :- &View] 0)"
                "(defn f :- int [x :- View&&] 0)"
                "(defn f :- int [x :- (* float*)] 0)"
-               "(defn f :- int [x :- int**] **x)"
-               "(defn f :- void [x :- int**] (set! **x 0))"
+               "(defn f :- int [x :- **int] 0)"
                "(defn f :- int [x :- (const View&)] 0)"
                "(defstruct Test [x :- [float* 2]])"
                "(defn f :- int [x :- (> float View*)] 0)"
@@ -2023,7 +2050,7 @@ int main(void) {
   (doseq [body ["(defn f :- void [] (run (objc/block :- int [] 1.5)))"
                 "(defn f :- Pair [] (init :- Other 0))"
                 "(defn f :- void [] (call-in handlers [0.5 .update]))"
-                "(defn write :- void [p :- (* float)] (set! (deref p) 1f))
+                "(defn write :- void [p :- (* float)] (set! *p 1f))
                 (defn f :- void [p :- (* (const float))] (write p))"
                 "(defn f :- int [a :- [int 3]] (get-in a [.x]))"
                 "(defn f :- int [a :- [int 3]] (get-in a [0 1]))"
@@ -2086,7 +2113,7 @@ int main(void) {
                 "(defn f :- void [x :- (> float * const [2])] (set! x 0 NULL))"
                 "(def :static scale :- (const float) 1f) (defn f :- void [] (set! scale 2f))"
                 "(defn f :- void [p :- (* (const float))] (set! *p 1f))"
-                "(defn f :- void [p :- (* (const float))] (set! (deref p) 1f))"
+                "(defn f :- void [p :- (* (const float))] (set! #*#&(get p 0) 1f))"
                 "(defn f :- void [p :- (* (const float))] (set! p 0 1f))"
                 "(def :static p :- (* (const float))) (defn f :- void [] (set! p 0 1f))"
                 "(defn f :- void [p :- (* (const camera))] (set! p->x 1f))"

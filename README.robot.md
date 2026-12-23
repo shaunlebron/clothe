@@ -545,8 +545,8 @@ The compiler rejects `:native-types` and the former `typedef` type constructor.
 Use `&view` to take an address and `*p` to read through a pointer.
 `(set! *p view)` writes through it. The reader expands these to
 `(addr view)` and `(deref p)`. A prefix applies to the entire member
-path, so `&cam->eye.x` takes the address of the coordinate. Use the full
-forms for expressions like `(addr (get views i))` or `(deref (lookup id))`.
+path, so `&cam->eye.x` takes the address of the coordinate. Use `**slot`
+for two dereferences and `#&(get views i)` or `#*(lookup id)` for compound operands.
 
 `(init :- View eye pose)` emits a
 C99 compound literal in field order. In a local declaration the compiler

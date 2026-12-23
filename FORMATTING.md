@@ -240,9 +240,8 @@ row and `[(* float) 2]` for a pair of pointers.
 ## Clothe pointer expressions
 
 Prefer `*p` and `&value` for names and member paths, including `(set! *out value)`
-and `&view->frame`. Use `(deref (lookup id))` or `(addr (get rows i))` for a
-compound operand. Apply one prefix per token. Write `(deref *slot)` for
-a second indirection. Multiple attached stars are only for types.
+and `&view->frame`. Write `**slot` for a second indirection.
+Use `#*(lookup id)` or `#&(get rows i)` for a compound operand.
 
 ## Clothe member access
 

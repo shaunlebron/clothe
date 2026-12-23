@@ -24,7 +24,7 @@
 ;; The last alternative catches stray characters at their origin.
 (defn token-pattern [atom-pattern]
   (re-pattern (str #"[\s,]+|;[^\r\n]*|[@L]\"(?:[^\"\\]++|\\.)*+\"|\"" string-part
-                   #"|#\?@?\(|##?\(|#\[|(?<generic><)(?=[A-Za-z_])|[()\[\]{}^]|" atom-pattern "|.")))
+                   #"|#\?@?\(|##?\(|#\*\*?|#&|#\[|(?<generic><)(?=[A-Za-z_])|[()\[\]{}^]|" atom-pattern "|.")))
 
 ;; Split adjacent closers in <A <B C>>. Inside ordinary lists, > remains
 ;; part of a symbol. Keep -> intact even in a generic method name.
@@ -114,7 +114,9 @@
 (defn collection-value [language open items loc]
   (case open
     ("#?(" "#?@(") items
-    "(" (with-meta (apply list items) loc)
+    "(" (if-let [message (get-in language [:reader-head-errors (first items)])]
+          (fail loc message)
+          (with-meta (apply list items) loc))
     "[" (with-meta items loc)
     "{" (if (get-in language [:readers open])
           (read-extension language open items loc)
@@ -152,8 +154,15 @@
                 (get-in (language kind) [:prefixes text])
                 (let [token (next-token)]
                   (when-not token (fail loc (str "Expected a form after " text)))
-                  (let [value (form kind token)]
-                    (with-meta (list (get-in (language kind) [:prefixes text]) value)
+                  (let [value (form kind token)
+                        op (get-in (language kind) [:prefixes text])]
+                    (when (str/starts-with? text "#")
+                      (cond
+                        (symbol? value)
+                        (fail loc (str "Use " (subs text 1) value " for a name or member path"))
+                        (and (::prefix (meta value)) (= op (first value)))
+                        (fail loc "Keep repeated prefixes together on the name")))
+                    (with-meta (list op value)
                       (span loc (or (meta value) (second token))))))
                 (re-find #"^[@L]\"" text)
                 (read-extension (language kind) (subs text 0 2) (string-value (subs text 1) loc) loc)

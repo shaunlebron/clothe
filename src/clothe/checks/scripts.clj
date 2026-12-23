@@ -41,7 +41,7 @@
     (defclass Scale []
       (defn :classmethod twice [cls x] (* 2 x)))
     (def [single] [1])
-    (def [[first (py/spread tail)] last] [[1 2 3] 4])
+    (def [[first *tail] last] [[1 2 3] 4])
     (import asyncio)
     (defn :async pages []
       (yield [1 2])
@@ -60,6 +60,9 @@
     (def opts {:by 3})
     (def args [2])
     (assert (= (forward scale *args **opts) 6))
+    (assert (= (forward scale #*[2] #**{:by 3}) 6))
+    (assert (= (max #*(for [x tail] (* x 2))) 6))
+    (assert (= {#**(dict :x 1) :y 2} {:x 1 :y 2}))
     (assert (= {**opts :by 4} {:by 4}))
     (def [head *rest] [first *tail])
     (assert (= rest tail))
@@ -179,7 +182,7 @@
     (assert (= '[(deref p)] (compiler/read-forms branches :c)))
     (assert (= '[[(py/spread p) (py/kwargs opts)]] (compiler/read-forms branches :py)))
     (assert (= "f(*obj.some_args, **obj.options)\n" (emit "(f *obj.some-args **obj.options)")))
-    (assert (= "f(*items(), **options())\n" (emit "(f (py/spread (items)) (py/kwargs (options)))")))
+    (assert (= "f(*items(), **options())\n" (emit "(f #*(items) #**(options))")))
     (doseq [[index expected] [["1:4" "1:4"] [":4" ":4"] ["1:" "1:"] [":" ":"]
                               ["::" "::"] ["::-1" "::-1"] ["lo:hi:step-size" "lo:hi:step_size"]
                               [":end" ":end"] ["1:4 : 0" "1:4, :, 0"]
@@ -189,7 +192,9 @@
     (assert (= "xs[1:4]\n" (emit "(py/slice xs 1 4)")))
     (assert (= "(*row for row in rows)\n" (emit "(for [row rows] *row)")))
     (assert (= "{*row for row in rows}\n" (emit "(for :set [row rows] *row)")))
-    (doseq [code ["(get x #[])" "(get x #[1:2:3:4])" "(get x #[:::])" "(def x #[1:2])"
+    (assert (= "(f() * x)\n" (emit "(*(f) x)")))
+    (doseq [code ["(f #&(x))" "(f (py/spread xs))" "(f (py/kwargs opts))" "#*"
+                  "(get x #[])" "(get x #[1:2:3:4])" "(get x #[:::])" "(def x #[1:2])"
                   "(for :dict [x xs] x x)" "(for :dict [x xs] {})"
                   "(for :dict [x xs] {x 1 y 2})" "(for :dict [x xs] {**x})"
                   "(for :dict [x xs] *x)" "(for :list [x xs] **x)"

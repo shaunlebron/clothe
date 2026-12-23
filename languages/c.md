@@ -71,7 +71,10 @@ See [Includes and macros](#includes-and-macros) for the emitted text.
 
 ## Pointer shorthand
 
-The reader expands `*p` to `(deref p)` and `&p` to `(addr p)`.
+Use `*p` and `&p` on names. For a compound operand, use `#*(lookup id)`
+or `#&(get rows i)`. Repeat stars on a name for multiple dereferences,
+as in `**slot`. The reader expands these spellings to the internal forms
+`deref` and `addr`.
 See [Callables and pointers](#callables-and-pointers) for the emitted expressions.
 A star on its own remains an operator. A suffix like `int*` belongs to
 the [type grammar](_c_types.md#type-expressions).
@@ -80,14 +83,19 @@ the [type grammar](_c_types.md#type-expressions).
 ;; implementation
 (defn read-symbol [_ x loc]
   (let [text (str x)
-        op ({\* 'deref \& 'addr} (first text))]
-    (if (and op (> (count text) 1) (not (re-matches #"\*+" text)))
-      (let [operand (subs text 1)]
+        prefix (re-find #"^(?:\*+|&)" text)
+        n (count prefix)]
+    (if (and prefix (< n (count text)))
+      (let [operand (subs text n)
+            op (if (= prefix "&") 'addr 'deref)]
         (when-not (and (re-matches #"[A-Za-z_][\w.>-]*" operand)
                        (not (#{"nil" "true" "false"} operand)))
           (reader/fail loc "Expected a name or member path after * or &"))
-        (with-meta (list op (with-meta (symbol operand) (update loc :col inc)))
-                   (assoc loc ::reader/prefix true)))
+        (reduce (fn [value offset]
+                  (with-meta (list op value)
+                    (assoc (update loc :col + offset) ::reader/prefix true)))
+                (with-meta (symbol operand) (update loc :col + n))
+                (range (dec n) -1 -1)))
       (with-meta x loc))))
 ```
 
@@ -252,7 +260,7 @@ handlers[i].update(dt)
 
 ```clojure input expression
 ;; input expression
-(addr (get rows i))
+#&(get rows i)
 ```
 
 ```c output
@@ -966,6 +974,9 @@ the shared module machinery and the handlers they select explicitly.
        :conditional-directives '#{pp/include pp/import pp/when pp/if}
        :flag-condition flag-condition
        :macro-value macro-value
+       :prefixes {"#*" 'deref "#&" 'addr}
+       :reader-head-errors {'deref "Use *p or #*(expression) to dereference a pointer"
+                            'addr "Use &x or #&(expression) to take an address"}
        :readers {:symbol read-symbol :number read-number
                  "##(" common/read-directive
                  "L\"" (fn [_ text _] (reader/->NativeString "L" text))}

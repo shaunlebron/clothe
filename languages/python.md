@@ -28,14 +28,15 @@ Import one module per form, optionally with `:as` and an alias. A vector selects
 keyword introduces a named argument. Use strings for positional string
 arguments. A vector parameter supplies a default value. Prefix a name
 with `*` for positional arguments or `**` for keyword arguments. Both
-also work in parameter lists. For computed operands, use
-`(py/spread expr)` or `(py/kwargs expr)`.
+also work in parameter lists. Use `#*` to unpack a form and `#**` to unpack
+a mapping in a call or dictionary.
 
 ```clojure input
 ;; input
 (import pathlib [Path])
 (import math)
 (defn forward [f *args **opts] (f *args **opts))
+(defn report [values] (print #*(map int values) #**(options)))
 (defn read-text [path [encoding "utf-8"]]
   (call (Path path) .read_text :encoding encoding))
 ```
@@ -45,6 +46,8 @@ from pathlib import Path
 import math
 def forward(f, *args, **opts):
   return f(*args, **opts)
+def report(values):
+  return print(*map(int, values), **options())
 def read_text(path, encoding="utf-8"):
   return Path(path).read_text(encoding=encoding)
 ```
@@ -65,7 +68,8 @@ def read_text(path, encoding="utf-8"):
     (do (when (#{"nil" "true" "false"} operand)
           (reader/fail loc "Expected a name after * or **"))
         (with-meta (list (if (= stars "*") 'py/spread 'py/kwargs)
-                         (with-meta (symbol operand) (update loc :col + (count stars)))) loc))
+                         (with-meta (symbol operand) (update loc :col + (count stars))))
+                   (assoc loc ::reader/prefix true)))
     (with-meta x loc)))
 
 (defn spread? [x] (and (seq? x) (= 'py/spread (first x))))
@@ -396,6 +400,9 @@ def dimensions(path):
    :arguments arguments
    :binding binding-target
    :selector selector
+   :prefixes {"#*" 'py/spread "#**" 'py/kwargs}
+   :reader-errors {'py/spread "Use *items or #*(expression) to unpack an iterable"
+                   'py/kwargs "Use **opts or #**(expression) to unpack a mapping"}
    :readers {:symbol read-symbol "{" read-dict
              "#[" read-subscript :group-atoms {"#[" read-index}}
    :literal literal

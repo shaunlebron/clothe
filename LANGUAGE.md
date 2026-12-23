@@ -150,7 +150,7 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with Clothe reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
 | `(std/clamp columns 2 64)` | Clothe maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
-| `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Keep `deref` and `addr` for compound operands. Type positions use suffixes. |
+| `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Repeat stars for nested dereferences. Use `#*(lookup id)` and `#&(get xs i)` for compound operands so bare operators remain independent of whitespace. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `[float 4 2]`, `[[float 2] 4]` | Shaun’s vector syntax for Clothe | Prefer dimensions in C order. Nesting lets a row type compose like any other element type. Both spellings lower to the same array before type checks. |
 | `(> Gfx* [7])` | Clothe composes array vectors and pointer forms using C declarator order | Mario stores seven command addresses in `Gfx *faces[7]`. Use `(* [float 4])` for the opposite nesting. |
