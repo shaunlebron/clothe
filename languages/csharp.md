@@ -95,7 +95,7 @@ can share a type. Use `:init` for a single field initializer.
 (defclass Sample
   [:readonly width height :- int]
   #[(DllImport "Camera")]
-  (declare :static :extern Read :- void [#[In] data :- [byte], frame :- (out Frame)]))
+  (:static :extern Read :- void [#[In] data :- [byte], frame :- (out Frame)]))
 ```
 ```csharp output
 // output
@@ -356,8 +356,10 @@ yield return null;
 ## Properties and methods
 
 A property accepts a getter expression alone or explicit `:get` and `:set`
-clauses. A method starts with its modifiers or its name. `declare` ends
-the signature with a semicolon for extern and partial methods.
+clauses. A method starts with its modifiers or its name. Methods marked
+`:abstract` or `:extern` end in a semicolon and cannot have a body.
+Use `(declare :partial BeforeFaces :- void [])` for a partial declaration.
+The matching `(:partial BeforeFaces :- void [])` has an empty implementation.
 
 ```clojure input
 ;; input
@@ -380,7 +382,7 @@ class Camera {
 (defn signature [xs]
   (let [[mods [n marker t & more]] (split-with #(and (keyword? %) (not= :- %)) xs)]
     (check (= marker :-) "Expected name :- Type" xs)
-    [(str (modifiers mods) (type-name t) " " (identifier n)) more]))
+    [(str (modifiers mods) (type-name t) " " (identifier n)) more mods]))
 
 (defn property [xs]
   (let [[head args] (signature xs)
@@ -394,8 +396,10 @@ class Camera {
          "}")))
 
 (defn method-text [form]
-  (let [decl? (= 'declare (first form))
-        [head [params & stmts]] (signature (if decl? (rest form) form))]
+  (let [explicit? (= 'declare (first form))
+        [head [params & stmts] mods] (signature (if explicit? (rest form) form))
+        decl? (or explicit? (some #{:abstract :extern} mods))]
+    (check (or (not explicit?) (some #{:partial} mods)) "Use declare only for partial methods" form)
     (check (vector? params) "Expected parameter vector" form)
     (check (or (not decl?) (empty? stmts)) "Unexpected declaration body" form)
     (str head "(" (bindings-text params false) ")" (if decl? ";" (str " " (body stmts))))))

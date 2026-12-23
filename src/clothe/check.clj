@@ -2348,7 +2348,19 @@ int main(void) {
                             (Visit x y)))))")))
     (assert (= (emit "#[A] (defclass X [])") (emit mixed)))
     (assert (= '((objc/send obj :draw)) (read-forms mixed :m)))
-    (doseq [bad ["#[]" "#[In]" "#[A] 1"
+    (let [code (emit "(defclass :abstract :partial Hooks
+                        (:public :abstract Run :- void [])
+                        (:static :extern Read :- int [])
+                        (declare :partial BeforeFaces :- void [])
+                        (:partial BeforeFaces :- void []))")]
+      (assert (str/includes? code "public abstract void Run();"))
+      (assert (str/includes? code "static extern int Read();"))
+      (assert (str/includes? code "partial void BeforeFaces();\n  partial void BeforeFaces() {\n  }")))
+    (doseq [bad ["(defclass X (:extern F :- void [] (Run)))"
+                 "(defclass :abstract X (:abstract F :- void [] (Run)))"
+                 "(defclass X (declare :partial F :- void [] (Run)))"
+                 "(defclass X (declare F :- void []))"
+                 "#[]" "#[In]" "#[A] 1"
                  "(defclass X [x :- (out int)])"
                  "(defclass X (F :- void [x :- (ref (out int))]))"
                  "(defclass X (F :- void [:out x :- int]))"

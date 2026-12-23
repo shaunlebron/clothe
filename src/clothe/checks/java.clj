@@ -12,7 +12,7 @@
    (defclass :abstract Base
      [:protected :final offset :- int]
      (Base [n :- int] (set! offset n))
-     (declare :abstract next :- int [n :- int]))
+     (:abstract next :- int [n :- int]))
    (defclass :public :final Callbacks :extends Base
      (:private Callbacks [] (super 1))
      @Override
@@ -61,7 +61,23 @@
                                      ;; callback
                                      @Override (run :- void [] (send (char \"/\") 10_000 0.35f)))")
                            "// callback\n  @Override\n  void run() {\n    send('/', 10_000, 0.35f);"))
-    (doseq [bad ["@() (defclass X)" "(defclass X [n :- float :init 1_f])"
+    (assert (= "interface Hooks {\n  void run();\n  default void reset() {}\n  static void init() {}\n  private void log() {}\n}\n"
+               (emit "(definterface Hooks
+                        (run :- void [])
+                        (:default reset :- void [])
+                        (:static init :- void [])
+                        (:private log :- void []))")))
+    (assert (= "abstract class Hook {\n  public abstract void run();\n  static native int read();\n  void reset() {}\n}\n"
+               (emit "(defclass :abstract Hook
+                        (:public :abstract run :- void [])
+                        (:static :native read :- int [])
+                        (reset :- void []))")))
+    (doseq [bad ["(definterface X (run :- void [] (work)))"
+                 "(definterface X (declare run :- void []))"
+                 "(defclass X (:native read :- int [] (return 0)))"
+                 "(defclass :abstract X (:abstract run :- void [] (work)))"
+                 "(defclass X (declare :native read :- int []))"
+                 "@() (defclass X)" "(defclass X [n :- float :init 1_f])"
                  "@Override" "@Override 2" "#[Override] (defclass X)" "(defclass X @Deprecated)"
                  "(defclass X [:public :private n :- int])" "(defclass X [a b :- int :init 1])"
                  "(defclass X (Y []))" "(defclass X (declare f :- void [] (run)))"

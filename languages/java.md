@@ -351,7 +351,10 @@ try (InputStream in = open(file)) {
 
 Use vectors for fields and `:init` for a single initializer. A constructor
 has the class name and no return type. A method has a result type, including
-`void`, and uses explicit `return`. Start a bodyless method with `declare`.
+`void`, and uses explicit `return`. Methods marked `:abstract` or `:native`
+end in a semicolon and cannot have a body. Interface methods follow the
+same rule unless marked `:default`, `:static` or `:private`. An ordinary
+class method without statements has an empty body.
 Add `:throws [IOException]` after the parameter vector for checked exceptions.
 Nested types use the same forms as top-level types.
 
@@ -389,14 +392,15 @@ public final class Meter implements Runnable {
   (comma (map type-name types)))
 
 (defn method-text [owner form]
-  (let [decl? (= 'declare (first form))
-        [mods [n & tail]] (split-with keyword? (if decl? (rest form) form))
+  (let [[mods [n & tail]] (split-with keyword? form)
+        decl? (or (some #{:abstract :native} mods)
+                  (and (= owner :interface) (not-any? #{:default :static :private} mods)))
         constructor? (vector? (first tail))
         [params & more] (if constructor? tail (drop 2 tail))
         throws? (= :throws (first more))
         forms (if throws? (drop 2 more) more)]
     (check (and (simple-symbol? n) (vector? params)
-                (if constructor? (and (= n owner) (not decl?)) (= :- (first tail))))
+                (if constructor? (= n owner) (= :- (first tail))))
            "Expected a constructor or method signature" form)
     (check (or (not decl?) (empty? forms)) "Unexpected declaration body" form)
     (str (annotations form "\n")
@@ -427,7 +431,7 @@ public final class Meter implements Runnable {
          kind " " (identifier n)
          (when extends? (str " extends " ((if interface? type-list type-name) (second tail))))
          (when implements? (str " implements " (type-list (second more))))
-         " " (members (when-not interface? n) (if implements? (drop 2 more) more)))))
+         " " (members (if interface? :interface n) (if implements? (drop 2 more) more)))))
 ```
 
 ## Packages and imports
@@ -439,7 +443,7 @@ The package, if present, goes first. Use `:static` before a static import.
 (package demo)
 (import java.io.IOException)
 (definterface Source
-  (declare read :- int [] :throws [IOException]))
+  (read :- int [] :throws [IOException]))
 ```
 
 ```java output
