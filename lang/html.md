@@ -4,6 +4,9 @@ Use `:html` for HTML documents and fragments. To generate `index.html`,
 start `index.html.clo` with `(ns index.html {:outputs [:html]})`. Write
 `[:!DOCTYPE html]` first for a document. Fragments can omit it.
 
+Bryan Maas’s [Huff2](https://github.com/escherize/huff/blob/a5dd251f0d29414927950091f7cd216103fa060f/src/huff2/core.clj)
+inspired the tag shorthand and attribute handling.
+
 ## Table of Contents
 
 - [Elements and attributes](#elements-and-attributes)

@@ -4,6 +4,8 @@ Use `:css` for stylesheets. Compile a fragment with `bb compile css theme.clo`.
 For a standalone `theme.css`, start `theme.css.clo` with
 `(ns theme.css {:outputs [:css]})`.
 
+The syntax builds on Shaun LeBron’s [original Clojure `->css` gist](https://gist.github.com/shaunlebron/2bc477fc8fb52a1b34923ff765a2b30a).
+
 ## Table of Contents
 
 - [Selectors and declarations](#selectors-and-declarations)
