@@ -187,7 +187,7 @@ Each target supplies its own iteration order and indexing.
 ;; implementation
 (defn iteration [emit]
   (fn [items & forms]
-    (check (and (vector? items) (<= 2 (count items)) (not= :- (second items)))
+    (check (and (vector? items) (<= 2 (count items)) (not= :clothe/type (second items)))
            "Expected untyped loop bindings" *form*)
     (let [[x source & tail] items]
       (emit x (expr source) (body (common/iteration-body tail forms))))))

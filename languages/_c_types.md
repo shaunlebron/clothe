@@ -213,7 +213,7 @@ A pointer to an array needs parentheses around the name. See [Declarations](#dec
 
 ## Bindings and literal types
 
-An explicit type follows `:-`. A literal can supply its own type, as in `(var width 16)`.
+An explicit type follows `:`. A literal can supply its own type, as in `(var width 16)`.
 
 ```clojure implementation
 ;; implementation
@@ -239,13 +239,13 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
 
 (defn take-binding [args form]
   (let [[x sep t init & more] args]
-    (if (= sep :-)
-      (do (check (seq (drop 3 args)) "Expected name :- type value" form)
+    (if (= sep :clothe/type)
+      (do (check (seq (drop 3 args)) "Expected name : type value" form)
           [x t init more])
       (let [type (if (and (= 'dotimes (first form)) (simple-symbol? sep))
                    'int
                    (literal-type sep))]
-        (check type "Expected name :- type value or name literal" (if (symbol? x) x form))
+        (check type "Expected name : type value or name literal" (if (symbol? x) x form))
         [x type sep (nnext args)]))))
 
 (defn callback-type [t]
@@ -276,7 +276,7 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
   (let [form (declaration-form raw)]
     (if-let [[names t] (when (and (seq? form) (#{'def 'var 'declare} (first form)))
                          (common/storage-group (rest form)))]
-      (for [x names] (with-meta (list (first form) x :- t) (meta form)))
+      (for [x names] (with-meta (list (first form) x :clothe/type t) (meta form)))
       [form])))
 
 (defn specifiers [form]
@@ -286,7 +286,7 @@ An explicit type follows `:-`. A literal can supply its own type, as in `(var wi
 
 ## Function signatures
 
-Adjacent parameters can share a type, as in `[x y :- float]`. A callback type only lists the types.
+Adjacent parameters can share a type, as in `[x y : float]`. A callback type only lists the types.
 
 ```clojure implementation
 ;; implementation
@@ -309,7 +309,7 @@ Adjacent parameters can share a type, as in `[x y :- float]`. A callback type on
 
 (defn typed-names [form args & [static?]]
   (mapv (fn [[x t]]
-          (check (not (tag x)) "Expected name :- type" x)
+          (check (not (tag x)) "Expected name : type" x)
           (let [[x t] (storage-type x (expand-type t))
                 type (or (callback-type t) (binding-type t)
                          (when (symbol? form) (binding-op t))
@@ -345,9 +345,9 @@ Place the name inside a function pointer and before any array dimensions.
 
 ```clojure input
 ;; input
-(typedef Row :- [float 4])
-(declare row :- (* [float 4]))
-(declare visit :- void [f :- (* (fn int [float]))])
+(typedef Row : [float 4])
+(declare row : (* [float 4]))
+(declare visit : void [f : (* (fn int [float]))])
 ```
 
 ```c output

@@ -194,7 +194,7 @@ A compound literal includes its type when used as a value.
 
 ```clojure input expression
 ;; input expression
-(cast x :- float)
+(cast x : float)
 ```
 
 ```c output
@@ -204,7 +204,7 @@ A compound literal includes its type when used as a value.
 
 ```clojure input expression
 ;; input expression
-(init :- Point x y)
+(init : Point x y)
 ```
 
 ```c output
@@ -216,14 +216,14 @@ A compound literal includes its type when used as a value.
 ;; implementation
 (defn cast [prefix x sep raw]
   (let [t (types/binding-type (types/expand-type raw))]
-    (check (and (= :- sep) t (not (:struct t)) (not (:element (:pointer t))))
+    (check (and (= :clothe/type sep) t (not (:struct t)) (not (:element (:pointer t))))
            "Invalid cast type" *form*)
     (str "((" prefix (type-name t) ")" (expr x) ")")))
 
 (defn aggregate-text [initializer? sep raw fields]
   (let [item (types/expand-type raw)
         t (or (types/struct-type item) (types/extended-type item) (when (types/host-name? item) item))]
-    (check (and (= :- sep) t (seq fields)) "Expected (init :- Type fields...)" *form*)
+    (check (and (= :clothe/type sep) t (seq fields)) "Expected (init : Type fields...)" *form*)
     (str (cond
            initializer? ""
            (not (:spelling t)) (str "(" (type-name t) ")")
@@ -282,7 +282,7 @@ handlers[i].update(dt)
 
 (defn closure [signature]
   (fn [sep result params & forms]
-    (check (and (= :- sep) (vector? params) (seq forms)) "Expected a closure signature and body" *form*)
+    (check (and (= :clothe/type sep) (vector? params) (seq forms)) "Expected a closure signature and body" *form*)
     (let [[f args code] (callable (first *form*) result params forms (deeper) nil)]
       (str (signature (type-name (tag f)) (str/join ", " (map #(declaration %) args)))
            " {\n" code *pad* "}"))))
@@ -317,8 +317,8 @@ The outermost type of a constant receives
 
 ```clojure input
 ;; input
-(defn square :- int [x :- int]
-  (const y :- int (* x x))
+(defn square : int [x : int]
+  (const y : int (* x x))
   y)
 ```
 
@@ -355,14 +355,14 @@ int square(int x) {
 
 (defn storage [form]
   (let [[_ x sep raw values] form
-        spec (when (= :- sep) (types/expand-type raw))]
+        spec (when (= :clothe/type sep) (types/expand-type raw))]
     (cond
       (and (= 5 (count form)) (vector? spec))
       (let [t (types/array-type spec)]
         (check (and (:array-initializers? *dialect*) (simple-symbol? x) (not (tag x))) "Expected native array" form)
         [x (local form (vary-meta x assoc :tag t) values t)])
 
-      (and (= 4 (count form)) (= :- sep))
+      (and (= 4 (count form)) (= :clothe/type sep))
       (let [_ (check (not= 'const (first form)) "Expected a constant initializer" form)
             [x spec] (types/storage-type x spec)
             t (if (vector? spec) (types/array-type spec true)
@@ -412,7 +412,7 @@ Each counter belongs to the loop body. C++ also accepts a range binding.
 
 ```clojure input statement
 ;; input statement
-(dotimes [i :- int, 3] (draw i))
+(dotimes [i : int, 3] (draw i))
 ```
 
 ```c output
@@ -430,8 +430,8 @@ for (int i = 0; i < 3; ++i) {
         _ (check (and (vector? items) (seq forms)) "Expected loop bindings and body" *form*)
         [x spec bound more] (if range?
                               (let [[x sep spec bound & more] items]
-                                (check (and (native?) (= sep :-) bound)
-                                       "Expected [item :- type, collection]" *form*)
+                                (check (and (native?) (= sep :clothe/type) bound)
+                                       "Expected [item : type, collection]" *form*)
                                 [x (types/expand-type spec) bound more])
                               (types/take-binding items *form*))
         t (if range? (or (types/binding-op spec) (types/binding-type spec)) (or (types/type-spelling spec) spec))
@@ -602,7 +602,7 @@ In a non-void function the final form supplies a value. Earlier forms are statem
 
 ```clojure input
 ;; input
-(defn choose :- int [visible :- int]
+(defn choose : int [visible : int]
   (if visible (draw) (clear))
   (if visible 1 0))
 ```
@@ -654,8 +654,8 @@ int choose(int visible) {
         (recur (if x (conj env x) env) more (conj lines code))))))
 
 (defn function [f sep result params & forms]
-  (check (and (simple-symbol? f) (= :- sep) (vector? params) (seq forms))
-         "Expected defn name :- type [parameters] body" *form*)
+  (check (and (simple-symbol? f) (= :clothe/type sep) (vector? params) (seq forms))
+         "Expected defn name : type [parameters] body" *form*)
   (check (not (#{'call 'call-in} f)) "Reserved call form" f)
   (let [[id args code] (callable f result params forms common/indent-unit *file-path*)]
     {:function f :arity (count args)
@@ -733,8 +733,8 @@ A single `##(if ...)` can wrap a whole module. Compile its branches with separat
 ```clojure input
 ;; input
 ##(if FAST
-    (declare draw-fast :- void [])
-    (declare draw :- void []))
+    (declare draw-fast : void [])
+    (declare draw : void []))
 ```
 
 ```c output
@@ -779,8 +779,8 @@ A forward declaration can name a variable or a function. The parameter vector di
 
 ```clojure input
 ;; input
-(typedef Count :- unsigned)
-(declare ^:dllimport size :- Count [])
+(typedef Count : unsigned)
+(declare ^:dllimport size : Count [])
 ```
 
 ```c output
@@ -793,12 +793,12 @@ __declspec(dllimport) Count size(void);
 ```clojure implementation
 ;; implementation
 (defn type-alias [id sep raw]
-  (check (and (simple-symbol? id) (= :- sep)) "Expected (typedef Name :- type)" *form*)
+  (check (and (simple-symbol? id) (= :clothe/type sep)) "Expected (typedef Name : type)" *form*)
   (str "typedef " (declaration (first (types/typed-names *form* [id sep raw]))) ";\n"))
 
 (defn forward [arg sep type & args]
-  (check (and (= :- sep) (or (empty? args) (and (= 1 (count args)) (vector? (first args)))))
-         "Expected (declare name :- type) with an optional parameter vector" *form*)
+  (check (and (= :clothe/type sep) (or (empty? args) (and (= 1 (count args)) (vector? (first args)))))
+         "Expected (declare name : type) with an optional parameter vector" *form*)
   (let [decl (if-let [params (first args)]
                (let [[f params] (types/callable-signature arg type params)]
                  (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" *form*)
@@ -820,7 +820,7 @@ Global declarations return the names they introduce along with the generated tex
 
 ```clojure input
 ;; input
-(def :static count :- int 0)
+(def :static count : int 0)
 (def mask 0xFFu)
 (def scale 2f)
 ```
@@ -838,7 +838,7 @@ float scale = 2.0f;
 ;; implementation
 (defn global-variable [arg & more]
   (let [initialized? (not= 2 (count more))
-        table? (and (:array-initializers? *dialect*) (= 3 (count more)) (= :- (first more))
+        table? (and (:array-initializers? *dialect*) (= 3 (count more)) (= :clothe/type (first more))
                     (vector? (types/expand-type (second more))))
         [x value] (cond
                     table? [(first (types/typed-names *form* (take 3 (rest *form*)))) (last more)]
@@ -861,7 +861,7 @@ Fields are local to their structure. Enum constants enter the surrounding scope.
 
 ```clojure input
 ;; input
-(defstruct Point [x y :- float])
+(defstruct Point [x y : float])
 (enum Left [Right 2])
 ```
 
@@ -882,7 +882,7 @@ enum { Left, Right = 2 };
         alias (types/typedef-name spec)
         tag (or alias spec)]
     (check (and (simple-symbol? tag) (vector? fields) (seq fields))
-           "Expected (defstruct name [field :- type ...])" *form*)
+           "Expected (defstruct name [field : type ...])" *form*)
     (let [members (types/typed-names *form* fields)]
       (check (apply distinct? (map identifier members)) "Duplicate struct field" *form*)
       (str (if alias "typedef struct" (str "struct " (identifier tag))) " {\n"
@@ -920,7 +920,7 @@ A native module may consist entirely of declarations. A constructor belongs on a
              "Use ^:dllimport on an external native function" x)
       (check (and constructors? (seq? form) (= 'defn (first form)) (identical? x (second form))
                   (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
-             "Use ^:constructor on a native source function with signature :- void []" x))))
+             "Use ^:constructor on a native source function with signature : void []" x))))
 
 (defn check-module [language decl forms]
   (check-metadata language [decl])
@@ -962,7 +962,8 @@ the shared module machinery and the handlers they select explicitly.
   (s/emit-forms *dialect* forms {}))
 
 (def module-base
-  {:members vector
+  {:typed? true
+   :members vector
    :declared-name #(when (and (seq? %) (= 'defn (first %))) (identifier (second %)))
    :prepare prepare
    :check-module check-module

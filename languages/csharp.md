@@ -1,7 +1,7 @@
 # C#
 
 C# modules use `:cs`. Fields live in vectors, methods and nested types stay
-in source order, and locals use `var`. Use `(const n :- int 3)` for a typed
+in source order, and locals use `var`. Use `(const n : int 3)` for a typed
 compile-time constant.
 The return type follows the method name.
 
@@ -86,16 +86,16 @@ the call site.
 ## Fields and parameters
 
 Declaration modifiers precede the name. A parameter takes at most one
-passing mode after `:-`, one of `ref`, `ref-readonly`, `in` and `out`.
+passing mode after `:`, one of `ref`, `ref-readonly`, `in` and `out`.
 Keep `:this`, `:scoped` and `:params` before the name. Adjacent names
-can share a type. Use `:init` for a single field initializer.
+can share a type. Use `=` for a single field initializer or parameter default.
 
 ```clojure input
 ;; input
 (defclass Sample
-  [:readonly width height :- int]
+  [:readonly width height : int]
   #[(DllImport "Camera")]
-  (:static :extern Read :- void [#[In] data :- [byte], frame :- (out Frame)]))
+  (:static :extern Read : void [#[In] data : [byte], frame : (out Frame)]))
 ```
 ```csharp output
 // output
@@ -130,9 +130,9 @@ class Sample {
       (str/join (if field? "\n" ", ") result)
       (let [[mods tail] (split-with keyword? xs)
             [names [marker t & more]] (split-with symbol? tail)
-            init? (= (first more) (if field? :init :default))
+            init? (= '= (first more))
             prefix (modifiers mods)]
-        (check (and (seq names) (= marker :-) t) "Expected name :- Type" xs)
+        (check (and (seq names) (= marker :clothe/type) t) "Expected name : Type" xs)
         (if field?
           (check (not-any? #{:this :scoped :params} mods) "Invalid field modifier" mods)
           (check (every? #{:this :scoped :params} mods) "Invalid parameter modifier" mods))
@@ -152,7 +152,7 @@ class Sample {
 ## LINQ queries
 
 Use `for` to produce a query and `doseq` to run a loop. Each binding
-introduces a `from` clause, optionally with a type after `:-`. Each
+introduces a `from` clause, optionally with a type after `:`. Each
 `:when` filters the bindings in scope. The result expression supplies
 `select`. Include `(using System.Linq)` for standard LINQ operators.
 
@@ -172,7 +172,7 @@ The parentheses around a query let the next call operate on the whole result.
 
 ```clojure input expression
 ;; input expression
-(-> (for [n :- int, values :when (> n 0)] (* n n))
+(-> (for [n : int, values :when (> n 0)] (* n n))
     (call .ToArray))
 ```
 ```csharp output
@@ -183,7 +183,7 @@ The parentheses around a query let the next call operate on the whole result.
 ```clojure implementation
 ;; implementation
 (defn take-binding [items]
-  (let [size (if (= :- (second items)) 4 2)]
+  (let [size (if (= :clothe/type (second items)) 4 2)]
     (check (and (simple-symbol? (first items)) (>= (count items) size))
            "Expected name, optional type and value" *form*)
     (split-at size items)))
@@ -203,7 +203,7 @@ The parentheses around a query let the next call operate on the whole result.
       :else
       (let [[binding more] (take-binding items)
             [n marker t] binding]
-        (recur more (conj clauses (str "from " (when (= :- marker) (str (type-name t) " "))
+        (recur more (conj clauses (str "from " (when (= :clothe/type marker) (str (type-name t) " "))
                                        (identifier n) " in " (expr (last binding)))))))))
 ```
 
@@ -312,7 +312,7 @@ FlexPrepare(id, out frame)
      'cs/array-of (fn ([xs] (str "new[] " (expr xs)))
                     ([t xs] (str "new " (type-name t) "[] " (expr xs))))
      'cast (fn [x marker t]
-             (check (= marker :-) "Expected cast value :- Type" *form*)
+             (check (= marker :clothe/type) "Expected cast value : Type" *form*)
              (str "((" (type-name t) ")" (expr x) ")"))
      'typeof #(str "typeof(" (type-name %) ")")
      'as #(str "(" (expr %1) " as " (type-name %2) ")")
@@ -354,13 +354,13 @@ for (int i = 0; (i < 6); i++) {
 }
 ```
 
-A `doseq` binding can infer its type or specify one with `:-`.
+A `doseq` binding can infer its type or specify one with `:`.
 
 ```clojure input statement
 ;; input statement
 (doseq [row rows
         :when row.Visible
-        item :- Item, row.Items]
+        item : Item, row.Items]
   (Visit item))
 ```
 ```csharp output
@@ -394,7 +394,7 @@ yield return null;
 
 (defn local [items sep]
   (let [[mods [n & args]] (split-with keyword? items)
-        typed? (= :- (first args))
+        typed? (= :clothe/type (first args))
         init (if typed? (drop 2 args) args)]
     (check (or (= 1 (count init)) (and typed? (empty? init))) "Expected one local binding" items)
     (str (modifiers mods) (if typed? (type-name (second args)) "var")
@@ -423,7 +423,7 @@ yield return null;
 
 (def statements
   {'const (fn [x sep t value]
-            (check (= :- sep) "Expected name :- type value" *form*)
+            (check (= :clothe/type sep) "Expected name : type value" *form*)
             (str "const " (local [x sep t value] " = ") ";"))
    'var (fn [& xs] (str (local xs " = ") ";"))
    'return (fn ([] "return;") ([x] (str "return " (expr x) ";")))
@@ -456,14 +456,14 @@ yield return null;
 A property accepts a getter expression alone or explicit `:get` and `:set`
 clauses. A method starts with its modifiers or its name. Methods marked
 `:abstract` or `:extern` end in a semicolon and cannot have a body.
-Use `(declare :partial BeforeFaces :- void [])` for a partial declaration.
-The matching `(:partial BeforeFaces :- void [])` has an empty implementation.
+Use `(declare :partial BeforeFaces : void [])` for a partial declaration.
+The matching `(:partial BeforeFaces : void [])` has an empty implementation.
 
 ```clojure input
 ;; input
 (defclass Camera
-  (prop :public Enabled :- bool :get player.enabled :set (set! player.enabled value))
-  (:public Draw :- void [frame :- (ref-readonly Frame)] (Render frame)))
+  (prop :public Enabled : bool :get player.enabled :set (set! player.enabled value))
+  (:public Draw : void [frame : (ref-readonly Frame)] (Render frame)))
 ```
 ```csharp output
 // output
@@ -478,8 +478,8 @@ class Camera {
 ```clojure implementation
 ;; implementation
 (defn signature [xs]
-  (let [[mods [n marker t & more]] (split-with #(and (keyword? %) (not= :- %)) xs)]
-    (check (= marker :-) "Expected name :- Type" xs)
+  (let [[mods [n marker t & more]] (split-with #(and (keyword? %) (not= :clothe/type %)) xs)]
+    (check (= marker :clothe/type) "Expected name : Type" xs)
     [(str (modifiers mods) (type-name t) " " (identifier n)) more mods]))
 
 (defn property [xs]
@@ -516,7 +516,7 @@ class Camera {
 
 ```clojure input
 ;; input
-(cs/namespace UnityFlex (defstruct Frame [:internal degrees pitch blend :- float]))
+(cs/namespace UnityFlex (defstruct Frame [:internal degrees pitch blend : float]))
 ```
 ```csharp output
 // output
@@ -531,12 +531,13 @@ namespace UnityFlex {
 ;; implementation
 (defn aggregate [kind & xs]
   (let [[mods [n & tail]] (split-with keyword? xs)
-        base? (= :- (first tail))]
+        base? (= :clothe/type (first tail))]
     (str (attributes *form* "\n") (modifiers mods) kind " " (identifier n)
          (when base? (str " : " (type-name (second tail)))) " "
          (block (map member-text (if base? (drop 2 tail) tail))))))
 
 {:id :cs
+ :typed? true
  :readers (assoc readers "(" common/read-do)
  :reader-errors {'cs/directive "Write a C# conditional directive as ##(...)"}
  :reader-head-errors {'cs/maybe-get "Use (get receiver ?.field)"

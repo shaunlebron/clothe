@@ -12,7 +12,7 @@ From the Clothe directory, save a fragment in `square.clo` and compile it
 with [C](languages/c.md) and [Swift](languages/swift.md).
 
 ```sh
-printf '%s\n' '(defn square :- int [x :- int] (* x x))' > square.clo
+printf '%s\n' '(defn square : int [x : int] (* x x))' > square.clo
 bb compile c square.clo
 bb compile languages/swift.md square.clo
 bb check
@@ -59,7 +59,7 @@ For example, save this module as `scale.clo`.
 
 ```clojure
 (ns scale {:outputs [:h :glsl]})
-(defn #?@(:h [:static :inline]) twice :- float [x :- float]
+(defn #?@(:h [:static :inline]) twice : float [x : float]
   (+ x x))
 ```
 
@@ -92,7 +92,7 @@ Start with a function that takes an array and an index.
 
 ```clojure input
 ;; input
-(defn sample-at :- float [values :- [(const float) 3], i :- int]
+(defn sample-at : float [values : [(const float) 3], i : int]
   (get values i))
 ```
 
@@ -168,8 +168,8 @@ The last one supplies the result of the function.
 
 ```clojure input
 ;; input
-(defn choose :- int [x :- int]
-  (var y :- int)
+(defn choose : int [x : int]
+  (var y : int)
   (if (> x 0)
     (set! y (* x x))
     (set! y x))
@@ -264,13 +264,13 @@ the annotation and its target. Proximity or indentation alone is ambiguous.
 Attach a declaration attribute to the whole declaration and a field or
 parameter attribute to that individual binding. Stack annotations in source
 order and reject dangling prefixes. In [Swift](languages/swift.md#fragment-emission),
-`@objc (:override draw [_ rect :- NSRect] ...)` keeps the attribute on the
+`@objc (:override draw [_ rect : NSRect] ...)` keeps the attribute on the
 method and the modifier inside it. A type attribute such as `@escaping`
 belongs to the following function type.
 
 Distinguish declaration modifiers, passing modes and attributes. In C#,
 `:readonly` comes before a field name. Keep a parameter's passing mode
-with its type, as in `frame :- (ref-readonly Frame)`. Attributes such as
+with its type, as in `frame : (ref-readonly Frame)`. Attributes such as
 `#[Obsolete]` and `#[Out]` carry metadata. The latter describes marshaling
 and does not turn the argument into an `out` parameter.
 
@@ -283,7 +283,7 @@ names](LANGUAGE.md#reserved-forms-and-native-names).
 for GLSL and Metal. Each language builds its own `:type-handlers` map from
 [C-family type handlers](languages/_c_types.md#type-handlers). C combines
 `value-types` and `pointer-types`. Both shaders select `value-types`.
-The same parser checks the type in `(var p :- int*)` and `(var p :- int* q)`.
+The same parser checks the type in `(var p : int*)` and `(var p : int* q)`.
 Only languages that include the pointer handler can compile either form.
 
 Use input/output pairs only when they demonstrate code emitted by the

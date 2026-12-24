@@ -230,7 +230,7 @@
     (doseq [kind (keys runtimes)
             bad (cond-> ["(var n 1)"
                          "(defn foo [x] (let [a x] (visit a) a))" "(defn foo [] (doseq [x] (run)))"
-                         "(defn foo [] (dotimes [i :- int 3] (run)))" "(defn bad [] (set! 3 4))"
+                         "(defn foo [] (dotimes [i : int 3] (run)))" "(defn bad [] (set! 3 4))"
                          "(defn bad [] (get-in x [->field]))"
                          (case kind
                            :lua "(defn bad [] (await (run)))"

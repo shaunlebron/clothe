@@ -22,7 +22,8 @@ syntax match clotheConstant /\<[A-Z][A-Z0-9_]*_[A-Z0-9_]*\>/
 syntax match clotheBuiltin /\<not=/
 syntax match clotheKeyword /:\h[[:alnum:]_-]*/
 syntax match clotheMember /\w\@<=::\?\h[[:alnum:]_?!-]*/
-syntax match clotheMarker /:\%(->\|-\|=\|<>\)/
+syntax match clotheMarker /:<>/
+syntax match clotheMarker /\%([[:space:],[]\)\@<=\%(:\|=\|->\)\ze[[:space:],\]]/
 syntax match clotheAnnotation /@\h[[:alnum:]_.]*/
 syntax match clotheAnnotation /@(\h[[:alnum:]_.]*/
 syntax match clotheReader /#\%([#?]\|?@\)\?(\|#\[\|#\*\*\?\|#&\|\^/

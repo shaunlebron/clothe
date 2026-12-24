@@ -79,6 +79,10 @@
     "true" true
     "false" false
     "nil" nil
+    ":" (if (:typed? language) :clothe/type (fail loc "Unexpected standalone colon"))
+    ":-" (fail loc "Use : before a type")
+    ":=" (fail loc "Use = before an initializer or default")
+    ":->" (fail loc "Use -> before a result type")
     ":<>" :<>
     (cond
       (str/starts-with? text "\"") (string-value text loc)

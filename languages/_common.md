@@ -88,7 +88,7 @@ The language checks the argument types and decides how to spell the name.
 
 ## Grouped names
 
-In a typed list, `[x y :- float, count :- int]` gives each name its own
+In a typed list, `[x y : float, count : int]` gives each name its own
 complete type. Languages choose where to accept groups. Write a separate
 declaration for each initializer, argument label or per-name attribute.
 
@@ -96,7 +96,7 @@ declaration for each initializer, argument label or per-name attribute.
 ;; implementation
 (defn typed-group [items]
   (let [[names [marker t & tail]] (split-with simple-symbol? items)]
-    (require-form (and (seq names) (= marker :-) t) "Expected name :- type" items)
+    (require-form (and (seq names) (= marker :clothe/type) t) "Expected name : type" items)
     (when (next names)
       (doseq [x names]
         (require-form (empty? (dissoc (meta x) :row :col :end-row :end-col))
@@ -104,7 +104,7 @@ declaration for each initializer, argument label or per-name attribute.
     [names t tail]))
 
 (defn storage-group [items]
-  (when (and (simple-symbol? (second items)) (some #{:-} items))
+  (when (and (simple-symbol? (second items)) (some #{:clothe/type} items))
     (let [[names t tail] (typed-group items)]
       (require-form (empty? tail) "Declare initialized variables separately" items)
       [names t])))
@@ -306,7 +306,7 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
      (local :var x t value)))
   ([x sep t] (single-var x sep t nil))
   ([x sep t value]
-   (require-form (= sep :-) "Expected name :- type" x)
+   (require-form (= sep :clothe/type) "Expected name : type" x)
    (local :var x t value)))
 
 (defn var-statement [& items]
@@ -325,8 +325,8 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
                 :else [(statement tail)])))))
 
 (defn function [f sep result params & forms]
-  (require-form (and (= :- sep) (vector? params))
-                "Expected defn name :- type [parameters] body" f)
+  (require-form (and (= :clothe/type sep) (vector? params))
+                "Expected defn name : type [parameters] body" f)
   (let [args (for [[x t] (typed-pairs params)]
                ((:parameter *dialect*) (identifier x) (type-name t)))]
     (str ((:signature *dialect*) (identifier f) (type-name result) (str/join ", " args))
@@ -408,7 +408,7 @@ them in the vector and to the body.
   (fn [pairs & forms]
     (require-form (and (vector? pairs) (<= 2 (count pairs))) "Expected an index and bound" pairs)
     (let [[i marker t n] pairs
-          typed? (= marker :-)
+          typed? (= marker :clothe/type)
           bound (if typed? n marker)
           more (vec (drop (if typed? 4 2) pairs))]
       (require-form (some? bound) "Expected a loop bound" pairs)

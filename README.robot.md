@@ -89,7 +89,7 @@ file are relative to its directory. A minimal project can use this map.
 ```
 
 Add `src/count.h.clo` with `(ns count.h {:outputs [:h]})` and
-`(defn count-items :- int [] 3)` to generate `src/_clothe/count.h`.
+`(defn count-items : int [] 3)` to generate `src/_clothe/count.h`.
 For a single standalone module, the `compile` task works without configuration.
 
 Use `:modules` to override options by source path. A C host can provide
@@ -148,7 +148,7 @@ compiler checks both conventions against `:outputs`. Save this example as
 (ns flex.camera
   {:outputs [:h :glsl]})
 
-(defn #?@(:h [:static :inline]) half-angle :- float [angle :- float]
+(defn #?@(:h [:static :inline]) half-angle : float [angle : float]
   (* angle 0.5))
 ```
 
@@ -210,7 +210,7 @@ each alias on one line and undefine it after the last use.
 ```clojure
 #?(:h ##(define real double) :glsl ##(define real float))
 
-(defn half-angle :- real [angle :- real]
+(defn half-angle : real [angle : real]
   (* angle 0.5))
 
 ##(undef real)
@@ -232,9 +232,9 @@ C translation unit. Run `bb --config tools/clothe/bb.edn generate --common` to g
   {:outputs [:c]})
 
 ##(include "emscripten.h")
-(def :static angle :- float)
+(def :static angle : float)
 
-(defn :EMSCRIPTEN_KEEPALIVE degrees :- float [] angle)
+(defn :EMSCRIPTEN_KEEPALIVE degrees : float [] angle)
 ```
 
 After `defn`, `declare`, `def` or `var`, Clothe reads keywords and strings up to
@@ -253,34 +253,34 @@ declaration vectors without either form.
 header included by one translation unit.
 
 ```clojure
-(declare :extern q2-flex-upload :- void [slot :- int, w :- int, h :- int, pixels :- (> void const *)])
+(declare :extern q2-flex-upload : void [slot : int, w : int, h : int, pixels : (> void const *)])
 (def flex-face -1)
-(def :static flex-menu :- qboolean)
+(def :static flex-menu : qboolean)
 ```
 
 - `declare` takes a parameter vector after the type for a function.
-  `(declare :extern speed :- float [])` emits `extern float speed(void);`.
-  `(declare :extern speed :- float)` emits `extern float speed;`.
+  `(declare :extern speed : float [])` emits `extern float speed(void);`.
+  `(declare :extern speed : float)` emits `extern float speed;`.
   A vector in the type position describes an array, as in
-  `(declare :extern samples :- [float 4])`.
+  `(declare :extern samples : [float 4])`.
 - `def` defines storage. Use `(def :static ...)` for a private copy per
   translation unit. For a shared variable, define it once and use
   `(declare :extern ...)` elsewhere. Omitting `:extern` on a variable
   declaration can define storage. File-scope tables use the same initializer
   as local arrays, with one value per element in each dimension.
-  For example, `(def :static axes :- [(const int) 2 3] [[1 2 3] [-3 2 1]])`.
-- Inside a function, `(var :static rgba :- Uint32*)` starts as a
-  null pointer and persists between calls. `(cast w :- size_t)` converts
+  For example, `(def :static axes : [(const int) 2 3] [[1 2 3] [-3 2 1]])`.
+- Inside a function, `(var :static rgba : Uint32*)` starts as a
+  null pointer and persists between calls. `(cast w : size_t)` converts
   before multiplication. `(const vec3_t)` qualifies a native parameter.
 
 ## Signatures and native fields
 
-Write `(defn name :- result [param :- type, ...] body ...)`. The vector
+Write `(defn name : result [param : type, ...] body ...)`. The vector
 contains only parameters. Use `[]` for a function with no parameters.
 In native modules,
-`state :- (> flex-endpoint struct *)` declares a pointer to `struct flex_endpoint`.
+`state : (> flex-endpoint struct *)` declares a pointer to `struct flex_endpoint`.
 Use native names directly in value declarations and return types.
-For example, `a :- Rotation` emits `Rotation a`. The host compiler resolves
+For example, `a : Rotation` emits `Rotation a`. The host compiler resolves
 the name.
 Use `(struct flex-range)` for a named struct passed or returned by value.
 Supply the declaration through `##(include ...)` or the enclosing translation unit.
@@ -291,23 +291,23 @@ Chains such as `camera->position.x` and computed receivers such as
 evaluated once per access. Use `set!` for writes. The native compiler
 checks member names, access operators and const restrictions.
 
-In `def`, `var`, `let` and `loop`, omit `:- type` only for a direct
+In `def`, `var`, `let` and `loop`, omit `: type` only for a direct
 numeric or Boolean literal. Names, calls and arithmetic require an explicit
-type. Where the target supports deduction, `(var x :- auto (compute))`
+type. Where the target supports deduction, `(var x : auto (compute))`
 leaves it to the target compiler. Each `doseq` item still requires a type.
 
 An annotation declares storage without inserting a cast. Use an explicit
 conversion such as `(float elapsed)` when the expression needs a cast.
 
 ```clojure
-(var progress :- float state->progress)
+(var progress : float state->progress)
 (var count 0)
-(let [position :- (struct point), (get points i)
-      distance :- float, position.x]
+(let [position : (struct point), (get points i)
+      distance : float, position.x]
   (fmaxf distance 0f))
 ```
 
-For example, `(var x :- unsigned 0)` emits `unsigned x = 0;`.
+For example, `(var x : unsigned 0)` emits `unsigned x = 0;`.
 The host compiler handles conversions in initializers, calls, arithmetic,
 assignments and returns. Keep an explicit cast when it changes the
 operation, such as `(bit-shift-left (unsigned 1) bit)`.
@@ -323,7 +323,7 @@ by each host. Use a reader conditional when the names differ. Each target
 compiler checks that the function exists and resolves overloads.
 
 ```clojure
-(var distance :- float (sqrtf squared))
+(var distance : float (sqrtf squared))
 (when (ready) (update-camera state distance))
 ```
 
@@ -370,7 +370,7 @@ defines `(defn FlexParticle ...)` with external linkage.
 `:static` on helpers and a plain `defn` for `main`.
 
 For C++ and Objective-C++ functions called by name from C or a plug-in
-loader, `(defn :extern "C" FlexOpen :- int [] ...)` emits
+loader, `(defn :extern "C" FlexOpen : int [] ...)` emits
 `extern "C" int FlexOpen(void)`. A header using this form requires a
 C++ or Objective-C++ translation unit.
 
@@ -386,10 +386,10 @@ program one variable, while `static` gives each translation unit its own.
   ##(include "mesh.h"))
 ```
 
-Use `^:constructor` on a native source function with signature `:- void []`
+Use `^:constructor` on a native source function with signature `: void []`
 to run it at load time on Clang or GCC. For example,
 [Hidden.mm.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/Hidden.mm.clo) installs window handling
-when the test library loads. Use `(defn :static ^:constructor start :- void [] ...)`
+when the test library loads. Use `(defn :static ^:constructor start : void [] ...)`
 for a private function. The attribute adds no Clothe runtime.
 
 ### Metal shaders
@@ -405,11 +405,11 @@ with `:outputs [:glsl :metal]` and select target spellings with `#?`. Declare st
 (using-namespace metal)
 
 (defstruct Vertex
-  [^{:metal "position"} pos :- float4])
+  [^{:metal "position"} pos : float4])
 
-(defn :fragment color :- float4
-  [^{:metal "stage_in"} v :- Vertex,
-   ^{:metal "texture(0)"} image :- "texture2d<float>"]
+(defn :fragment color : float4
+  [^{:metal "stage_in"} v : Vertex,
+   ^{:metal "texture(0)"} image : "texture2d<float>"]
   (image.read (uint2 v.pos.xy)))
 ```
 
@@ -423,17 +423,17 @@ include must match its output language.
 
 ### Quoted native types
 
-Use a string after `:-` to preserve the target language's qualifier order.
+Use a string after `:` to preserve the target language's qualifier order.
 The string supplies the text before the variable name. Clothe emits the
 identifier and any array dimensions.
 
 ```clojure
 (ns example.glsl {:outputs [:glsl]})
-(def uv :- "in vec2")
-(def colors :- ["uniform vec4" 8])
-(def color :- "layout(location = 0) out highp vec4")
+(def uv : "in vec2")
+(def colors : ["uniform vec4" 8])
+(def color : "layout(location = 0) out highp vec4")
 
-(defn main :- void []
+(defn main : void []
   (set! color (get colors 0)))
 ```
 
@@ -449,11 +449,11 @@ for an example and [target-specific lowering](LANGUAGE.md#target-specific-loweri
 for the rules that apply to shared math.
 
 C, C++, Objective-C and Objective-C++ accept the same convention, for
-example `(var counts :- ["unsigned long" 4])`. Keep the spelling on one
+example `(var counts : ["unsigned long" 4])`. Keep the spelling on one
 line. Leave the name, array bounds and semicolon outside the string.
 Use structured types for pointers and callbacks.
 Native locals use the same callback spelling as parameters and fields.
-For example, `(var :static start :- (* (fn void [])))` stores a function
+For example, `(var :static start : (* (fn void [])))` stores a function
 pointer without requiring a separate typedef.
 Clothe preserves quoted type spellings. GLSL rejects pointer and reference
 markers even in quoted types. Metal uses quoted spellings for address spaces,
@@ -479,11 +479,11 @@ Both spellings use the same declaration parser. See the
 
 ### Pointers, references and aliases
 
-For a scalar pointer, `blend :- float*` emits `float *blend`.
-Write `(cast table.contents :- (> char const *))` for a native cast.
-Read the value as an expression and the part after `:-` as a type.
-A standalone cast must discard its result with `:- void`.
-Objective-C ownership bridges use the same order in `(objc/bridge value :- Type)`.
+For a scalar pointer, `blend : float*` emits `float *blend`.
+Write `(cast table.contents : (> char const *))` for a native cast.
+Read the value as an expression and the part after `:` as a type.
+A standalone cast must discard its result with `: void`.
+Objective-C ownership bridges use the same order in `(objc/bridge value : Type)`.
 
 Append stars or a single `&` to the name for a complete type or the base
 of a type thread. Inside other constructors keep the operator separate.
@@ -491,12 +491,12 @@ For example, use `[(* float) 2]` for an array of pointers. C++ rvalue
 references (`&&`) are unsupported.
 
 Each `*` adds a pointer layer. `char**` means `(* (* char))`.
-`void***` emits `void ***`. Use `argv :- char**` for
-`char **argv` and `tables :- (> char const ** [2])` for
+`void***` emits `void ***`. Use `argv : char**` for
+`char **argv` and `tables : (> char const ** [2])` for
 `const char **tables[2]`. In expressions, `(get argv 4)` reads a string
 and `(get-in argv [4 0])` reads its first character.
-Write `p :- (> float const *)` for `const float *p`, or
-`p :- (> camera struct const *)` for `const struct camera *p`.
+Write `p : (> float const *)` for `const float *p`, or
+`p : (> camera struct const *)` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
 In a [C++ type position](languages/cpp.md#scoped-names-and-templates), use `<std::vector float>` for
 `std::vector<float>` or `<Box int>` for `Box<int>`. The older list spelling
@@ -508,15 +508,15 @@ Use `(<Box int> x)` for `Box<int>(x)`, `(<std::max int> a b)` for
 `std::max<int>(a, b)` and `(cpp/new <Box int> x)` for `new Box<int>(x)`.
 The caller is responsible for transferring or releasing ownership.
 
-For a native field or parameter, `pick :- (* (fn (* int) [int int]))`
+For a native field or parameter, `pick : (* (fn (* int) [int int]))`
 emits `int *(*pick)(int, int)`. The inner pointer belongs to the result.
-Use `[]` for no parameters, as in `start :- (* (fn void []))`. Clothe emits
+Use `[]` for no parameters, as in `start : (* (fn void []))`. Clothe emits
 `(void)` so C also checks the argument count. Keep variadic callbacks and
 custom calling conventions in native declarations. In C++ and Objective-C++,
-`(using Adjust :- (* (fn int [int])))` gives the pointer type a name you can
+`(using Adjust : (* (fn int [int])))` gives the pointer type a name you can
 reuse in storage declarations and casts.
 
-Use `(using Points :- <std::vector float>)` to emit
+Use `(using Points : <std::vector float>)` to emit
 `using Points = std::vector<float>;` before the functions that use it.
 In C++ aliases and template arguments, bare names denote native types.
 
@@ -526,7 +526,7 @@ Use `bool`, `bool*` and `[bool 4]` for native Boolean data. Write
 header. Both C and GLSL receive `bool`. Use `int` for an integer flag or
 a host function declared to return `int`.
 
-At file scope, `(typedef EndFrame :- (* (fn void [])))` declares
+At file scope, `(typedef EndFrame : (* (fn void [])))` declares
 `typedef void (*EndFrame)(void);`. Use the alias directly.
 For example, `EndFrame*` points to a slot containing that callback. See the [film capture
 helper](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/film/capture/capture.m.clo) for C callbacks and Metal protocols.
@@ -550,10 +550,10 @@ Use `&view` to take an address and `*p` to read through a pointer.
 path, so `&cam->eye.x` takes the address of the coordinate. Use `**slot`
 for two dereferences and `#&(get views i)` or `#*(lookup id)` for compound operands.
 
-`(init :- View eye pose)` emits a
+`(init : View eye pose)` emits a
 C99 compound literal in field order. In a local declaration the compiler
 uses a brace initializer so the same code also compiles as standard C++. For a named struct with no typedef,
-write `(init :- (struct flex-range) lo hi)`. Use `(return)` for an early exit in
+write `(init : (struct flex-range) lo hi)`. Use `(return)` for an early exit in
 a void function. The host compiler validates C expressions and conversions.
 
 ## Native literals and math
@@ -582,7 +582,7 @@ Explicit types keep their spelling in both outputs. Use `(float expression)` for
 ```clojure
 ##(include :<> "math.h")
 
-(defn pitch-weight :- float [pitch :- float, pi :- float]
+(defn pitch-weight : float [pitch : float, pi : float]
   (fminf 1 (/ (fabsf pitch) (* pi 0.5f))))
 ```
 
@@ -608,14 +608,14 @@ and subdivides screen regions to find visible faces.
 the FOV search and updates the lower blend.
 
 A native header may contain only struct, enum or external declarations.
-Use `(defstruct (typedef Point) [x :- float, y :- float])` for an anonymous
+Use `(defstruct (typedef Point) [x : float, y : float])` for an anonymous
 struct named by a typedef. For a tag, declare the struct before functions, for example
-`(defstruct flex-range [lo :- double, hi :- double])`. A block-local
-`(var r :- (struct flex-range))` needs its fields written before use.
-`(var :static last :- (struct flex-stock-cache))` starts zeroed and persists
+`(defstruct flex-range [lo : double, hi : double])`. A block-local
+`(var r : (struct flex-range))` needs its fields written before use.
+`(var :static last : (struct flex-stock-cache))` starts zeroed and persists
 across calls within the translation unit. Both forms also accept arrays.
 For a function-local scalar that persists, use `var :static`,
-as in `(var :static progress :- float 0f)` or `(var :static released :- double -1000.0)`.
+as in `(var :static progress : float 0f)` or `(var :static released : double -1000.0)`.
 The host compiler checks which initializers are legal for static storage.
 
 For Objective-C messages, put the receiver first. Always use a keyword
@@ -659,17 +659,17 @@ The enclosing function's locals are visible inside. A return exits the block.
 
 ```clojure
 (dispatch_async (dispatch_get_main_queue)
-  (objc/block :- void []
+  (objc/block : void []
     (refresh window)))
 
 #[NSEvent
    :addLocalMonitorForEventsMatchingMask mask
-   :handler (objc/block :- NSEvent* [event :- NSEvent*]
+   :handler (objc/block : NSEvent* [event : NSEvent*]
               (if (handle-event event) nullptr event))]
 ```
 
 Clang handles capture and ownership. Keep captured local bindings read-only.
-In C++, `(cpp/lambda :- bool [] …)` uses the same signature and emits
+In C++, `(cpp/lambda : bool [] …)` uses the same signature and emits
 a lambda with value capture (`[=]`). At file scope an explicitly typed
 `def :static` can call a function to initialize its value. Headers, declarations
 and functions retain source order.
@@ -691,11 +691,11 @@ For a borrowed reference that must retain its original ARC semantics,
 the object nor clears itself when the owner releases it. Only use the
 reference while an independent owner keeps the object alive.
 
-For C11 or Objective-C, `(def :static :_Thread_local current :- int)`
+For C11 or Objective-C, `(def :static :_Thread_local current : int)`
 emits `static _Thread_local int current;`. Omit `:static` for external
-linkage, as in `(def :_Thread_local slot :- int)`.
+linkage, as in `(def :_Thread_local slot : int)`.
 
-`(def :static :thread_local state :- PassState)` emits `static thread_local PassState state;`
+`(def :static :thread_local state : PassState)` emits `static thread_local PassState state;`
 in C++ or Objective-C++. Each thread gets its own instance. See
 [ABZÛ](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/abzu/Flex.mm.clo) for the difference between per-command
 state and shared Metal resources.
@@ -706,7 +706,7 @@ Use `(objc/synchronized lock body ...)` for Objective-C's
 lookup, insertion and chapter transitions.
 
 `(objc/autoreleasepool ...)` wraps statements in an Objective-C autorelease
-pool. `(objc/bridge rows :- CFDataRef)` emits a non-transferring `__bridge`
+pool. `(objc/bridge rows : CFDataRef)` emits a non-transferring `__bridge`
 cast. Keep the owning object alive while its borrowed pointer is in use.
 
 Use `@"project"` for an NSString literal and `"project"` for a C string.
@@ -714,12 +714,12 @@ Neither spelling depends on the receiving method. Keep Objective-C messages
 and literals out of headers shared with plain C or C++ callers.
 
 Built-in types and aliases accept the same parameter constructors, as in
-`[x :- int&, limit :- (const int), count :- (> Count const &)]`.
-For C++ reference parameters and initialized `var` and `let` bindings, `state :- FRenderState&` emits
+`[x : int&, limit : (const int), count : (> Count const &)]`.
+For C++ reference parameters and initialized `var` and `let` bindings, `state : FRenderState&` emits
 `FRenderState &state`. Use a dot to call methods on the reference.
 For an indexable reference, `(get rows i)` emits `rows[i]`. A const
 reference also protects the indexed elements against assignment.
-`(var projection :- VSMatrix)` emits `VSMatrix projection;`
+`(var projection : VSMatrix)` emits `VSMatrix projection;`
 and leaves initialization to the native type.
 
 In C++, Objective-C++, headers and Metal, use `::` for scoped names in
@@ -729,7 +729,7 @@ supply the declaration. Use reader conditionals for names that differ across out
 
 Native calls accept printable ASCII strings plus escaped newlines, carriage
 returns and tabs. For example, guide reads
-`(var setting :- (> char const *) (getenv "FLEX_STOCK_FRAME"))`.
+`(var setting : (> char const *) (getenv "FLEX_STOCK_FRAME"))`.
 
 Use `bb --config tools/clothe/bb.edn generate` to refresh the headers. The camera
 generator declares loop indices before the loop for OpenCE's GNU89 builds.
@@ -740,11 +740,11 @@ are test references.
 ## Native declarations and entry points
 
 ```clojure
-(objc/deftype Counter :- NSObject [number :- int]
-  (setNumber :- void [n :- int]
+(objc/deftype Counter : NSObject [number : int]
+  (setNumber : void [n : int]
     (set! self->number n))
 
-  (number :- int []
+  (number : int []
     number))
 ```
 
@@ -755,19 +755,19 @@ receiver. When helpers need access to the fields before the methods are
 defined, split the same form at the field vector.
 
 ```clojure
-(objc/interface Counter :- NSObject [number :- int])
+(objc/interface Counter : NSObject [number : int])
 ##(include "counter_helpers.h")
 (objc/implementation Counter
-  (number :- int []
+  (number : int []
     (read-number self)))
 ```
 
-`(declare :static prepare :- void [])` emits a static forward declaration.
-Use `(declare :extern prepare :- void [])` for an external function. Headers may include generated
+`(declare :static prepare : void [])` emits a static forward declaration.
+Use `(declare :extern prepare : void [])` for an external function. Headers may include generated
 `.inc` fragments at file scope.
 
 Put parameterless Clang attributes on the declaration name, for example
-`(defn ^{:attributes [used noinline]} marker :- void [] (asm :volatile ""))`.
+`(defn ^{:attributes [used noinline]} marker : void [] (asm :volatile ""))`.
 The same metadata works on typedefs, file storage and locals. Clang checks
 the attributes. Basic `asm` joins literal instruction strings with newlines.
 Only a `naked` adapter can end a non-void function with assembly supplying
@@ -888,12 +888,12 @@ are complete native modules, each with its own declarations. Use
 
 ```clojure
 ##(if (defined __EMSCRIPTEN__)
-    (declare :extern flex-game-frozen :- int [])
-    (defn :static :inline flex-game-frozen :- int [] 0))
+    (declare :extern flex-game-frozen : int [])
+    (defn :static :inline flex-game-frozen : int [] 0))
 ```
 
 [Freeze](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/freeze.h.clo) groups several definitions with
-`do` and uses `(cast delta :- void)` to mark an unused parameter.
+`do` and uses `(cast delta : void)` to mark an unused parameter.
 
 ### C++ compile-time checks
 
@@ -902,7 +902,7 @@ Keep file-scope declarations in dependency order, as in
 
 ```clojure
 ##(include :<> "mutex")
-(def :static :constexpr portName :- (> char const *) "VHF")
+(def :static :constexpr portName : (> char const *) "VHF")
 ##(include "Options.h" :refer [Options])
 (static_assert (= (sizeof Options) 48))
 ```
@@ -912,7 +912,7 @@ initializer. Use an explicit type except for direct numeric and Boolean
 literals. Clang checks whether the value is constant and evaluates
 `static_assert` using the target's actual type layout. In C11 use
 `(_Static_assert condition "diagnostic")`. For a file-local read-only scalar,
-write `(def :static scale :- (const float) 1.25f)`. The type constructor
+write `(def :static scale : (const float) 1.25f)`. The type constructor
 also accepts host types such as `(const Count)` in local and file-scope
 bindings. `(> Count const *)` qualifies the value and `(> Count * const)`
 qualifies the pointer. Use `:const` for a declaration prefix.
@@ -941,7 +941,7 @@ also guard precision declarations and macro definitions.
 ```
 
 The Windows player uses
-`(declare ^:dllimport CloseHandle :- int [file :- Object])` for a DLL
+`(declare ^:dllimport CloseHandle : int [file : Object])` for a DLL
 import and `L"flex.dat"` for a wide filename.
 
 Before an include, `##(define GL_SILENCE_DEPRECATION)` emits a valueless
@@ -983,30 +983,30 @@ compiled code. The template marker disappears before native compilation.
 - `(enum FRONT SIDE BACK POLE)` emits consecutive constants starting at zero.
   Use `(enum [Slots 32] [TagWidth 137])` for explicit values. The native
   compiler evaluates constant expressions such as `(sizeof Request)`.
-- For native C++ ranges, `(doseq [row :- (> Row const &), rows
-  x :- int, (row.items)] (visit x))` nests two range-based loops. Each
+- For native C++ ranges, `(doseq [row : (> Row const &), rows
+  x : int, (row.items)] (visit x))` nests two range-based loops. Each
   item needs a type. Use `continue` or `break` for the innermost loop.
 - `(dotimes [group 4] ...)` introduces a scoped `int` index. A positive
   integer literal supplies its type, so `[i 8U]` declares an unsigned index.
   A named bound defaults to an `int` index regardless of the bound's type.
-  Override it with `[i :- unsigned, n]` or `[i :- size_t, n]`. To evaluate a call once,
+  Override it with `[i : unsigned, n]` or `[i : size_t, n]`. To evaluate a call once,
   bind it with `var` or `let` first. The loop compares against the name each time.
   `(dotimes [i 2 j 2 k 2] ...)` nests loops left to right.
   `break` and `continue` affect the innermost loop.
-- A `:- void` function consists of statements. `sizes :- [int 4]`
+- A `: void` function consists of statements. `sizes : [int 4]`
   declares an output parameter `int sizes[4]`. Write an integer with
   `(set! sizes group value)`. The caller supplies storage. Clothe does not add
   runtime bounds checks.
-- Use `a :- [(const float) 3]` for a read-only input.
+- Use `a : [(const float) 3]` for a read-only input.
   `(get a i)` reads an element. Writable arrays can also be read and
   passed to read-only parameters. Check the buffer length at the call
   site. C array parameters can decay to pointers and lose their length. Native callers remain responsible for capacity.
-- `(var stock :- [(const float) 4] [(- sx) sx (- sy) sy])` emits a
+- `(var stock : [(const float) 4] [(- sx) sx (- sy) sy])` emits a
   local array with a C brace initializer. Supply one expression per element.
   Use `const` on the element to prevent writes.
-- Use `(var x :- int)` then `(fill &x)` for a native output parameter.
+- Use `(var x : int)` then `(fill &x)` for a native output parameter.
   Pointers work too. Initialize each variable before reading it.
-- `(var normal :- [float 3])` declares uninitialized local storage.
+- `(var normal : [float 3])` declares uninitialized local storage.
   Fill every element before reading it. Clothe does no initialization analysis.
   Elements can be `int`, `unsigned`, `float`, `double` or a host record such as
   `[(struct flex-range) 3]`. Include its native definition first.
@@ -1019,17 +1019,17 @@ dimensions **before** the inner dimensions. An initializer needs one vector
 per row. In C++ type position `<array float 4>` names a template.
 
 An uninitialized array may use a named bound, as in
-`(var :static previous :- [int FLEX_DEBUG_SERIAL])` or
-`(var path :- [char PATH_MAX])`. Use a compile-time constant for portable C++.
+`(var :static previous : [int FLEX_DEBUG_SERIAL])` or
+`(var path : [char PATH_MAX])`. Use a compile-time constant for portable C++.
 Parameter dimensions and initialized arrays still require numeric lengths.
 
 Use a function-local `var :static` to keep a table between calls. The native
 compiler checks the target's requirements for static initializers.
 
 ```clojure
-(var :static square :- [(const float) 4 2]
+(var :static square : [(const float) 4 2]
   [[0f 0f] [1f 0f] [1f 1f] [0f 1f]])
-(var corners :- (* [(const float) 2]) square)
+(var corners : (* [(const float) 2]) square)
 ```
 
 This emits `static const float square[4][2]` and

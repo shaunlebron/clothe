@@ -26,7 +26,7 @@ from the same output language. This example uses GLSL.
 ```clojure input
 ;; input
 ##(_include "light.glsl")
-(def uv :- "in vec2")
+(def uv : "in vec2")
 ```
 
 ```glsl output
@@ -44,7 +44,7 @@ in vec2 uv;
   (str "#_include \"" path "\"\n"))
 
 (defn shader-variable [arg & more]
-  (check (and (#{2 3} (count more)) (= :- (first more))) "Expected a shader variable" *form*)
+  (check (and (#{2 3} (count more)) (= :clothe/type (first more))) "Expected a shader variable" *form*)
   (apply c/global-variable arg more))
 ```
 

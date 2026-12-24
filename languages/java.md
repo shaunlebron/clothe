@@ -35,7 +35,6 @@ for a generic type, `[int]` for an array and `<Class ?>` for a wildcard.
 ;; implementation
 (defn read-token [s loc]
   (cond
-    (= s ":=") :=
     (re-matches #"@[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*" s)
     (with-meta (list 'java/annotation (symbol (subs s 1))) loc)
     :else (reader/fail loc (str "Unexpected Java token " s))))
@@ -109,7 +108,7 @@ for a generic type, `[int]` for an array and `<Class ?>` for a wildcard.
       (str/join (if fields? "\n" ", ") lines)
       (let [[mods more] (split-with keyword? xs)
             [names t tail] (common/typed-group more)
-            init? (and fields? (= := (first tail)))
+            init? (and fields? (= '= (first tail)))
             prefix (modifiers (if fields? (into access [:static :final :transient :volatile]) #{:final}) mods)
             head (str prefix (type-name t) " ")]
         (when init?
@@ -140,7 +139,7 @@ new Thread(() -> drain(queue), "worker").start()
 ```
 
 Write `nil` for Java’s `null`, `(char "/")` for a character and
-`(cast value :- long)` for a cast. Numeric tokens retain underscores,
+`(cast value : long)` for a cast. Numeric tokens retain underscores,
 radix and suffixes such as `10_000`, `0x80L` and `0.35f`.
 
 Use `(new <HashMap>)` to infer type arguments. Keep `(new HashMap)` for
@@ -169,7 +168,7 @@ begins. This replaces the old `:body` marker.
 ;; input expression
 (new-proxy Runnable []
   @Override
-  (:public run :- void [] (flush)))
+  (:public run : void [] (flush)))
 ```
 
 ```java output
@@ -206,7 +205,7 @@ The element type comes first in both `(java/array byte size)` and
 
 (defn lambda [params & forms]
   (check (vector? params) "Expected lambda parameters" params)
-  (str "(" (if (some #{:-} params) (bindings-text params false) (comma (map identifier params))) ") -> "
+  (str "(" (if (some #{:clothe/type} params) (bindings-text params false) (comma (map identifier params))) ") -> "
        (let [x (first forms)]
          (cond
            (not= 1 (count forms)) (body forms)
@@ -262,7 +261,7 @@ The element type comes first in both `(java/array byte size)` and
                       (check (vector? xs) "Expected array elements" xs)
                       (str "new " (type-name t) "[] {" (comma (map expr xs)) "}"))
      'cast (fn [x marker t]
-             (check (= marker :-) "Expected cast value :- Type" *form*)
+             (check (= marker :clothe/type) "Expected cast value : Type" *form*)
              (str "((" (type-name t) ") " (expr x) ")"))
      'instanceof (fn [x t] (str "(" (expr x) " instanceof " (type-name t) ")"))
      'bit-xor (common/binary "^")
@@ -274,14 +273,14 @@ The element type comes first in both `(java/array byte size)` and
 
 ## Control flow
 
-Use `var` for an inferred local or add a type after `:-`. A `:final`
+Use `var` for an inferred local or add a type after `:`. A `:final`
 modifier goes before the name. `dotimes` and `doseq` support nested
 bindings, `:when` and `:while`. For another loop shape, `java/for` takes
 an initializer, test and step. Use `nil` for an omitted clause.
 
 ```clojure input statement
 ;; input statement
-(doseq [item :- String, items :when (not= item nil)]
+(doseq [item : String, items :when (not= item nil)]
   (sink.accept item))
 ```
 
@@ -300,7 +299,7 @@ Use a resource vector after `try` to close resources automatically.
 
 ```clojure input statement
 ;; input statement
-(try [in :- InputStream (open file)]
+(try [in : InputStream (open file)]
   (return (in.read))
   (catch IOException e (throw (new RuntimeException e))))
 ```
@@ -318,7 +317,7 @@ try (InputStream in = open(file)) {
 ;; implementation
 (defn local [items separator]
   (let [[mods [n & tail]] (split-with keyword? items)
-        typed? (= :- (first tail))
+        typed? (= :clothe/type (first tail))
         init (if typed? (drop 2 tail) tail)]
     (check (or (= 1 (count init)) (and typed? (empty? init) (= separator " = ")))
            "Expected one local variable" items)
@@ -327,7 +326,7 @@ try (InputStream in = open(file)) {
 
 (defn iteration [items & forms]
   (check (vector? items) "Expected doseq bindings" *form*)
-  (let [size (if (= :- (second items)) 4 2)
+  (let [size (if (= :clothe/type (second items)) 4 2)
         [pair more] (split-at size items)]
     (check (and (simple-symbol? (first items)) (= size (count pair))) "Missing loop binding" items)
     (str "for (" (local pair " : ") ") " (body (common/iteration-body more forms)))))
@@ -358,7 +357,7 @@ try (InputStream in = open(file)) {
     (check (or (empty? tail) (and (= 1 (count tail)) (seq? (first tail)) (= 'finally (ffirst tail))))
            "Expected finally after catches" *form*)
     (str "try " (when resource
-                  (do (check (= 4 (count resource)) "Expected [name :- Type initializer]" resource)
+                  (do (check (= 4 (count resource)) "Expected [name : Type initializer]" resource)
                       (str "(" (local resource " = ") ") ")))
          (body main)
          (apply str (for [[_ t n & xs] catches]
@@ -387,7 +386,7 @@ try (InputStream in = open(file)) {
 
 ## Classes and interfaces
 
-Use vectors for fields and `:=` for a single initializer. A constructor
+Use vectors for fields and `=` for a single initializer. A constructor
 has the class name and no return type. A method has a result type, including
 `void`, and uses explicit `return`. Methods marked `:abstract` or `:native`
 end in a semicolon and cannot have a body. Interface methods follow the
@@ -399,12 +398,12 @@ Nested types use the same forms as top-level types.
 ```clojure input
 ;; input
 (defclass :public :final Meter :implements [Runnable]
-  [:private :final scale :- double
-   :private value :- double := 0.0]
-  (:public Meter [scale :- double]
+  [:private :final scale : double
+   :private value : double = 0.0]
+  (:public Meter [scale : double]
     (set! this.scale scale))
   @Override
-  (:public run :- void []
+  (:public run : void []
     (*= value scale)))
 ```
 
@@ -438,7 +437,7 @@ public final class Meter implements Runnable {
         throws? (= :throws (first more))
         forms (if throws? (drop 2 more) more)]
     (check (and (simple-symbol? n) (vector? params)
-                (if constructor? (= n owner) (= :- (first tail))))
+                (if constructor? (= n owner) (= :clothe/type (first tail))))
            "Expected a constructor or method signature" form)
     (check (or (not decl?) (empty? forms)) "Unexpected declaration body" form)
     (str (annotations form "\n")
@@ -481,7 +480,7 @@ The package, if present, goes first. Use `:static` before a static import.
 (package demo)
 (import java.io.IOException)
 (definterface Source
-  (read :- int [] :throws [IOException]))
+  (read : int [] :throws [IOException]))
 ```
 
 ```java output
@@ -509,6 +508,7 @@ interface Source {
          ";")))
 
 {:id :java
+ :typed? true
  :reader-head-errors {'java/do-while "Use (do ... :while test)"}
  :readers {"(" common/read-do :token read-token :number read-number :items attach :generic read-generic}
  :prefixes {"@" 'java/annotation}

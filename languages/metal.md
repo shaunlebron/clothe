@@ -27,7 +27,7 @@ Put the type immediately before the braced fields.
 
 ```clojure input expression
 ;; input expression
-(init :- Point x y)
+(init : Point x y)
 ```
 
 ```cpp output
@@ -38,8 +38,8 @@ Point{x, y}
 ```clojure implementation
 ;; implementation
 (defn aggregate [sep type & fields]
-  (check (and (= :- sep) (or (simple-symbol? type) (common/generic? type)) (seq fields))
-         "Expected (init :- Type fields...) in Metal" *form*)
+  (check (and (= :clothe/type sep) (or (simple-symbol? type) (common/generic? type)) (seq fields))
+         "Expected (init : Type fields...) in Metal" *form*)
   (str (cpp/cpp-type-id type) "{" (c/arguments fields) "}"))
 ```
 
@@ -49,7 +49,7 @@ A binding follows the parameter or field name.
 
 ```clojure input
 ;; input
-(defn sample :- float [^{:metal "stage_in"} x :- float] x)
+(defn sample : float [^{:metal "stage_in"} x : float] x)
 ```
 
 ```cpp output
@@ -81,7 +81,7 @@ Use `::` for a scoped value such as `filter::linear`. Method calls reuse [C's in
 ```clojure input
 ;; input
 (using-namespace metal)
-(defn one :- int [] 1)
+(defn one : int [] 1)
 ```
 
 ```cpp output
