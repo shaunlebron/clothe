@@ -56,6 +56,7 @@ use the output name, so a header uses `:h` even when included by Objective-C++.
 | `:glsl` | [GLSL](lang/glsl.md) | Shader version, extensions, precision and discard |
 | `:metal` | [Metal](lang/metal.md) | Shader aggregates, methods and namespaces |
 | `:css` | [CSS](lang/css.md) | Nested rules, ordered declarations and at-rules |
+| `:plist`, `:mobileconfig` | [Property lists](lang/plist.md) | XML property lists and configuration profiles |
 
 Compile and run the [Java example](test/Meter.java.clo) with a JDK.
 The module produces `Meter.java` and `javac` creates the package directory.

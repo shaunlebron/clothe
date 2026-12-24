@@ -67,13 +67,15 @@
 ;; Load helpers before the language specs that require them.
 (def spec-files ["_common.md" "_c_types.md" "c.md" "cpp.md" "objc.md"
                  "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md" "csharp.md"
-                 "java.md" "_scripts.md" "lua.md" "python.md" "javascript.md" "css.md"])
+                 "java.md" "_scripts.md" "lua.md" "python.md" "javascript.md" "css.md"
+                 "_markup.md" "plist.md"])
 
 (def dialects
   (into {} (for [file spec-files
                  :let [language (spec/load-spec (language-file file))]
-                 :when (not (str/starts-with? file "_"))]
-             [(:id language) language])))
+                 :when (not (str/starts-with? file "_"))
+                 id (cons (:id language) (:aliases language))]
+             [id (assoc language :id id)])))
 
 (defn read-forms [source kind]
   (reader/read-forms dialects source kind))
