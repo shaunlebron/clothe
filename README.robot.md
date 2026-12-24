@@ -186,7 +186,6 @@ Outside conditionals, every declared output must accept the reader syntax.
 | `:m` | `.m` | The same native subset compiled as Objective-C |
 | `:mm` | `.mm` | The same native subset compiled as Objective-C++ |
 | `:metal` | `.metal` | Metal source or shared functions |
-| `:css` | [CSS](lang/css.md) | Nested rules, ordered declarations and at-rules |
 | `:glsl` | `.glsl` | GLSL source or shared functions |
 
 Use one native implementation per binary. Each output contains the function
