@@ -55,25 +55,22 @@
     (assert (= updated (toc/refresh updated)))
     (assert (= intro (toc/refresh (str intro contents)))))
   (let [path (fs/file dir "example.md")]
-    (spit path "```clojure implementation\n40\n```\n\n```clojure\n(throw (Exception.))\n```")
-    (assert (= 40 (spec/load-spec path)))
-    ;; The fence still controls loading when the visible label drifts.
-    (spit path "```clojure implementation\n;; input expression\n42\n```")
-    (assert (= 42 (spec/load-spec path)))
+    (spit path "```clojure\n(throw (Exception.))\n```")
+    (assert (empty? (spec/blocks path)))
+    (spit path "```clojure input\n;; input expression\n42\n```")
     (assert (fails? #(check-label path nil (first (spec/blocks path)))))
-    (doseq [bad ["```clojure implementation\n42" "```clojure input typo\nx\n```"
-                 "```c implementation\n42\n```" "```clojure\n42\n```"]]
+    (doseq [bad ["```clojure input\n42" "```clojure input typo\nx\n```"
+                 "```clojure implementation\n42\n```" "```c output expression\n42\n```"]]
       (spit path bad)
-      (assert (fails? #(spec/load-spec path)) bad)))
-  (doseq [name (concat ["DESIGN.md" "swift.md"] compiler/spec-files)]
-    (let [path (if (= name "DESIGN.md") (file name) (compiler/language-file name))
-          dialect (case name
-                    ("DESIGN.md" "_common.md" "_c_types.md" "_scripts.md") (compiler/dialect :c)
-                    "_shader.md" (compiler/dialect :glsl)
-                    "_markup.md" (compiler/dialect :plist)
-                    (spec/load-spec path))
-          blocks (mapv #(check-label path dialect %) (spec/blocks path))
-          examples (remove #(= "implementation" (:role %)) blocks)]
+      (assert (fails? #(spec/blocks path)) bad)))
+  (doseq [stem (concat ["DESIGN" "swift"] compiler/language-names)]
+    (let [path (if (= stem "DESIGN") (file "DESIGN.md") (compiler/language-file (str stem ".md")))
+          dialect (case stem
+                    ("DESIGN" "_common" "_c_types" "_scripts") (compiler/dialect :c)
+                    "_shader" (compiler/dialect :glsl)
+                    "_markup" (compiler/dialect :plist)
+                    (compiler/load-language stem))
+          examples (mapv #(check-label path dialect %) (spec/blocks path))]
       (doseq [[input output] (partition-all 2 examples)]
         (let [where (str path ":" (:line input))]
           (assert (= ["input" "output"] [(:role input) (:role output)])
@@ -110,8 +107,8 @@
 ;;——————————————————————————————————————————————————————————————————————————————
 
 (defn host-test [dir id prelude main command]
-  (let [config (compiler/language-file (str (name id) ".md"))
-        d (spec/load-spec config)
+  (let [config (compiler/language-file (str (name id) ".clj"))
+        d (compiler/load-language (name id))
         source (fs/file dir (str "main." (name id)))
         exe (fs/file dir "check")
         input (fs/file dir "functions.clo")
@@ -1389,7 +1386,7 @@ int main(void) {
 ;;——————————————————————————————————————————————————————————————————————————————
 
 (defn comment-tests []
-  (let [swift (spec/load-spec (compiler/language-file "swift.md"))]
+  (let [swift (compiler/load-language "swift")]
     (doseq [[kind dialect] (assoc compiler/dialects :swift swift)]
       (let [form (case kind
                    (:java :cs) "(defclass Foo (Run: void []\n ;; inside\n (work)))"
@@ -1501,7 +1498,7 @@ int main(void) {
     (assert (fails? #(read-forms "#*(items)" kind))))
   (doseq [kind [:glsl :metal :swift]]
     (assert (= '[*p &row] (read-forms "*p &row" kind))))
-  (let [swift (spec/load-spec (compiler/language-file "swift.md"))]
+  (let [swift (compiler/load-language "swift")]
     (doseq [token ["*p" "&row" "1f" "1.0L" ".5" "42UL" "0xFFu"]]
       (assert (fails? #(compiler/compile-source swift (str "(defn f: int [] " token ")"))) token)))
   (assert (= ["0xFF" "012" "-2" "1.25" "1e-3"]
@@ -2037,7 +2034,7 @@ int main(void) {
 
 (defn member-access-tests []
   (let [emit (fn [d body] (compiler/compile-source d (str "(defn f: int [] " body ")")))
-        swift (spec/load-spec (compiler/language-file "swift.md"))]
+        swift (compiler/load-language "swift")]
     (doseq [kind [:c :cpp :m :mm :h]]
       (assert (str/includes? (emit (compiler/dialect kind) "(get p ->width)") "p->width")))
     (doseq [d [swift (compiler/dialect :glsl) (compiler/dialect :metal)]]
@@ -2148,7 +2145,7 @@ int main(void) {
         (assert (str/includes? (emit "(defn f: int [] (run (fn: Stream [] (yield 1))) 2)")
                                "return 2;"))))
     (assert (= common/core-forms (set (filter simple-symbol? compiler/reserved))))
-    (let [swift (spec/load-spec (compiler/language-file "swift.md"))
+    (let [swift (compiler/load-language "swift")
           custom (update swift :statements dissoc 'when)
           source "(defn f: void [] (when ready (draw)))"
           error (failure #(compiler/compile-source custom source))]
@@ -2311,7 +2308,7 @@ int main(void) {
 ;;——————————————————————————————————————————————————————————————————————————————
 
 (defn generic-tests []
-  (let [swift (spec/load-spec (compiler/language-file "swift.md"))
+  (let [swift (compiler/load-language "swift")
         emit (fn [kind source] (compiler/compile-source (compiler/dialect kind) source))
         expression (fn [kind source]
                      (example-output (compiler/dialect kind) {:context "expression" :text source}))]
@@ -2376,7 +2373,7 @@ int main(void) {
       (assert (= rest (read-forms "(> x y) (bit-shift-right x 1) p->x" :cpp))))))
 
 (defn grouped-name-tests []
-  (let [languages (assoc compiler/dialects :swift (spec/load-spec (compiler/language-file "swift.md")))
+  (let [languages (assoc compiler/dialects :swift (compiler/load-language "swift"))
         emit (fn [kind source] (compiler/compile-source (languages kind) source))
         equivalent (fn [kind grouped expanded]
                      (assert (= (emit kind grouped) (emit kind expanded)) [kind grouped]))]
@@ -2474,7 +2471,7 @@ int main(void) {
 ;;——————————————————————————————————————————————————————————————————————————————
 
 (defn post-test-loop-tests []
-  (let [swift (spec/load-spec (compiler/language-file "swift.md"))
+  (let [swift (compiler/load-language "swift")
         emit (fn [kind source]
                (example-output (if (= kind :swift) swift (compiler/dialect kind))
                                {:context "statement" :text source}))]
@@ -2496,7 +2493,7 @@ int main(void) {
     (assert (str/includes? (emit :c "(do (continue) (break) :while false)") "break;"))))
 
 (defn iteration-tests []
-  (let [swift (spec/load-spec (compiler/language-file "swift.md"))]
+  (let [swift (compiler/load-language "swift")]
     (doseq [d (conj (vec (vals compiler/dialects)) swift)
             op '[dotimes doseq]
             :when (get-in d [:statements op])]
@@ -2557,7 +2554,7 @@ int main(void) {
 
 (defn optional-access-tests [dir]
   (let [cs (compiler/dialect :cs)
-        swift (spec/load-spec (compiler/language-file "swift.md"))
+        swift (compiler/load-language "swift")
         emit #(example-output %1 {:context "expression" :text %2})]
     (doseq [dialect [cs swift]]
       (assert (= "obj?.foo" (emit dialect "obj?.foo") (emit dialect "(get obj ?.foo)")

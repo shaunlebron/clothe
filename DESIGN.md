@@ -11,16 +11,19 @@ A dialect file runs as Babashka code, so use a trusted file.
 
 ## Compile a fragment
 
-Pass a dialect ID or Markdown path to print a translation to standard output.
+Pass a dialect ID or a `.clj` path to print a translation to standard output.
 Try the same function in C and Swift.
 
 ```sh
 printf '%s\n' '(defn square: int [x: int] (* x x))' > square.clo
 bb compile c square.clo
-bb compile lang/swift.md square.clo
+bb compile lang/swift.clj square.clo
 ```
 
-Each dialect in [lang/](lang/) documents its syntax with executable examples.
+Each dialect in [lang/](lang/) pairs a Babashka implementation with notes
+and executable examples. For example, [swift.clj](lang/swift.clj) implements
+the forms in [swift.md](lang/swift.md). Existing commands that pass a `.md`
+path load the sibling `.clj` file.
 
 | Family | Dialects and output IDs |
 | --- | --- |
@@ -287,7 +290,7 @@ for GLSL and Metal. Each language builds its own `:type-handlers` map from
 The same parser checks the type in `(var p: int*)` and `(var p: int* q)`.
 Only languages that include the pointer handler can compile either form.
 
-Pair examples only for code emitted by the adjacent implementation.
+Pair examples only for code emitted by the matching implementation.
 Keep rejection cases and checks across dialects in the
 [compiler tests](src/clothe/check.clj).
 
@@ -297,7 +300,7 @@ Review [Language boundaries](#language-boundaries) when choosing which handlers 
 
 Start with a concrete example like [Metal aggregates](lang/metal.md#aggregates).
 The first word on a fence selects syntax highlighting. The rest tells
-[the loader](src/clothe/spec.clj) how to use it.
+[the example reader](src/clothe/spec.clj) how to use it.
 
 | Fence | Meaning |
 | --- | --- |
@@ -305,21 +308,20 @@ The first word on a fence selects syntax highlighting. The rest tells
 | `clojure input expression` | Print one form as a value. |
 | `clojure input statement` | Print one form as a statement. |
 | `cpp output` | Compare the preceding input with this text. Use the target language for highlighting. |
-| `clojure implementation` | Run as Babashka code in document order. |
 
 Repeat the role and context on the first line so they stay visible in rendered
-Markdown. Use `;; input`, `;; input expression`, `;; input statement` or
-`;; implementation`. Mark output with the target’s comment syntax,
-such as `// output` or `<!-- output -->`. The fence controls loading. The tests
+Markdown. Use `;; input`, `;; input expression` or `;; input statement`.
+Mark output with the target’s comment syntax,
+such as `// output` or `<!-- output -->`. The tests
 check that each comment matches its fence and omit it from the comparison.
 
 Use matching backtick fences at the start of a line. Untagged examples
-are ignored. The compiler loads only implementation blocks. The test suite
-compares input and output pairs after loading the whole dialect, so examples
-can precede the handlers they exercise. It ignores trailing newlines.
+are ignored. The tests compare each input’s translation with the paired
+output, ignoring trailing newlines.
 
-Copy a dialect file and pass the new path to the CLI. Choose an `:id`
-for reader conditionals. Register the file in `spec-files` in
+Copy a dialect’s `.clj` and `.md` files. Give them the same base name and
+pass the `.clj` path to the CLI. Choose an `:id` for reader conditionals.
+For module output, register the base name in `language-names` in
 [compile.clj](src/clothe/compile.clj) for module output. An `:aliases`
 vector gives the same dialect additional output IDs. Prefix shared
 helper filenames with `_` and load them before their users.

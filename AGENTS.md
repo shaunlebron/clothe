@@ -19,8 +19,10 @@ When a prefix would be ambiguous, put the annotation and its target in
 one enclosing form. Keep modifiers inside the declaration. See
 [Formatting](FORMATTING.md#attributes-and-modifiers).
 
-Pair Markdown input and output only for translations emitted by the adjacent
-implementation. Keep validation and composition checks in the compiler tests.
+Keep each implementation in `lang/<name>.clj` and its notes and translation
+tests in `lang/<name>.md`. Pair input and output only for translations the
+matching implementation emits. Keep validation and composition checks in
+the compiler tests.
 
 ## README ownership
 

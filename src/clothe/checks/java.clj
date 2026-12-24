@@ -49,7 +49,7 @@
 
 (defn check! [dir]
   (let [java (compiler/dialect :java)
-        swift (spec/load-spec (compiler/language-file "swift.md"))
+        swift (compiler/load-language "swift")
         dialects (assoc compiler/dialects :swift swift)
         emit #(compiler/compile-source java %)
         source "#?@(:java [@Deprecated (defclass A)] :swift [@MainActor (defclass B [])])"

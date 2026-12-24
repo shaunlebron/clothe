@@ -112,7 +112,7 @@
 
 (defn check! [dir]
   (let [path (compiler/language-file "swift.md")
-        swift (spec/load-spec path)
+        swift (compiler/load-language "swift")
         cross (some (fn [{:keys [role text]}]
                       (when (and (= role "input") (re-find #"\(defstruct Cross[: ]" text)) text))
                     (spec/blocks path))]

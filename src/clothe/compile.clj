@@ -64,16 +64,19 @@
 
 ;; Dialects are trusted compiler code. Only the source goes through the data reader.
 (defn language-file [name] (fs/file spec/root "lang" name))
-;; Load helpers before the language specs that require them.
-(def spec-files ["_common.md" "_c_types.md" "c.md" "cpp.md" "objc.md"
-                 "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md" "csharp.md"
-                 "java.md" "_scripts.md" "lua.md" "python.md" "javascript.md" "css.md"
-                 "_markup.md" "plist.md" "html.md"])
+(defn load-language [stem]
+  (load-file (str (language-file (str stem ".clj")))))
+
+;; Load helpers before the languages that require them.
+(def language-names
+  ["_common" "_c_types" "c" "cpp" "objc" "objcpp" "header" "_shader" "glsl"
+   "metal" "csharp" "java" "_scripts" "lua" "python" "javascript" "css"
+   "_markup" "plist" "html"])
 
 (def dialects
-  (into {} (for [file spec-files
-                 :let [language (spec/load-spec (language-file file))]
-                 :when (not (str/starts-with? file "_"))
+  (into {} (for [stem language-names
+                 :let [language (load-language stem)]
+                 :when (not (str/starts-with? stem "_"))
                  id (cons (:id language) (:aliases language))]
              [id (assoc language :id id)])))
 
@@ -109,7 +112,8 @@
 
 (defn fragment! [config source]
   (let [dialect (case (fs/extension config)
-                  "md" (spec/load-spec config)
+                  "clj" (load-file (str config))
+                  "md" (load-file (str (fs/strip-ext config) ".clj"))
                   (dialect (keyword config)))
         text (slurp source)]
     (try (print (compile-source dialect text))
