@@ -146,11 +146,11 @@
                  (emit "(deftypealias Pair (tuple Int (tuple :x Int :y Int)))"))))
     (let [languages (assoc compiler/dialects :swift swift)
           read-as #(reader/read-forms languages %1 %2)
-          tuples "#?(:py (f, x) :swift (f, x) :lua (f, x))"
+          tuples "#?(:py (f, x) :swift (f, x) :js (f, x))"
           source "#?(:c ##(when (defined FLAG) (draw)) :swift ##(when DEBUG (run #(+ % 1))))"]
       (doseq [kind [:py :swift]]
         (assert (= '[(tuple f x)] (read-as tuples kind)) kind))
-      (assert (= '[(f x)] (read-as tuples :lua)))
+      (assert (= '[(f x)] (read-as tuples :js)))
       (assert (= 'pp/when (ffirst (read-as source :c))))
       (assert (= "let label = \"\\(now()) \\(String(\"\\(n)\"))\"\n"
                  (compiler/compile-source swift "(def label \"\\((now)) \\(String \"\\(n)\")\")")))

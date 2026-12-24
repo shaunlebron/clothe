@@ -23,9 +23,21 @@
     (assert (= (get obj :read) obj.read))
     (defn source [] obj)
     (assert (= (-> (source) (call :read)) 5))
-    (def pair (fn [] (lua/values 10 20)))
+    (def pair (fn [] (10, 20)))
     (def [a b] (pair))
     (assert (= (+ a b) 30))
+    (defn forward [] (return (pair)))
+    (defn swap [flip]
+      (local [x y] (1, 2))
+      (local :const [i j] (x, y))
+      (set! [x y] (j, i))
+      (if flip (x, y) (return i, j)))
+    (set! [a b] (forward))
+    (assert (and (= a 10) (= b 20)))
+    (set! [a b] (swap true))
+    (assert (and (= a 2) (= b 1)))
+    (set! [a b] (swap false))
+    (assert (and (= a 1) (= b 2)))
     (def chosen (if true false (error \"eager\")))
     (assert (= chosen false))
     (doseq [[i value] (ipairs [1 2 3])]
@@ -35,6 +47,8 @@
 
    :py
    "(import math :as m)
+    (defn pair [x y] (return x, y))
+    (assert (= (pair 1 2) (1, 2)))
     (defn scale [x [by 2]]
       (set! [value factor] [x by])
       (set! value (* value factor))
@@ -226,7 +240,26 @@
                   "(def [*a *b] xs)" "(def [**opts] xs)" "(def x {**opts :key})"]]
       (assert (try (emit code) false (catch clojure.lang.ExceptionInfo _ true)) code))))
 
+(defn result-tests []
+  (let [lua #(compiler/compile-source (compiler/dialect :lua) %)
+        py #(compiler/compile-source (compiler/dialect :py) %)
+        source "#?(:lua (defn pair [] (x, y)) :py (defn pair [] (x, y)))"]
+    (assert (= "local function pair()\n  return x, y\nend\n" (lua source)))
+    (assert (= "def pair():\n  return (x, y)\n" (py source)))
+    (assert (= "local a, b = nil, nil\n" (lua "(def [a b] (nil, nil))")))
+    (assert (= "return f(x, y), g(), z\n" (lua "(return (f x, y), (g), z)")))
+    (assert (= "return x, y\n" (py "(return x, y)")))
+    (assert (= "return (x, y)\n" (py "(return (x, y))")))
+    (assert (= "return (x,)\n" (py "(return x,)")))
+    (doseq [emit [lua py]
+            code ["(return x y)" "(return x,, y)" "(return x, y z)"]]
+      (assert (try (emit code) false (catch clojure.lang.ExceptionInfo _ true)) code))
+    (doseq [code ["(lua/values a b)" "(f (x, y))" "(def a (x, y))" "(return x,)"
+                  "(defn bad [] (x,))" "(defn bad [] (a, b) 1)"]]
+      (assert (try (lua code) false (catch clojure.lang.ExceptionInfo _ true)) code))))
+
 (defn check! [dir]
+  (result-tests)
   (python-tests)
   (object-tests)
   (let [dest (fs/create-dirs (fs/path dir "scripts"))

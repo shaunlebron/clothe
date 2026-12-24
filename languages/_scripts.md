@@ -9,6 +9,7 @@ runtime library, macro expansion environment or package manager is required.
 (ns clothe.scripts
   (:require [clothe.common :as common]
             [clothe.compile :as compiler :refer [*dialect* *form* expr statement]]
+            [clothe.reader :as reader]
             [clothe.syntax :refer [check]]
             [clojure.string :as str]))
 ```
@@ -142,6 +143,25 @@ declarations inside the loop body.
 
 (defn local [prefix x value]
   (end (str prefix ((:binding *dialect* id) x) " = " (expr value))))
+
+;; Only returns and Lua bindings unpack a result list. A nested call
+;; must never silently gain arguments.
+(defn read-results [items loc]
+  (when-not (and (odd? (count items))
+                 (every? #{::reader/comma} (take-nth 2 (rest items)))
+                 (not-any? #{::reader/comma} (take-nth 2 items)))
+    (reader/fail loc "Expected values separated by commas"))
+  (apply list 'clothe/values (take-nth 2 items)))
+
+(defn results? [x]
+  (and (seq? x) (= 'clothe/values (first x))))
+
+(defn result-text [x]
+  (if (results? x) (comma (map expr (rest x))) (expr x)))
+
+(defn return-results
+  ([] "return")
+  ([x] (str "return " (result-text x))))
 
 (defn returning [x]
   (let [[op & xs] (when (seq? x) x)

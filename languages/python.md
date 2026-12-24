@@ -116,7 +116,8 @@ def read_text(path, encoding="utf-8"):
 Write `()` for an empty tuple, `(x,)` for a singleton and `(x, y)` for
 a pair. A comma after the first form selects a tuple. Later commas in
 calls are whitespace, so `(f x, y)` calls `f` with two arguments.
-The explicit `(tuple x y)` form also works.
+The explicit `(tuple x y)` form also works. In an explicit return,
+`(return x, y)` emits `return x, y` and packs the same tuple as `(return (x, y))`.
 
 Use native zero-based indices. Inside `#[...]`, write a slice as one
 token, omitting any bound. The stop is exclusive. Separate dimensions
@@ -395,6 +396,15 @@ def dimensions(path):
 
 ```clojure implementation
 ;; implementation
+(defn read-parens [_ items loc]
+  (cond
+    (empty? items) '(tuple)
+    (and (= 'return (first items)) (= ::reader/comma (get items 2)))
+    (if (= 3 (count items))
+      (list 'return (list 'tuple (second items)))
+      (list 'return (s/read-results (rest items) loc)))
+    :else (reader/tuple-or-call items loc 1)))
+
 (defn assign [target & args]
   (if (and (vector? target) (= 1 (count args)))
     (s/local "" target (first args))
@@ -427,7 +437,7 @@ def dimensions(path):
                    'py/kwargs "Use **opts or #**(expression) to unpack a mapping"}
    :readers {:symbol read-symbol "{" read-dict
              "#[" read-subscript :group-atoms {"#[" read-index}
-             "(" (fn [_ items loc] (if (empty? items) '(tuple) (reader/tuple-or-call items loc 1)))
+             "(" read-parens
              :group-commas {"#[" ::comma "(" ::reader/comma}}
    :literal literal
    :expressions expressions
@@ -435,6 +445,7 @@ def dimensions(path):
    :statements
    (merge s/statements
      {'set! assign
+      'return s/return-results
       'defn function-text
       'if conditional
       'when (fn [test & xs] (suite (str "if " (expr test)) (s/body xs)))

@@ -10,6 +10,7 @@ default. Use `:global` for callbacks the host looks up by name.
 (ns clothe.lua
   (:require [clothe.common :as common]
             [clothe.compile :refer [*form* expr statement]]
+            [clothe.reader :as reader]
             [clothe.scripts :as s]
             [clothe.syntax :refer [check]]
             [clojure.string :as str]))
@@ -28,7 +29,7 @@ explicit table keys. A dot calls a plain function. A colon passes the
 receiver as `self`. Write `(camera:Apply pitch)` for a direct call or
 `(call (get-camera) :Apply pitch)` for a computed receiver. Only the
 selector in `call` has this meaning. `(get camera :Apply)` indexes the
-string key `"Apply"`. Use `lua/values` where Lua accepts multiple values.
+string key `"Apply"`.
 
 ```clojure input
 ;; input
@@ -66,6 +67,7 @@ camera:Apply(camera.pitch)
   (str (s/receiver receiver) ":" (s/id method) (s/args args)))
 
 (defn call [op args]
+  (check (not= op 'clothe/values) "Use multiple values in a return or multiple assignment" *form*)
   (if-let [[_ owner method] (and (simple-symbol? op) (re-matches #"([^:]+):([^:]+)" (name op)))]
     (colon-call (symbol owner) (symbol method) args)
     (s/call op args)))
@@ -84,7 +86,6 @@ camera:Apply(camera.pitch)
      'str concat-text
      'count #(str "(#" (expr %) ")")
      'call method-call
-     'lua/values (fn [& xs] (s/comma (map expr xs)))
      'fn (fn [params & forms] (function-text "function" params forms))}))
 ```
 
@@ -92,6 +93,26 @@ camera:Apply(camera.pitch)
 
 Use `local` for a mutable binding and `(local :const x value)` for
 an immutable binding on Lua 5.4 or later.
+
+Write `(x, y)` as a function result or the value of a multiple assignment.
+Lua returns the values separately. An explicit `(return x, y)` does the same.
+Use `(return (pair))` to forward all results of a call.
+
+```clojure input
+;; input
+(defn pair []
+  (local [x y] (1, 2))
+  (y, x))
+(def [a b] (pair))
+```
+```lua output
+-- output
+local function pair()
+  local x, y = 1, 2
+  return y, x
+end
+local a, b = pair()
+```
 
 ```clojure input
 ;; input
@@ -116,15 +137,30 @@ end
 
 ```clojure implementation
 ;; implementation
-(defn constant [x value]
+(defn read-parens [_ items loc]
+  (cond
+    (and (= 'return (first items)) (= ::reader/comma (get items 2)))
+    (list 'return (s/read-results (rest items) loc))
+    (= ::reader/comma (second items)) (s/read-results items loc)
+    :else (apply list (remove #{::reader/comma} items))))
+
+(defn bind [prefix constant? x value]
+  (when (s/results? value)
+    (check (vector? x) "Expected multiple binding names" *form*))
   (let [names (if (vector? x) x [x])]
     (check (seq names) "Expected binding names" *form*)
-    (str "local " (s/comma (map #(str (s/id %) " <const>") names)) " = " (expr value))))
+    (str prefix (s/comma (map #(str (s/id %) (when constant? " <const>")) names))
+         " = " (s/result-text value))))
 
 (defn local [& items]
   (if (= :const (first items))
-    (apply constant (rest items))
-    (apply s/local "local " items)))
+    (apply bind "local " true (rest items))
+    (apply bind "local " false items)))
+
+(defn assign [target & args]
+  (if (vector? target)
+    (apply bind "" false target args)
+    (apply s/assignment target args)))
 
 (defn declaration [function? & xs]
   (let [global? (= :global (first xs))
@@ -133,7 +169,7 @@ end
     (if function?
       (function-text (str prefix "function " (s/id x)) value forms)
       (do (check (= (count xs) (if global? 3 2)) "Expected a name and value" *form*)
-          (s/local prefix x value)))))
+          (bind prefix false x value)))))
 
 (defn conditional [test yes no]
   (scope (str "if " (expr test) " then\n" (s/indent (s/branch yes)) "\nelse")
@@ -181,6 +217,9 @@ end
 
 (merge s/script
   {:id :lua
+   :readers {"(" read-parens :group-commas {"(" ::reader/comma}}
+   :reader-errors {'lua/values "Use (x, y) for multiple Lua values"
+                   'clothe/values "Use commas between values"}
    :call call
    :comment "--"
    :binding s/names
@@ -190,6 +229,8 @@ end
    :statements
    (merge s/statements
      {'local local
+      'return s/return-results
+      'set! assign
       'defn (partial declaration true)
       'if conditional
       'when (fn [test & xs] (scope (str "if " (expr test) " then") (s/body xs)))
