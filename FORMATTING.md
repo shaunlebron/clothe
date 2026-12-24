@@ -166,11 +166,16 @@ declarations take the initializer directly after the type.
     (visit (get values i))))
 ```
 
-Omit the comma before `]` in declarations. Commas count as whitespace
-except in Python subscripts, Swift and Python tuples, Lua value lists,
-and explicit Python and Lua returns. Write `(x, y)` for a pair and
-`(return x, y)` for an explicit return of both values. In a call,
-keep the function name and first argument separated by whitespace only.
+Omit the comma before `]` in declaration lists. In a call, separate the
+function name and first argument with whitespace only. Commas usually
+count as whitespace. Use them deliberately in these contexts.
+
+- Write Python subscripts as `#[:, (inc i)]` or `#[i,]`.
+- Write Swift and Python tuples and Lua value lists as `(x, y)`.
+  Use `(return x, y)` for an explicit Python or Lua return.
+- Separate labels sharing a switch arm as in `(case n 1, 2 (run))`.
+- Keep C# array rank commas together, as in `[float,,]`.
+- Space JavaScript holes as in `[1, , 3]` and `[x, , z]`.
 
 ## Clothe type markers
 

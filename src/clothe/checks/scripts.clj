@@ -131,6 +131,10 @@
       (when (or (not= (once false) 3) (some? (once true)) (not= n 1))
         (throw (new Error \"post-test loop\")))
       (const pair [2 6])
+      (const sparse [2, , 6, ,])
+      (let [lo, , hi] sparse)
+      (when (or (not= sparse.length 4) (not= (+ lo hi) 8) (sparse.hasOwnProperty 1))
+        (throw (new Error \"array holes\")))
       (let [a b] pair)
       (const key \"x\")
       (const data {:x a :y b :keys [a b] :items [a b]})
@@ -170,6 +174,10 @@
   (let [source "(def item #?(:js {x y z} :py {x y} :lua {x y}))"
         emit #(compiler/compile-source (compiler/dialect %1) %2)]
     (assert (= "let item = { x, y, z };\n" (emit :js source)))
+    (assert (= "let a = [1, , 3];\n"
+               (emit :js "#?(:js (def a [1, , 3]) :cs (defclass X [xs : [int,,]]))")
+               (emit :js "(def a [1,,3,])")))
+    (assert (= "let a = [, ,];\n" (emit :js "(def a [,,])")))
     (assert (= "item = {x: y}\n" (emit :py source)))
     (assert (= "local item = {[x] = y}\n" (emit :lua source)))
     (doseq [kind [:py :lua]]
@@ -179,6 +187,9 @@
                        ["{:x left}" "{ x: left }"]
                        ["{a b :c d}" "{ a, b, c: d }"]
                        ["[head ...tail]" "[head, ...tail]"]
+                       ["[, second]" "[, second]"]
+                       ["[x, , z]" "[x, , z]"]
+                       ["[x, ,]" "[x, ,]"]
                        ["{x ...others}" "{ x, ...others }"]
                        ["{[key] value}" "{ [key]: value }"]
                        ["{:pos [x {y}]}" "{ pos: [x, { y }] }"]]]

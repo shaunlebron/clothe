@@ -25,10 +25,22 @@ the function name. The compiler adds no runtime imports.
 
 ## Modules and callbacks
 
-Use vectors for arrays and braces for objects. A bare property name
-is shorthand. A keyword or a computed key in brackets takes the next
+Use vectors for arrays and braces for objects. Leave an element empty
+to create a hole or skip a binding. A single trailing comma adds no hole.
+A bare property name is shorthand. A keyword or a computed key in brackets takes the next
 form as its value or binding. Patterns nest. Put `...rest` last in a
 binding or parameter list. A nested `defn` creates a local function.
+
+```clojure input
+;; input
+(def points [1, , 3])
+(def [x, , z] points)
+```
+```javascript output
+// output
+let points = [1, , 3];
+let [x, , z] = points;
+```
 
 Use a name for a namespace import or a vector for named imports. An
 anonymous `fn` emits an arrow function with an implicit final return.
@@ -102,6 +114,14 @@ function unpack({ x, y }, data, key) {
 
 ```clojure implementation
 ;; implementation
+(defn read-vector [_ items _]
+  (loop [xs (seq items), after-separator? true, out []]
+    (cond
+      (empty? xs) out
+      (= ::reader/comma (first xs))
+      (recur (next xs) true (cond-> out after-separator? (conj ::hole)))
+      :else (recur (next xs) false (conj out (first xs))))))
+
 (defn read-object [_ items loc]
   (loop [[x & more :as xs] items, fields []]
     (cond
@@ -149,7 +169,8 @@ function unpack({ x, y }, data, key) {
 
 (defn literal [x]
   (cond
-    (vector? x) (str "[" (s/comma (map element x)) "]")
+    (vector? x) (str "[" (s/comma (map #(if (= ::hole %) "" (element %)) x))
+                     (when (= ::hole (peek x)) ",") "]")
     (::fields x) (object-text (::fields x))
     (nil? x) "null"
     (keyword? x) (pr-str (name x))
@@ -158,6 +179,7 @@ function unpack({ x, y }, data, key) {
 
 (defn parameters [params]
   (check (vector? params) "Expected function parameters" *form*)
+  (check (not-any? #{::hole} params) "Only array patterns can skip parameters" *form*)
   (check-pattern params)
   (s/comma (map element params)))
 
@@ -267,7 +289,8 @@ for (const [name, value] of Object.entries(settings)) {
   {:id :js
    :end ";"
    :binding binding-name
-   :readers {"(" common/read-do "{" read-object}
+   :readers {"(" common/read-do "{" read-object
+             "[" read-vector :group-commas {"[" ::reader/comma}}
    :literal literal
    :expressions expressions
    :module {'import import-module 'defn function-text 'def global}
