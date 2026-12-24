@@ -31,7 +31,7 @@ Keep version and extension directives ahead of precision and variable declaratio
 ##(version 300 es)
 ##(extension GL_EXT_clip_cull_distance :enable)
 (glsl/precision highp float)
-(def uv : "in vec2")
+(def uv: "in vec2")
 ```
 
 ```glsl output

@@ -23,6 +23,7 @@ syntax match clotheBuiltin /\<not=/
 syntax match clotheKeyword /:\h[[:alnum:]_-]*/
 syntax match clotheMember /\w\@<=::\?\h[[:alnum:]_?!-]*/
 syntax match clotheMarker /:<>/
+syntax match clotheMarker /[[:alnum:]_?!]\@<=:\ze\%([[:space:]]\|$\)/
 syntax match clotheMarker /\%([[:space:],[]\)\@<=\%(:\|=\|->\)\ze[[:space:],\]]/
 syntax match clotheAnnotation /@\h[[:alnum:]_.]*/
 syntax match clotheAnnotation /@(\h[[:alnum:]_.]*/

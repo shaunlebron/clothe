@@ -10,7 +10,7 @@
 (precondition (and preview.editor.isSelectable (not preview.editor.isEditable)))
 
 (let words (vocabulary (try! (String :contentsOfFile "plugins/words.txt" :encoding .utf8))))
-(defn check [_ sample : String, _ token : String, _ color : NSColor]
+(defn check [_ sample: String, _ token: String, _ color: NSColor]
   (let result (highlight sample words))
   (let range (call (NSString :string sample) .range :of token))
   (let actual (result.attribute .foregroundColor :at range.location :effectiveRange nil))
@@ -22,10 +22,12 @@
 (check "<Map String <List Foo>>" "Foo" .systemTeal)
 (check "##(when DEBUG" "when" .systemPink)
 (check "@Override" "Override" .systemPink)
-(check "[x : Int = -42]" "42" .systemIndigo)
-(check "[x : Int = 2 -> Int]" ":" .systemPurple)
-(check "[x : Int = 2 -> Int]" "=" .systemPurple)
-(check "[x : Int = 2 -> Int]" "->" .systemPurple)
+(check "[x: Int = -42]" "42" .systemIndigo)
+(check "[x: Int = 2 -> Int]" ":" .systemPurple)
+(check "[a b c: Int]" "c" .labelColor)
+(check "[x : Int]" ":" .systemPurple)
+(check "[x: Int = 2 -> Int]" "=" .systemPurple)
+(check "[x: Int = 2 -> Int]" "->" .systemPurple)
 (check "(= x 2)" "=" .systemBlue)
 (check "\"unfinished ; text" "text" .systemRed)
 (check ";; comment" "comment" .secondaryLabelColor)

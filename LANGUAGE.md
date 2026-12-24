@@ -43,8 +43,8 @@ migration in the [survey](https://github.com/shaunlebron/flexfov/blob/73a764c9fb
    that difference because the declaration and every subsequent `set!`
    are easy to spot in a loop.
 3. **Extend a pattern before inventing another one.** Keywords are grammar.
-   `x : float` reads the same in a parameter list and a binding.
-   Write the result beside the function name, as in `(defn size : int [] ...)`.
+   `x: float` reads the same in a parameter list and a binding.
+   Write the result beside the function name, as in `(defn size: int [] ...)`.
    Repeating index and bound pairs in `[i 2 j 2 k 2]` visibly adds loops.
 4. **Let native details stay visible where they matter.** The author chooses
    `point.x` or `state->progress`. A reader can see which access goes through
@@ -76,7 +76,7 @@ of borrowing. Keep usage details in the [language guide](README.md) and
 layout conventions in [Formatting](FORMATTING.md).
 
 Metal uses its native stages and binding attributes. We chose
-`^{:metal "texture(0)"} image : "texture2d<float>"` locally, following
+`^{:metal "texture(0)"} image: "texture2d<float>"` locally, following
 Clothe's existing use of Clojure metadata for declaration attributes.
 The type describes the resource. The name carries the binding because
 another parameter of that type can occupy a different slot. Metal spells
@@ -90,7 +90,7 @@ Mario use it to pick a cube face. Clothe expands `(cond front a :else b)`
 to `(if front a b)`. A value requires a final `:else` because Clothe has no
 implicit nil result. A statement can fall through.
 
-Take `(defn read-value : float [p : (> float const *)] *p)`. Sqwift supplies
+Take `(defn read-value: float [p: (> float const *)] *p)`. Sqwift supplies
 the parameter syntax. Shaun proposed a shorter spelling, `>`, inspired by Clojure’s `->`,
 to read jank-style type constructors from the inside out. In type
 position, `(> float const *)` expands to `(* (const float))`.
@@ -99,9 +99,9 @@ holds two pointers to read-only floats. Moving `const` after the star
 makes the pointers themselves read-only. In expressions, `>` compares values
 and `->` uses Clojure’s ordinary macro.
 
-Shaun chose C and C++ declarator order for shorthand. In `p : float*`
+Shaun chose C and C++ declarator order for shorthand. In `p: float*`
 the star follows the type name. In `*p` it precedes the expression.
-Similarly, `row : Row&` declares a reference while `&row` takes an address.
+Similarly, `row: Row&` declares a reference while `&row` takes an address.
 Use a suffix on the entire type or on the base of a type thread. Keep
 nested constructors explicit so the grouping remains visible. In aliases, Shaun’s `:` marks the start
 of the type DSL even when the name denotes a type.
@@ -129,8 +129,8 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | Clothe spelling | Where it came from | How we use it |
 | --- | --- | --- |
 | `ns`, `defn`, `if`, `when`, `set!` | Clojure | Keep familiar binding and control forms. A write updates native storage. |
-| `(defn sample : float [x : float] ...)` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Clothe uses a standalone `:` to introduce a type. Shaun proposed moving the result beside the function name to match `var`. |
-| `[x : Int = 2 -> Int]` | Swift declarations and a local choice to use standalone markers | Use `=` for field initializers and parameter defaults where supported. Swift also uses `=` for enum raw values and `->` for signature results. In expression position, `=` compares values and `->` threads them. |
+| `(defn sample: float [x: float] ...)` | [Sqwift syntax vectors][sq-types]. Sqwift credits Schema for `:-`. | Clothe attaches `:` to the declared name. Shaun proposed moving the result beside the function name to match `var`. |
+| `[x: Int = 2 -> Int]` | Swift declarations and a local choice to use standalone markers | Use `=` for field initializers and parameter defaults where supported. Swift also uses `=` for enum raw values and `->` for signature results. In expression position, `=` compares values and `->` threads them. |
 | `(cast table.contents : (> char const *))` | Shaun’s extension of Sqwift’s annotation order to Clothe casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
 | `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:`. Clothe uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
 | `(new-proxy Foo [x] ...)` | Clojure’s [`proxy`](https://clojure.github.io/clojure/clojure.core-api.html#clojure.core/proxy) and Java’s [anonymous classes](languages/java.md#expressions-and-callbacks) | Shaun proposed a separate form so readers know from the start to expect a class body. Java takes one base type. The argument vector ends where the [fields and methods](src/clothe/checks/java.clj) begin, leaving ordinary `new` with a single calling convention. |
@@ -142,10 +142,10 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | Clothe extends the counted loop to nested indices in binding order. |
 | Post-test loops | Native loop syntax | C, C++, Objective-C, Objective-C++, shaders, C#, Java and JavaScript use `(do body... :while test)`. Swift uses `(repeat body... :while test)`. Lua uses `(repeat body... :until test)` and stops when the test succeeds. All run the body at least once. |
 | `:when`, `:while` | Clojure iteration directives | Both `doseq` and `dotimes` support nested bindings. The directives filter the remaining body or stop the current loop. See [Assignments and loops](languages/_common.md#assignments-and-loops). |
-| `(doseq [wall : HWWall*, walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
+| `(doseq [wall: HWWall*, walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(> Polygon const &)` | Clothe’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
-| `state : FRenderState&` | C++ references expressed in Clothe’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
+| `state: FRenderState&` | C++ references expressed in Clothe’s jank-inspired type grammar | Bind a parameter or local to existing storage. A capture batch must survive updates made by another worker. |
 | `#[NSString :stringWithFormat @"%@" & value]` | Objective-C variadic messages and Clojure’s `&` rest marker | Keep the selector labels distinct from the trailing arguments. |
 | `(objc/bridge value : Type)`, `(objc/autoreleasepool ...)` | Clang’s `__bridge` and Objective-C’s `@autoreleasepool`, qualified like `cpp/new` | The programmer chooses the ownership boundary. Clothe adds no memory manager. |
 | `##(define FLAG)`, `##(define OFFSET 0x90u)` | C object-like macros | Preserve presence flags and single-token replacements, including unsigned hexadecimal constants. |
@@ -284,7 +284,7 @@ an idea. Reserve `/` for Clothe extensions and use `::` for native C++ scopes.
 | What should Clothe know? | Lexical scope, source positions, declaration syntax and function arity. The target compilers resolve expression types. |
 | Who understands a host header? | Its native compiler. Clothe accepts explicit selectors and ordinary external calls. It needs no header scan, record schema or registry entry per API. |
 | Where do declaration types come from? | Only direct literals supply a type in `def`, `var` and `const`. A `dotimes` index takes the literal bound’s type or defaults to `int` for a named bound. An explicit type takes precedence. |
-| What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance : float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
+| What if the return type is unknown? | Pass the value on when possible. At a declaration, write `(var distance: float (sqrtf squared))`. A declaration and an explicit conversion such as `(float elapsed)` express different intentions. |
 | What does a C `const` declaration qualify? | The outermost type. Use the type DSL to qualify the pointee. |
 | Can every form target every language? | Each output uses its own dialect after reader conditionals are resolved. For example, a C branch may declare a pointer and a GLSL branch may declare a uniform in the same module. |
 | How do we add syntax? | Start with a small compiler-owned expansion over data. Preserve scope and debug locations. Keep input separate from executable Babashka code. |
@@ -496,13 +496,13 @@ for float tokens. This keeps signed zero and decimal precision intact
 without rewriting source text before parsing. Source spans use one-based
 rows and columns with an exclusive end.
 
-A standalone `:` introduces a type in typed languages. Inside Python
+In typed languages, the reader treats `name: Type` and `name : Type`
+alike. In `a b c: Type` the type applies to all three names. Inside Python
 `#[...]`, a colon separates slice bounds, including a full slice `#[:]`.
 A colon attached to the start of a name marks a keyword. Internal colons stay in the symbol so
 each target can interpret them. Lua reads `(camera:Apply pitch)` as a
 method call with an implicit receiver. Java reads `this::accept` as a
 method reference. C++ and Metal use `::` for scope resolution.
-A trailing colon is invalid.
 
 The reader selects `#?` and `#?@` branches per output before analysis.
 Each output keyword pairs with one form. With `#?@`, that form must be
@@ -634,7 +634,7 @@ Preparation takes a pointer because it can replace the entire packet with
 of the optional texture slot.
 
 [Doom’s scene](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/scene.h.clo) passes `FRenderState &state`
-through several methods. Write `state : FRenderState&` on the parameter
+through several methods. Write `state: FRenderState&` on the parameter
 and call `(state.SetViewport ...)`. The standalone `&` is a C++ reference
 constructor in the jank-inspired type grammar. An attached `&state` in
 an expression takes an address. The name `addr` keeps this operation
@@ -642,14 +642,14 @@ distinct from a reference binding. Likewise `float*` declares a pointer,
 `*p` dereferences one and `(* x y)` multiplies. None requires type inference.
 
 [Manifold Garden](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Composite.h.clo) uses
-`(var batch : Captures& (get captures serial))`. A value copy would
+`(var batch: Captures& (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The C++ spelling
 `[=]` inspired `(cpp/lambda : bool [] …)`. It copies the serial while
 each invocation reads the shared capture array again. An Objective-C
 block installs the hook once. Both forms reuse Clothe function signatures.
 Emit headers and functions in source order so Unity sees `backendReady`
-and the view map exists before `(def :static installed : bool (start))` runs.
+and the view map exists before `(def :static installed: bool (start))` runs.
 
 ## C++ qualified calls
 
@@ -677,12 +677,12 @@ ordinary C++ construction. Keep the transfer of ownership visible at
 the call site.
 
 Marathon names the render flag vector explicitly with
-`(using Flags : (std::vector uint16))`. This matches the pinned engine’s
+`(using Flags: (std::vector uint16))`. This matches the pinned engine’s
 `RenderFlagList`. Check the element type when updating the pin.
 
 The `using` form follows the C++ alias declaration. Use it when the same
 type appears repeatedly or when an API type deserves a name. For example,
-`(using SpriteFlats : (TArray (* HWFlat)))` gives the engine's
+`(using SpriteFlats: (TArray (* HWFlat)))` gives the engine's
 array a short name for both mutable and read-only references. Emit the
 alias in place. The native compiler resolves its uses like any host type.
 Names inside a C++ alias or template argument retain their C++ meaning,
@@ -792,7 +792,7 @@ bytes to OpenGL. Keep the owning object in scope through the upload.
 Keep a fixed set of suffixes in a local array of NSString pointers.
 `objc/bridge` borrows the bytes for Core Graphics while ARC owns the data.
 The autorelease pool encloses the work of the command-line tool. Its
-`argv : char**` argument uses two explicit pointer layers.
+`argv: char**` argument uses two explicit pointer layers.
 
 [Unreal shader setup](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unreal/Shader.h.clo) uses NSString
 literals directly for function names and log formats. In Objective-C++ the
@@ -897,7 +897,7 @@ the cast from `IMP` on the same function pointer type.
 ## Native input callbacks
 
 [Walk](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/walk.h.clo) retains a pointer to the game's
-previous direction. In `(def :static last-direction : (> float const *))`,
+previous direction. In `(def :static last-direction: (> float const *))`,
 `const` qualifies the floats. Rebinding the pointer is legal. Writing
 through it is an error. Keep the calling convention on the function name with
 `^{:attributes [used noinline preserve_all]}`.
@@ -962,7 +962,7 @@ until the GPU finishes. Check command status, write the rows and publish
 completion with an atomic increment. Keep the output count separate from
 the frame counter.
 
-Clothe follows C declarators for a file-level `(typedef Name : type)`. The name
+Clothe follows C declarators for a file-level `(typedef Name: type)`. The name
 occupies the same position as a variable in a declaration, including inside
 a function pointer. Refer to an existing alias by name, including in
 pointers and arrays. Reserve `typedef` for declarations. The film camera uses `bool*` at the player boundary

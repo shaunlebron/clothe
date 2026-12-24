@@ -59,10 +59,10 @@ literal tuples also work. A string in type position passes through as Swift type
 ;; input
 (import Foundation)
 (deftypealias Words (:breathIn String, :breathOut String))
-(def words : {String Words} {})
-(def points : [(Int, Int)] [(1, 2) (3, 4)])
-(def :var language : String? nil)
-(def ids : <Set Int> (<Set Int>))
+(def words: {String Words} {})
+(def points: [(Int, Int)] [(1, 2) (3, 4)])
+(def :var language: String? nil)
+(def ids: <Set Int> (<Set Int>))
 ```
 
 ```swift output
@@ -420,7 +420,7 @@ function type. Its attributes prefix the whole function type, and
 
 ```clojure input
 ;; input
-(defn register [_ handler : @escaping @Sendable (fn [(inout Int) :async :throws -> Void])])
+(defn register [_ handler: @escaping @Sendable (fn [(inout Int) :async :throws -> Void])])
 ```
 
 ```swift output
@@ -438,7 +438,7 @@ Closures and protocol requirements cannot declare defaults.
 
 ```clojure input
 ;; input
-(defn square [_ x : Int = 2 -> Int] (* x x))
+(defn square [_ x: Int = 2 -> Int] (* x x))
 ```
 
 ```swift output
@@ -452,7 +452,7 @@ Clothe's existing result-first signatures keep their positional arguments.
 
 ```clojure input
 ;; input
-(defn twice : int [x : int] (+ x x))
+(defn twice: int [x: int] (+ x x))
 ```
 
 ```swift output
@@ -509,9 +509,9 @@ with several statements.
 
 ```clojure input
 ;; input
-(defn answer ([-> Int] 42) ([_ text : String -> String] text))
+(defn answer ([-> Int] 42) ([_ text: String -> String] text))
 (def doubled (numbers.map #(* % 2)))
-(def addOne (fn [x : Int -> Int] (+ x 1)))
+(def addOne (fn [x: Int -> Int] (+ x 1)))
 ```
 
 ```swift output
@@ -610,8 +610,8 @@ order on the form. Modifiers like `:override` stay inside the declaration.
 ```clojure input
 ;; input
 @MainActor
-(defclass Canvas : NSView []
-  @objc (:override draw [_ dirtyRect : NSRect]
+(defclass Canvas: NSView []
+  @objc (:override draw [_ dirtyRect: NSRect]
     (super.draw dirtyRect)))
 ```
 
@@ -643,7 +643,7 @@ enum Reply {
 }
 ```
 
-The field vector declares stored properties. Use `:var` before a mutable field group, as in `[:var x y : Int]`, and
+The field vector declares stored properties. Use `:var` before a mutable field group, as in `[:var x y: Int]`, and
 `:static` on method or computed property names. Swift supplies the memberwise
 initializer. The optional `:` header lists conformances. Put `=` before a
 stored property's initializer or an enum case's raw value. A name after
@@ -651,8 +651,8 @@ stored property's initializer or an enum case's raw value. A name after
 
 ```clojure input
 ;; input
-(defstruct Sizes [:static height : Int = 10, :var width : Int = 5])
-(defenum Mode : String [:case auto = "Auto", :case manual = "Manual"])
+(defstruct Sizes [:static height: Int = 10, :var width: Int = 5])
+(defenum Mode: String [:case auto = "Auto", :case manual = "Manual"])
 ```
 
 ```swift output
@@ -670,10 +670,10 @@ enum Mode: String {
 
 ```clojure input
 ;; input
-(defstruct Cross : Equatable [beamHalf beamY : CGFloat]
-  (prop width : CGFloat (* 2 beamHalf))
-  (scaledWidth [:by factor : CGFloat -> CGFloat] (* width factor))
-  (:static at [height : CGFloat -> Cross]
+(defstruct Cross: Equatable [beamHalf beamY: CGFloat]
+  (prop width: CGFloat (* 2 beamHalf))
+  (scaledWidth [:by factor: CGFloat -> CGFloat] (* width factor))
+  (:static at [height: CGFloat -> Cross]
     (Cross :beamHalf (/ height 4) :beamY (/ height 2))))
 ```
 
@@ -784,7 +784,7 @@ struct Cross: Equatable {
     (str (modifiers form id)
          (cond
            property?
-           (do (require-form (= sep :clothe/type) "Expected prop name : type body" form)
+           (do (require-form (= sep :clothe/type) "Expected prop name: type body" form)
                (str "var " (identifier x) ": " (swift-type t) " "
                     (if protocol?
                       (do (require-form (#{[:get] [:get :set]} (vec forms)) "Expected property accessors" form)
@@ -947,7 +947,7 @@ guard let window, let screen = window.screen, screen.isVisible else {
 
 ```clojure input statement
 ;; input statement
-(when [:case text : String item :when (not text.isEmpty)]
+(when [:case text: String item :when (not text.isEmpty)]
   (print text))
 ```
 
@@ -1043,7 +1043,7 @@ func verbose() -> Bool {
 
 Top-level Swift code may mix declarations and statements. Compile a file with
 `bb compile languages/swift.md file.swift.clo` from the Clothe directory.
-Write `@objc (:override draw [_ rect : NSRect] ...)` for an attributed method. Use `@(name args...)`
+Write `@objc (:override draw [_ rect: NSRect] ...)` for an attributed method. Use `@(name args...)`
 for attributes with arguments. The reader attaches consecutive attributes
 to the next form in source order.
 For example, `@(available iOS 17.0 *) @discardableResult (defn start [-> Bool] true)`

@@ -88,7 +88,7 @@ The language checks the argument types and decides how to spell the name.
 
 ## Grouped names
 
-In a typed list, `[x y : float, count : int]` gives each name its own
+In a typed list, `[x y: float, count: int]` gives each name its own
 complete type. Languages choose where to accept groups. Write a separate
 declaration for each initializer, argument label or per-name attribute.
 
@@ -96,7 +96,7 @@ declaration for each initializer, argument label or per-name attribute.
 ;; implementation
 (defn typed-group [items]
   (let [[names [marker t & tail]] (split-with simple-symbol? items)]
-    (require-form (and (seq names) (= marker :clothe/type) t) "Expected name : type" items)
+    (require-form (and (seq names) (= marker :clothe/type) t) "Expected name: type" items)
     (when (next names)
       (doseq [x names]
         (require-form (empty? (dissoc (meta x) :row :col :end-row :end-col))
@@ -306,7 +306,7 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
      (local :var x t value)))
   ([x sep t] (single-var x sep t nil))
   ([x sep t value]
-   (require-form (= sep :clothe/type) "Expected name : type" x)
+   (require-form (= sep :clothe/type) "Expected name: type" x)
    (local :var x t value)))
 
 (defn var-statement [& items]
@@ -326,7 +326,7 @@ The fragment helpers below let [Swift](swift.md) supply its own declarations and
 
 (defn function [f sep result params & forms]
   (require-form (and (= :clothe/type sep) (vector? params))
-                "Expected defn name : type [parameters] body" f)
+                "Expected defn name: type [parameters] body" f)
   (let [args (for [[x t] (typed-pairs params)]
                ((:parameter *dialect*) (identifier x) (type-name t)))]
     (str ((:signature *dialect*) (identifier f) (type-name result) (str/join ", " args))

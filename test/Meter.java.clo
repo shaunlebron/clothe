@@ -8,43 +8,43 @@
 (import java.util.function.IntConsumer)
 
 (definterface Reading
-  (value : double []))
+  (value: double []))
 
 (defclass :public :final Meter :implements [Reading]
-  [:private :final weight : double
-   :private average : double
-   :private initialized : boolean
-   :private :final listeners : <List IntConsumer> = (new <ArrayList>)]
+  [:private :final weight: double
+   :private average: double
+   :private initialized: boolean
+   :private :final listeners: <List IntConsumer> = (new <ArrayList>)]
 
-  (:public Meter [weight : double]
+  (:public Meter [weight: double]
     (set! this.weight weight))
 
   @Override
-  (:public value : double []
+  (:public value: double []
     (return average))
 
-  (:private accept : void [sample : int]
+  (:private accept: void [sample: int]
     (set! average (if initialized
                     (+ average (* weight (- sample average)))
                     sample))
     (set! initialized true)
-    (doseq [listener : IntConsumer, listeners]
+    (doseq [listener: IntConsumer, listeners]
       (listener.accept sample)))
 
-  (:public read : void [data : [byte]] :throws [IOException]
-    (try [in : ByteArrayInputStream (new ByteArrayInputStream data)]
-      (java/for [(var n : int (in.read)) (not= n -1) (set! n (in.read))]
+  (:public read: void [data: [byte]] :throws [IOException]
+    (try [in: ByteArrayInputStream (new ByteArrayInputStream data)]
+      (java/for [(var n: int (in.read)) (not= n -1) (set! n (in.read))]
         (accept n))))
 
   (defclass :private :static :final Total :implements [IntConsumer]
-    [:private sum : int]
+    [:private sum: int]
     @Override
-    (:public :synchronized accept : void [n : int]
+    (:public :synchronized accept: void [n: int]
       (+= sum n)))
 
-  (:public :static main : void [args : [String]] :throws [IOException]
-    (var meter : Meter (new Meter 0.5))
-    (var total : Total (new Total))
+  (:public :static main: void [args: [String]] :throws [IOException]
+    (var meter: Meter (new Meter 0.5))
+    (var total: Total (new Total))
     (meter.listeners.add total::accept)
     (meter.listeners.add (fn [n] (System.out.println n)))
     (meter.read (java/array-of byte [4 8 10]))

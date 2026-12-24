@@ -317,8 +317,8 @@ The outermost type of a constant receives
 
 ```clojure input
 ;; input
-(defn square : int [x : int]
-  (const y : int (* x x))
+(defn square: int [x: int]
+  (const y: int (* x x))
   y)
 ```
 
@@ -412,7 +412,7 @@ Each counter belongs to the loop body. C++ also accepts a range binding.
 
 ```clojure input statement
 ;; input statement
-(dotimes [i : int, 3] (draw i))
+(dotimes [i: int, 3] (draw i))
 ```
 
 ```c output
@@ -431,7 +431,7 @@ for (int i = 0; i < 3; ++i) {
         [x spec bound more] (if range?
                               (let [[x sep spec bound & more] items]
                                 (check (and (native?) (= sep :clothe/type) bound)
-                                       "Expected [item : type, collection]" *form*)
+                                       "Expected [item: type, collection]" *form*)
                                 [x (types/expand-type spec) bound more])
                               (types/take-binding items *form*))
         t (if range? (or (types/binding-op spec) (types/binding-type spec)) (or (types/type-spelling spec) spec))
@@ -605,7 +605,7 @@ In a non-void function the final form supplies a value. Earlier forms are statem
 
 ```clojure input
 ;; input
-(defn choose : int [visible : int]
+(defn choose: int [visible: int]
   (if visible (draw) (clear))
   (if visible 1 0))
 ```
@@ -658,7 +658,7 @@ int choose(int visible) {
 
 (defn function [f sep result params & forms]
   (check (and (simple-symbol? f) (= :clothe/type sep) (vector? params) (seq forms))
-         "Expected defn name : type [parameters] body" *form*)
+         "Expected defn name: type [parameters] body" *form*)
   (check (not (#{'call 'call-in} f)) "Reserved call form" f)
   (let [[id args code] (callable f result params forms common/indent-unit *file-path*)]
     {:function f :arity (count args)
@@ -736,8 +736,8 @@ A single `##(if ...)` can wrap a whole module. Compile its branches with separat
 ```clojure input
 ;; input
 ##(if FAST
-    (declare draw-fast : void [])
-    (declare draw : void []))
+    (declare draw-fast: void [])
+    (declare draw: void []))
 ```
 
 ```c output
@@ -782,8 +782,8 @@ A forward declaration can name a variable or a function. The parameter vector di
 
 ```clojure input
 ;; input
-(typedef Count : unsigned)
-(declare ^:dllimport size : Count [])
+(typedef Count: unsigned)
+(declare ^:dllimport size: Count [])
 ```
 
 ```c output
@@ -796,12 +796,12 @@ __declspec(dllimport) Count size(void);
 ```clojure implementation
 ;; implementation
 (defn type-alias [id sep raw]
-  (check (and (simple-symbol? id) (= :clothe/type sep)) "Expected (typedef Name : type)" *form*)
+  (check (and (simple-symbol? id) (= :clothe/type sep)) "Expected (typedef Name: type)" *form*)
   (str "typedef " (declaration (first (types/typed-names *form* [id sep raw]))) ";\n"))
 
 (defn forward [arg sep type & args]
   (check (and (= :clothe/type sep) (or (empty? args) (and (= 1 (count args)) (vector? (first args)))))
-         "Expected (declare name : type) with an optional parameter vector" *form*)
+         "Expected (declare name: type) with an optional parameter vector" *form*)
   (let [decl (if-let [params (first args)]
                (let [[f params] (types/callable-signature arg type params)]
                  (check (= (count params) (count (set (map identifier params)))) "Duplicate parameter" *form*)
@@ -823,7 +823,7 @@ Global declarations return the names they introduce along with the generated tex
 
 ```clojure input
 ;; input
-(def :static count : int 0)
+(def :static count: int 0)
 (def mask 0xFFu)
 (def scale 2f)
 ```
@@ -864,7 +864,7 @@ Fields are local to their structure. Enum constants enter the surrounding scope.
 
 ```clojure input
 ;; input
-(defstruct Point [x y : float])
+(defstruct Point [x y: float])
 (enum Left [Right 2])
 ```
 
@@ -885,7 +885,7 @@ enum { Left, Right = 2 };
         alias (types/typedef-name spec)
         tag (or alias spec)]
     (check (and (simple-symbol? tag) (vector? fields) (seq fields))
-           "Expected (defstruct name [field : type ...])" *form*)
+           "Expected (defstruct name [field: type ...])" *form*)
     (let [members (types/typed-names *form* fields)]
       (check (apply distinct? (map identifier members)) "Duplicate struct field" *form*)
       (str (if alias "typedef struct" (str "struct " (identifier tag))) " {\n"
@@ -923,7 +923,7 @@ A native module may consist entirely of declarations. A constructor belongs on a
              "Use ^:dllimport on an external native function" x)
       (check (and constructors? (seq? form) (= 'defn (first form)) (identical? x (second form))
                   (= 'void (nth form 3 nil)) (= [] (nth form 4 nil)))
-             "Use ^:constructor on a native source function with signature : void []" x))))
+             "Use ^:constructor on a native source function with signature: void []" x))))
 
 (defn check-module [language decl forms]
   (check-metadata language [decl])

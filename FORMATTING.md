@@ -115,7 +115,7 @@ The labels start one column to the right of the receiver.
 Use `objc/deftype` when the fields and methods can stay together. Split
 the interface and implementation when an intervening declaration needs
 the fields. Indent methods two spaces, leave a blank line between them,
-and use symbols for definitions, as in `(count : NSUInteger [] ...)`.
+and use symbols for definitions, as in `(count: NSUInteger [] ...)`.
 Keep selector keywords for sends and selector literals.
 
 ## Clothe globals
@@ -133,39 +133,41 @@ its modifiers. Keep the native marker and capitalization.
 
 ```clojure
 @MainActor
-(defclass Canvas : NSView []
-  @objc (:override draw [_ rect : NSRect] (super.draw rect)))
+(defclass Canvas: NSView []
+  @objc (:override draw [_ rect: NSRect] (super.draw rect)))
 
 @(available iOS 17.0 *) @discardableResult
 (defn ready [-> Bool] true)
 ```
 
 In Metal, place binding attributes after the complete parameter or field
-type, as in `cube : <texturecube float> #[(texture 0)]`.
+type, as in `cube: <texturecube float> #[(texture 0)]`.
 
 Write Swift tuple types as `(Int, String)`. Write a closure parameter as
-`handler : @escaping @Sendable (fn [Int -> Void])`. Leave argument labels
+`handler: @escaping @Sendable (fn [Int -> Void])`. Leave argument labels
 before the parameter name. Put a Swift default value after the type,
-as in `failed : Bool = false`.
+as in `failed: Bool = false`.
 
 ## Clothe syntax vectors
 
 Use `def` at module scope and `var` for local storage. Fields and parameters
 are implicit declarations in their vectors.
 
-Adjacent fields, parameters and uninitialized variables can share a type,
-as in `[x y : float, n : int]`. Keep a name with its own initializer,
+Attach the colon to the declared name and put a space before the type.
+Adjacent fields, parameters and uninitialized variables can share a type.
+In `[a b c: float, n: int]`, all three names before the first colon are
+`float`. Keep a name with its own initializer,
 argument label or attribute separate.
 
 Put commas between complete declarations in a vector. Include the initializer
-or default before the comma, as in `[n : Int = 1, ready : Bool = false]`.
-In Swift, keep the result after the parameters as in `[x : Int = 2 -> Int]`.
+or default before the comma, as in `[n: Int = 1, ready: Bool = false]`.
+In Swift, keep the result after the parameters as in `[x: Int = 2 -> Int]`.
 Separate a typed loop index from its bound with a comma. Standalone
 declarations take the initializer directly after the type.
 
 ```clojure
-(defn visit-all : void [values : [(const float) 3], count : int]
-  (dotimes [i : int, count]
+(defn visit-all: void [values: [(const float) 3], count: int]
+  (dotimes [i: int, count]
     (visit (get values i))))
 ```
 
@@ -182,8 +184,9 @@ count as whitespace. Use them deliberately in these contexts.
 
 ## Clothe type markers
 
-Introduce the type DSL with `:`. This includes aliases, casts, bridges
-and initializers, as in `(init : Position x y z)`. Once inside a type,
+Introduce the type DSL with `:`. Attach it to a name in declarations and
+aliases. Keep it separate for casts, bridges and initializers, as in
+`(cast x : float)` and `(init : Position x y z)`. Once inside a type,
 write its nested constructors and arguments without repeating the marker.
 Put a function’s return type immediately after its name, before any options
 and the parameter vector. Anonymous blocks and lambdas put it after the form
@@ -193,8 +196,8 @@ in the [design notes](LANGUAGE.md#type-markers).
 
 Prefer the structured type DSL when it already expresses a type clearly.
 Use a quoted native spelling for target-specific qualifiers, as in
-`(def uv : "in vec2")`. Keep dimensions in the array vector, as in
-`(def colors : ["uniform vec4" 8])`.
+`(def uv: "in vec2")`. Keep dimensions in the array vector, as in
+`(def colors: ["uniform vec4" 8])`.
 
 Use `bool` directly for native Boolean values, including callback signatures
 and pointers. Write `int` when the host requires an integer flag.
@@ -235,13 +238,13 @@ with `:` in C-family declarations. Swift uses `->` in its signature vector.
 Keep the shorter spelling when depth is equal, including `float*`,
 `char**`, `[float 4 2]` and `(* (fn void [int]))`. Apply the rule inside
 callback signatures, casts and template arguments too. Keep the comma
-after the entire annotation, as in `[p : (> char const *), n : int]`.
+after the entire annotation, as in `[p: (> char const *), n: int]`.
 
 Prefer attached suffixes wherever allowed, either as the entire type
 or as the base of a type thread. Write `float*`, `char**`, `Frame&` and
 `(> float* const [2])`. Keep nested constructors and later steps explicit.
 Write `[(* float) 2]` and `(> float const *)`. Use `:` before an alias’s
-type too, as in `(using TextureSlot : void*)` and `(typedef Byte : uint8_t)`.
+type too, as in `(using TextureSlot: void*)` and `(typedef Byte: uint8_t)`.
 
 ## Clothe array types
 

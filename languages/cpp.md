@@ -58,7 +58,7 @@ Reserve `id` and the `objc` namespace for Objective-C forms so that a missing ow
 
 ```clojure input
 ;; input
-(using Rows : <std::array <Box int> 2>)
+(using Rows: <std::array <Box int> 2>)
 ```
 
 ```cpp output
@@ -116,7 +116,7 @@ A reference can bind a parameter or a local variable. The suffix `View&` expands
 
 ```clojure input
 ;; input
-(declare draw : void [v : View&])
+(declare draw: void [v: View&])
 ```
 
 ```cpp output
@@ -140,7 +140,7 @@ A C++ alias puts the name before the type. Nested namespaces contain their own m
 
 ```clojure input
 ;; input
-(using Count : unsigned)
+(using Count: unsigned)
 ```
 
 ```cpp output
@@ -151,7 +151,7 @@ using Count = unsigned;
 ```clojure implementation
 ;; implementation
 (defn using-type [id sep raw]
-  (check (and (simple-symbol? id) (= :clothe/type sep)) "Expected (using Name : type)" *form*)
+  (check (and (simple-symbol? id) (= :clothe/type sep)) "Expected (using Name: type)" *form*)
   (str "using " (identifier id) " = " (cpp-type-id (types/expand-type raw)) ";\n"))
 
 (defn members [form]
@@ -168,7 +168,7 @@ and Objective-C blocks have their own return rules.
 
 ```clojure input
 ;; input
-(defn events : Stream []
+(defn events: Stream []
   (await (ready))
   (yield 42))
 ```
@@ -215,7 +215,7 @@ new Point<float>(x, y)
 
 ```clojure input expression
 ;; input expression
-(cpp/lambda : int [x : int] (+ x 1))
+(cpp/lambda : int [x: int] (+ x 1))
 ```
 
 ```cpp output

@@ -25,10 +25,10 @@ for (i = 0; i <= 8; ++i) for (j = 0; j <= 4; ++j) {
 
 ```clojure
 (dotimes [i 9 j 5]
-  (var cx : double (* limit-x (- (/ i 4.0) 1.0)))
-  (var cy : double (* limit-y (- (/ j 2.0) 1.0)))
+  (var cx: double (* limit-x (- (/ i 4.0) 1.0)))
+  (var cy: double (* limit-y (- (/ j 2.0) 1.0)))
   (flex-projection-ray cx cy &projection r)
-  (var error : double (flex-ray-error r target))
+  (var error: double (flex-ray-error r target))
   (when (< error best)
     (set! best error)
     (set! x cx)
@@ -62,7 +62,7 @@ if(!rgb[3]) for(int i=0;i<32768;i++) {
 [Clothe](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Grade.h.clo), with the helper shown first
 
 ```clojure
-(defn ramp : int [level : int]
+(defn ramp: int [level: int]
   (quot (+ (* level 255) 15) 31))
 
 (when (not (get rgb 3))
@@ -92,7 +92,7 @@ static inline float reference_board_dot(const float a[3], const float b[3])
 [Clothe](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/billboard.h.clo)
 
 ```clojure
-(defn flex-board-dot : float [a : [(const float) 3], b : [(const float) 3]]
+(defn flex-board-dot: float [a: [(const float) 3], b: [(const float) 3]]
   (+ (* (get a 0) (get b 0))
      (* (get a 1) (get b 1))
      (* (get a 2) (get b 2))))

@@ -165,17 +165,30 @@
       [])))
 
 (defn read-forms [languages source output]
-  (let [next-token (scanner source)
+  (let [scan (scanner source)
+        pending (volatile! nil)
         ;; Internal symbols can only be introduced by their reader forms.
         reserved (into {} (mapcat :reader-errors (vals languages)))]
     (letfn [(language [kind] (or (languages kind) {:id kind}))
+            ;; Split name: where type markers are legal, even on a metadata target.
+            ;; Keep the name and the colon's source spans disjoint.
+            (next-token [kind & [mode]]
+              (if-let [token @pending]
+                (do (vreset! pending nil) token)
+                (when-let [[text loc :as token] (scan mode)]
+                  (if (and (string? text) (str/ends-with? text ":")
+                           (:typed? (language kind)) (re-matches #"[A-Za-z_][\w.?!-]*:" text))
+                    (let [col (dec (:end-col loc))]
+                      (vreset! pending [":" (assoc loc :col col)])
+                      [(subs text 0 (dec (count text))) (assoc loc :end-col col)])
+                    token))))
             (form [kind [text loc] & [read-atom]]
               (cond
                 (closing text) (group kind text loc)
                 (and (str/starts-with? text "\"") (str/ends-with? text "\\("))
                 (interpolate kind text loc)
                 (get-in (language kind) [:prefixes text])
-                (let [token (next-token)]
+                (let [token (next-token kind)]
                   (when-not token (fail loc (str "Expected a form after " text)))
                   (let [value (form kind token)
                         op (get-in (language kind) [:prefixes text])]
@@ -190,12 +203,12 @@
                 (re-find #"^[@L]\"" text)
                 (read-extension (language kind) (subs text 0 2) (string-value (subs text 1) loc) loc)
                 (= text "^")
-                (let [token (next-token)
+                (let [token (next-token kind)
                       annotation (when token (form kind token))
                       validate (:metadata (language kind))
                       attrs (if validate (validate annotation loc)
                                 (fail loc (str "Metadata is unavailable in " kind)))
-                      [name end :as target] (next-token)
+                      [name end :as target] (next-token kind)
                       accepts? (:metadata-target? (language kind))
                       x (when target
                           (if accepts? (form kind target)
@@ -216,7 +229,7 @@
                                     (span loc end))
                     (let [literal (string-value (str (subs part 0 (- (count part) 2)) "\"") loc)
                           items (group kind "(" end)
-                          [tail end] (next-token :string)]
+                          [tail end] (scan :string)]
                       (when-not (seq items) (fail loc "Expected an interpolation expression"))
                       (when-not tail (fail loc "Unclosed interpolated string"))
                       (recur (str "\"" tail) end
@@ -231,19 +244,18 @@
                     comma (get-in (language kind) [:readers :group-commas open])
                     mode (if comma :commas (= open :generic))]
                 (loop [items []]
-                  (let [[text loc :as token] (next-token mode)]
+                  ;; A branch value uses the dialect of its preceding output key.
+                  (let [branch? (and (#{"#?(" "#?@("} open) (odd? (count items)))
+                        child (if branch? (peek items) kind)
+                        [text loc :as token] (next-token child mode)]
                     (cond
                       (nil? token) (fail start (str "Unclosed " (if (= open :generic) "<" open) ", expected " close))
                       (= text ",") (recur (conj items comma))
                       (= text close) (collection-value (language kind) open
                                                        (read-items (language kind) items) (span start loc))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))
-                      :else
-                      ;; Each branch value belongs to the immediately preceding output key.
-                      (let [branch? (and (#{"#?(" "#?@("} open) (odd? (count items)))
-                            child (if branch? (peek items) kind)]
-                        (recur (append-form child items token read-atom))))))))]
+                      :else (recur (append-form child items token read-atom)))))))]
       (loop [forms []]
-        (if-let [token (next-token)]
+        (if-let [token (next-token output)]
           (if (= output ::header) [(form output token)] (recur (append-form output forms token nil)))
           (read-items (language output) forms))))))

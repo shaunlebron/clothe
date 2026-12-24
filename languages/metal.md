@@ -52,9 +52,9 @@ for a flag and a call for an indexed binding. Groups keep their source order.
 
 ```clojure input
 ;; input
-(defn :fragment sampleColor : float4
-  [cube : <texturecube float> #[(texture 0)],
-   s : sampler #[(sampler 0)], pos : float4 #[position]]
+(defn :fragment sampleColor: float4
+  [cube: <texturecube float> #[(texture 0)],
+   s: sampler #[(sampler 0)], pos: float4 #[position]]
   (cube.sample s pos.xyz))
 ```
 
@@ -83,7 +83,7 @@ fragment float4 sampleColor(texturecube<float> cube [[texture(0)]], sampler s [[
         (let [i (- (count out) 3)
               target (get out i)]
           (when-not (and (simple-symbol? target) (= :clothe/type (get out (inc i))))
-            (reader/fail (meta item) "Place Metal attributes after name : type"))
+            (reader/fail (meta item) "Place Metal attributes after name: type"))
           (assoc out i (vary-meta target update ::bindings (fnil conj []) group)))
         (conj out item)))
     [] items))
@@ -118,7 +118,7 @@ Use `::` for a scoped value such as `filter::linear`. Method calls reuse [C's in
 ```clojure input
 ;; input
 (using-namespace metal)
-(defn one : int [] 1)
+(defn one: int [] 1)
 ```
 
 ```cpp output

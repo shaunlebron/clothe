@@ -174,8 +174,10 @@
   (let [source "(def item #?(:js {x y z} :py {x y} :lua {x y}))"
         emit #(compiler/compile-source (compiler/dialect %1) %2)]
     (assert (= "let item = { x, y, z };\n" (emit :js source)))
+    (assert (= "let item = { a: 1, b: 2, \"c\": 3, [key]: 4, value };\n"
+               (emit :js "(def item {:a 1 :b 2 \"c\" 3 [key] 4 value})")))
     (assert (= "let a = [1, , 3];\n"
-               (emit :js "#?(:js (def a [1, , 3]) :cs (defclass X [xs : [int,,]]))")
+               (emit :js "#?(:js (def a [1, , 3]) :cs (defclass X [xs: [int,,]]))")
                (emit :js "(def a [1,,3,])")))
     (assert (= "let a = [, ,];\n" (emit :js "(def a [,,])")))
     (assert (= "item = {x: y}\n" (emit :py source)))
@@ -287,7 +289,7 @@
     (doseq [kind (keys runtimes)
             bad (cond-> ["(var n 1)"
                          "(defn foo [x] (let [a x] (visit a) a))" "(defn foo [] (doseq [x] (run)))"
-                         "(defn foo [] (dotimes [i : int 3] (run)))" "(defn bad [] (set! 3 4))"
+                         "(defn foo [] (dotimes [i: int 3] (run)))" "(defn bad [] (set! 3 4))"
                          "(defn bad [] (get-in x [->field]))"
                          (case kind
                            :lua "(defn bad [] (await (run)))"

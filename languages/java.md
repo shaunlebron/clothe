@@ -168,7 +168,7 @@ begins. This replaces the old `:body` marker.
 ;; input expression
 (new-proxy Runnable []
   @Override
-  (:public run : void [] (flush)))
+  (:public run: void [] (flush)))
 ```
 
 ```java output
@@ -280,7 +280,7 @@ an initializer, test and step. Use `nil` for an omitted clause.
 
 ```clojure input statement
 ;; input statement
-(doseq [item : String, items :when (not= item nil)]
+(doseq [item: String, items :when (not= item nil)]
   (sink.accept item))
 ```
 
@@ -300,7 +300,7 @@ Use a resource vector after `try` to close resources automatically.
 
 ```clojure input statement
 ;; input statement
-(try [in : InputStream (open file)]
+(try [in: InputStream (open file)]
   (return (in.read))
   (catch IOException e (throw (new RuntimeException e))))
 ```
@@ -358,7 +358,7 @@ try (InputStream in = open(file)) {
     (check (or (empty? tail) (and (= 1 (count tail)) (seq? (first tail)) (= 'finally (ffirst tail))))
            "Expected finally after catches" *form*)
     (str "try " (when resource
-                  (do (check (= 4 (count resource)) "Expected [name : Type initializer]" resource)
+                  (do (check (= 4 (count resource)) "Expected [name: Type initializer]" resource)
                       (str "(" (local resource " = ") ") ")))
          (body main)
          (apply str (for [[_ t n & xs] catches]
@@ -399,12 +399,12 @@ Nested types use the same forms as top-level types.
 ```clojure input
 ;; input
 (defclass :public :final Meter :implements [Runnable]
-  [:private :final scale : double
-   :private value : double = 0.0]
-  (:public Meter [scale : double]
+  [:private :final scale: double
+   :private value: double = 0.0]
+  (:public Meter [scale: double]
     (set! this.scale scale))
   @Override
-  (:public run : void []
+  (:public run: void []
     (*= value scale)))
 ```
 
@@ -481,7 +481,7 @@ The package, if present, goes first. Use `:static` before a static import.
 (package demo)
 (import java.io.IOException)
 (definterface Source
-  (read : int [] :throws [IOException]))
+  (read: int [] :throws [IOException]))
 ```
 
 ```java output

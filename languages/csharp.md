@@ -1,7 +1,7 @@
 # C#
 
 C# modules use `:cs`. Fields live in vectors, methods and nested types stay
-in source order, and locals use `var`. Use `(const n : int 3)` for a typed
+in source order, and locals use `var`. Use `(const n: int 3)` for a typed
 compile-time constant.
 The return type follows the method name.
 
@@ -108,9 +108,9 @@ In array types, each comma adds a dimension. Nest vectors for jagged arrays.
 ```clojure input
 ;; input
 (defclass Sample
-  [:readonly width height : int, pixels : [float,,]]
+  [:readonly width height: int, pixels: [float,,]]
   #[(DllImport "Camera")]
-  (:static :extern Read : void [#[In] data : [byte], frame : (out Frame)]))
+  (:static :extern Read: void [#[In] data: [byte], frame: (out Frame)]))
 ```
 ```csharp output
 // output
@@ -148,7 +148,7 @@ class Sample {
             [names [marker t & more]] (split-with symbol? tail)
             init? (= '= (first more))
             prefix (modifiers mods)]
-        (check (and (seq names) (= marker :clothe/type) t) "Expected name : Type" xs)
+        (check (and (seq names) (= marker :clothe/type) t) "Expected name: Type" xs)
         (if field?
           (check (not-any? #{:this :scoped :params} mods) "Invalid field modifier" mods)
           (check (every? #{:this :scoped :params} mods) "Invalid parameter modifier" mods))
@@ -188,7 +188,7 @@ The parentheses around a query let the next call operate on the whole result.
 
 ```clojure input expression
 ;; input expression
-(-> (for [n : int, values :when (> n 0)] (* n n))
+(-> (for [n: int, values :when (> n 0)] (* n n))
     (call .ToArray))
 ```
 ```csharp output
@@ -376,7 +376,7 @@ A `doseq` binding can infer its type or specify one with `:`.
 ;; input statement
 (doseq [row rows
         :when row.Visible
-        item : Item, row.Items]
+        item: Item, row.Items]
   (Visit item))
 ```
 ```csharp output
@@ -439,7 +439,7 @@ yield return null;
 
 (def statements
   {'const (fn [x sep t value]
-            (check (= :clothe/type sep) "Expected name : type value" *form*)
+            (check (= :clothe/type sep) "Expected name: type value" *form*)
             (str "const " (local [x sep t value] " = ") ";"))
    'var (fn [& xs] (str (local xs " = ") ";"))
    'return (fn ([] "return;") ([x] (str "return " (expr x) ";")))
@@ -472,14 +472,14 @@ yield return null;
 A property accepts a getter expression alone or explicit `:get` and `:set`
 clauses. A method starts with its modifiers or its name. Methods marked
 `:abstract` or `:extern` end in a semicolon and cannot have a body.
-Use `(declare :partial BeforeFaces : void [])` for a partial declaration.
-The matching `(:partial BeforeFaces : void [])` has an empty implementation.
+Use `(declare :partial BeforeFaces: void [])` for a partial declaration.
+The matching `(:partial BeforeFaces: void [])` has an empty implementation.
 
 ```clojure input
 ;; input
 (defclass Camera
-  (prop :public Enabled : bool :get player.enabled :set (set! player.enabled value))
-  (:public Draw : void [frame : (ref-readonly Frame)] (Render frame)))
+  (prop :public Enabled: bool :get player.enabled :set (set! player.enabled value))
+  (:public Draw: void [frame: (ref-readonly Frame)] (Render frame)))
 ```
 ```csharp output
 // output
@@ -495,7 +495,7 @@ class Camera {
 ;; implementation
 (defn signature [xs]
   (let [[mods [n marker t & more]] (split-with #(and (keyword? %) (not= :clothe/type %)) xs)]
-    (check (= marker :clothe/type) "Expected name : Type" xs)
+    (check (= marker :clothe/type) "Expected name: Type" xs)
     [(str (modifiers mods) (type-name t) " " (identifier n)) more mods]))
 
 (defn property [xs]
@@ -532,7 +532,7 @@ class Camera {
 
 ```clojure input
 ;; input
-(cs/namespace UnityFlex (defstruct Frame [:internal degrees pitch blend : float]))
+(cs/namespace UnityFlex (defstruct Frame [:internal degrees pitch blend: float]))
 ```
 ```csharp output
 // output

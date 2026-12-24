@@ -7,9 +7,9 @@
    "metal" "Metal", "glsl" "GLSL"})
 
 @(objc PreviewViewController)
-(defclass :final PreviewViewController : NSViewController QLPreviewingController
-  [titleLabel : NSTextField = (NSTextField :labelWithString ""),
-   editor : NSTextView = (NSTextView)]
+(defclass :final PreviewViewController: NSViewController QLPreviewingController
+  [titleLabel: NSTextField = (NSTextField :labelWithString ""),
+   editor: NSTextView = (NSTextView)]
 
   (:override loadView []
     (set! view (NSView :frame (NSRect :x 0 :y 0 :width 880 :height 640)))
@@ -39,7 +39,7 @@
     (set! scroll.documentView editor)
     (view.addSubview scroll))
 
-  (preparePreviewOfFile [:at url : URL, :completionHandler handler : @escaping (fn [Error? -> Void])]
+  (preparePreviewOfFile [:at url: URL, :completionHandler handler: @escaping (fn [Error? -> Void])]
     (set! _ view)
     (guard :let [file (try? (FileHandle :forReadingFrom url))]
            :else (handler (CocoaError .fileReadUnknown)) (return))

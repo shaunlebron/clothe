@@ -3,19 +3,19 @@
 
 (defstruct Cross
   [:var titleHalf titleY beamHalf beamY
-        footHalf footLeftY footRightY footThick : CGFloat,
-   :static height : CGFloat = 10,
-   :static large : Cross =
+        footHalf footLeftY footRightY footThick: CGFloat,
+   :static height: CGFloat = 10,
+   :static large: Cross =
      (Cross :titleHalf 1.5 :titleY 8 :beamHalf 2.5 :beamY 6
             :footHalf 1.5 :footLeftY 3 :footRightY 1.5 :footThick 1),
-   :static small : Cross =
+   :static small: Cross =
      (Cross :titleHalf 1.875 :titleY 7.9375 :beamHalf 3.75 :beamY 5.75
             :footHalf 1.875 :footLeftY 3.53125 :footRightY 2.21875 :footThick 1.06)]
 
-  (:static at [height : CGFloat -> Cross]
+  (:static at [height: CGFloat -> Cross]
     (let x (min (max (/ (log (/ height 16)) (log (/ 96 16))) 0) 1))
     (let t (* x x (- 3 (* 2 x))))
-    (let mix (fn [a : CGFloat, b : CGFloat -> CGFloat]
+    (let mix (fn [a: CGFloat, b: CGFloat -> CGFloat]
                (+ a (* (- b a) t))))
     (let s small)
     (let l large)
@@ -24,7 +24,7 @@
            :footHalf (mix s.footHalf l.footHalf) :footLeftY (mix s.footLeftY l.footLeftY)
            :footRightY (mix s.footRightY l.footRightY) :footThick (mix s.footThick l.footThick)))
 
-  (prop width : CGFloat (* 2 beamHalf))
+  (prop width: CGFloat (* 2 beamHalf))
 
   (path [-> NSBezierPath]
     (let mid beamHalf)
@@ -40,16 +40,16 @@
     (path.close)
     path))
 
-(defclass Backdrop : NSView
-  [:var drawContent : (fn [CGContext -> Void]) = (fn [_] (return))]
+(defclass Backdrop: NSView
+  [:var drawContent: (fn [CGContext -> Void]) = (fn [_] (return))]
 
-  @objc (:override draw [_ dirtyRect : NSRect]
+  @objc (:override draw [_ dirtyRect: NSRect]
     (guard :let [ctx NSGraphicsContext.current?.cgContext] :else (return))
     (drawContent ctx)))
 
 @MainActor
-(defclass StatusTarget : NSObject []
-  @objc (choosePrayer [_ sender : NSMenuItem] (print sender.title)))
+(defclass StatusTarget: NSObject []
+  @objc (choosePrayer [_ sender: NSMenuItem] (print sender.title)))
 
 (def action (selector StatusTarget/choosePrayer [_]))
 (precondition (= (NSStringFromSelector action) "choosePrayer:"))

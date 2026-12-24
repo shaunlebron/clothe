@@ -41,10 +41,10 @@ A protocol narrows an object type. ARC ownership qualifies storage or the object
 
 ```clojure input
 ;; input
-(typedef Texture : <id MTLTexture>)
-(typedef Names : (* <NSArray NSString*>))
-(def :static owner : (objc/weak id))
-(typedef Slot : (> Texture objc/strong *))
+(typedef Texture: <id MTLTexture>)
+(typedef Names: (* <NSArray NSString*>))
+(def :static owner: (objc/weak id))
+(typedef Slot: (> Texture objc/strong *))
 ```
 
 ```objective-c output
@@ -117,7 +117,7 @@ A message pairs each label with a value. A selector uses underscores to mark the
 (defn check-method [[label sep result args & body :as form]]
   (check (and (simple-symbol? label) (objc-label? (keyword label)) (= :clothe/type sep) (vector? args)
               (#{0 3} (count args)) (seq body))
-         "Expected (selector : result [optional argument] body ...)" form))
+         "Expected (selector: result [optional argument] body ...)" form))
 
 (defn message-parts [[op & args :as form]]
   (let [selector? (= op 'objc/selector)
@@ -153,8 +153,8 @@ A single definition puts the public fields in the interface and the methods in t
 
 ```clojure input
 ;; input
-(objc/deftype Counter : NSObject [number : int]
-  (count : int [] number))
+(objc/deftype Counter: NSObject [number: int]
+  (count: int [] number))
 ```
 
 ```objective-c output
@@ -184,7 +184,7 @@ A single definition puts the public fields in the interface and the methods in t
 (defn interface [class sep base fields]
   (check (and (simple-symbol? class)
               (= :clothe/type sep) (simple-symbol? base) (vector? fields) (seq fields))
-         "Expected (objc/interface Name : Base [public fields])" *form*)
+         "Expected (objc/interface Name: Base [public fields])" *form*)
   (let [members (typed-names *form* fields)]
     (check (apply distinct? (map identifier members)) "Duplicate instance variable" *form*)
     (str "@interface " (identifier class) " : " (identifier base) " {\n@public\n"
