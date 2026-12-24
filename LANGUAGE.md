@@ -71,6 +71,12 @@ in the target environment.
   a collection or generator. [C#](lang/csharp.md) uses LINQ. This is
   why Clothe distinguishes `for` from a loop run for its effects.
 
+**Open question.** Shaun found the comma in `[n: int, values]` awkward
+and considered `[n: int :in values]` for `doseq` and comprehensions across
+dialects. The compiler would accept either spelling, with the formatting
+guide calling for `:in` only on typed bindings. Shaun is still weighing
+the change. For now, keep the comma.
+
 ### Types and access
 
 [Sqwift’s syntax vectors][sq-types] build on Schema’s `:-`. Shaun proposed
