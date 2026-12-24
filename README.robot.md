@@ -453,7 +453,7 @@ example `(var counts: ["unsigned long" 4])`. Keep the spelling on one
 line. Leave the name, array bounds and semicolon outside the string.
 Use structured types for pointers and callbacks.
 Native locals use the same callback spelling as parameters and fields.
-For example, `(var :static start: (* (fn void [])))` stores a function
+For example, `(var :static start: (* (fn: void [])))` stores a function
 pointer without requiring a separate typedef.
 Clothe preserves quoted type spellings. GLSL rejects pointer and reference
 markers even in quoted types. Metal uses quoted spellings for address spaces,
@@ -508,12 +508,12 @@ Use `(<Box int> x)` for `Box<int>(x)`, `(<std::max int> a b)` for
 `std::max<int>(a, b)` and `(cpp/new <Box int> x)` for `new Box<int>(x)`.
 The caller is responsible for transferring or releasing ownership.
 
-For a native field or parameter, `pick: (* (fn (* int) [int int]))`
+For a native field or parameter, `pick: (* (fn: (* int) [int int]))`
 emits `int *(*pick)(int, int)`. The inner pointer belongs to the result.
-Use `[]` for no parameters, as in `start: (* (fn void []))`. Clothe emits
+Use `[]` for no parameters, as in `start: (* (fn: void []))`. Clothe emits
 `(void)` so C also checks the argument count. Keep variadic callbacks and
 custom calling conventions in native declarations. In C++ and Objective-C++,
-`(using Adjust: (* (fn int [int])))` gives the pointer type a name you can
+`(using Adjust: (* (fn: int [int])))` gives the pointer type a name you can
 reuse in storage declarations and casts.
 
 Use `(using Points: <std::vector float>)` to emit
@@ -526,7 +526,7 @@ Use `bool`, `bool*` and `[bool 4]` for native Boolean data. Write
 header. Both C and GLSL receive `bool`. Use `int` for an integer flag or
 a host function declared to return `int`.
 
-At file scope, `(typedef EndFrame: (* (fn void [])))` declares
+At file scope, `(typedef EndFrame: (* (fn: void [])))` declares
 `typedef void (*EndFrame)(void);`. Use the alias directly.
 For example, `EndFrame*` points to a slot containing that callback. See the [film capture
 helper](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/film/capture/capture.m.clo) for C callbacks and Metal protocols.

@@ -454,10 +454,10 @@ int main() { update(); return shared::scale != 3.5; }")
     ;; declarators independently. Expression threading still adds one.
     (let [emit #(compiler/emit :cpp (read-forms %) {})
           fields ["(> float * const [2])" "(> float const * [2])"
-                  "(> float [4 2] *)" "(> char const **)" "(> (fn void [int]) *)"
+                  "(> float [4 2] *)" "(> char const **)" "(> (fn: void [int]) *)"
                   "(> (std::vector int) *)" "(> Item const *)"]
           nested ["[(const (* float)) 2]" "[(* (const float)) 2]"
-                  "(* [float 4 2])" "(** (const char))" "(* (fn void [int]))"
+                  "(* [float 4 2])" "(** (const char))" "(* (fn: void [int]))"
                   "(* (std::vector int))" "(* (const Item))"]
           record #(str "(defstruct Test [" (str/join ", " (map (fn [n t] (str n " : " t))
                                                                '[fixed values rows names cb items item] %)) "])")
@@ -495,7 +495,7 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
                       (defstruct Slots [fixed: (> Count * const)
                                         input: (> Count const *)
                                         row: (> Count [2] * const)
-                                        cb: (> (fn int []) * const)])
+                                        cb: (> (fn: int []) * const)])
                       (defn copy: Count [source: (> (std::vector Count) const &)]
                         (var n: (const Count) (get source 0))
                         (const m: Count n) m)")]
@@ -662,7 +662,7 @@ int main(void) {
                   "(using Rows: (std::array Row 2))
                    (using Samples: (std::vector (* (const Sample))))
                    (using Item: Samples::value_type)
-                   (using Adjust: (* (fn int [int])))
+                   (using Adjust: (* (fn: int [int])))
                    (def :static slots: [(std::unique_ptr Sample) 2])
                    (def :static pairs: [<std::array <Box int> 2> 3])
                    (defn store: int [i: int]
@@ -1054,7 +1054,7 @@ int main(void) {
                         ["objective-c" "c11"] ["objective-c++" "c++17"]]]
       (let [host (fs/file dir "flag-host.c")
             decls (emit "" "(defstruct Packet [active: bool, next: char, bits: [bool 2]])
-                            (typedef Callback: (* (fn bool [bool])))
+                            (typedef Callback: (* (fn: bool [bool])))
                             (declare :extern flip: bool [x: bool])
                             (defn update: void [p: bool*, cb: Callback]
                               (set! *p (cb *p)))")]
@@ -1225,7 +1225,7 @@ int main(void) {
                  (emit "" "(defn f: void [x: [[float 3 4] 2]] (return))")))
       (assert (str/includes? (emit "" "(defn f: void [x: (array int 2)] (return))")
                              "array<int, 2> x")))
-    (let [aliases "(typedef EndFrame: (* (fn void [])))
+    (let [aliases "(typedef EndFrame: (* (fn: void [])))
                    (typedef FrameRow: [float 3])"
           code (emit "" aliases)]
       (assert (str/includes? code "typedef void (*EndFrame)(void);"))
@@ -1243,11 +1243,11 @@ int main(void) {
         (run {} "clang" "-x" lang (str "-std=" std) "-Wall" "-Werror" (str source) "-o" exe)
         (run {} exe)))
     (let [callbacks (emit "" "(defstruct Hooks
-                                [start: (* (fn void [])),
-                                 pick: (* (fn (* int) [int int]))])
-                              (defn dispatch: int [hooks: (> Hooks struct *), apply: (* (fn int [int]))]
-                                (var :static start: (* (fn void [])))
-                                (var transform: (* (fn int [int])) apply)
+                                [start: (* (fn: void [])),
+                                 pick: (* (fn: (* int) [int int]))])
+                              (defn dispatch: int [hooks: (> Hooks struct *), apply: (* (fn: int [int]))]
+                                (var :static start: (* (fn: void [])))
+                                (var transform: (* (fn: int [int])) apply)
                                 (set! start hooks->start)
                                 (start)
                                 (transform #*(hooks->pick 2 3)))")]
@@ -1323,17 +1323,18 @@ int main(void) {
                  "(defn f: void [] (var x: (objc/weak int) 1))"
                  "(defn f: void [] (var x: (objc/weak id id) obj))"
                  "(typedef Bad)"
-                 "(typedef Bad: (* (fn void [void])))"
+                 "(typedef Bad: (* (fn void [])))"
+                 "(typedef Bad: (* (fn: void [void])))"
                  "(typedef Bad: int float)"
                  "(defn f: int [a: [[int] 3]] 0)"
                  "(defn f: int [a: [[int 0] 3]] 0)"
                  "(defn f: void [x: void&] (return))"
                  "(defn f: void [x: (const void)] (return))"
                  "(defn f: void [] (var a: [[int 2] 1] [[1]]))"
-                 "(defn f: int [cb: (* (fn int [void]))] 0)"
-                 "(defn f: int [cb: (* (fn int int))] 0)"
-                 "(defn f: int [cb: (* (fn int [] extra))] 0)"
-                 "(defn f: int [cb: (fn int [])] 0)"
+                 "(defn f: int [cb: (* (fn: int [void]))] 0)"
+                 "(defn f: int [cb: (* (fn: int int))] 0)"
+                 "(defn f: int [cb: (* (fn: int [] extra))] 0)"
+                 "(defn f: int [cb: (fn: int [])] 0)"
                  "(defn f: (* [int 3]) [] 0)"
                  "(defn f: Pair [] (init Pair x y))"
                  "(defn f: Pair [] (init : Pair))"]]
@@ -1893,7 +1894,7 @@ int main(void) {
         emit compiler/compile-source
         local (fn [args] (str "(defn f: void [] (var p: " args ") (return))"))]
     ;; Pointers require the handler even when the enclosing type is an array.
-    (doseq [args ["int*" "int* q" "(* int)" "(> int *)" "(* (fn int []))"
+    (doseq [args ["int*" "int* q" "(* int)" "(> int *)" "(* (fn: int []))"
                   "[(* int) 2]" "(const (* int))"]]
       (assert (re-find #"\*(?:const )?p" (emit c (local args))) args)
       (doseq [language [glsl metal (assoc c :type-handlers (:type-handlers metal))]]

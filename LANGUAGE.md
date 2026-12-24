@@ -112,7 +112,7 @@ Shaun suggested combining adjacent stars as in C. Clothe accepts `(** char)`
 for the same type. We tried keyword constructors and preferred the lighter
 symbol spelling in signatures with several nested types.
 Clothe implements a subset of [jank’s DSL][jank-types]. For function pointers,
-`(* (fn int [int]))` follows jank’s pointer around a function type.
+`(* (fn: int [int]))` follows jank’s pointer around a function type.
 Unity’s [Metal interface](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unity/metal/FlexNative.mm.clo) keeps
 the slots in ABI order, including callbacks we never call. The return type
 and unnamed parameter types describe each slot without a separate typedef.
@@ -181,8 +181,10 @@ passes over data. We have no syntax attributed to Jolt so far.
 Shaun’s rule is to show `:` when switching from ordinary Clothe to the type
 DSL. Apply it to names, aliases, casts, bridges and initializers. In
 `(init : (struct flex-range) lo hi)`, the marker introduces one type.
-The remaining forms are expressions. Nested constructors, callback
-signatures and template arguments are already inside the type DSL.
+The remaining forms are expressions. Nested constructors and template arguments
+are already inside the type DSL. Function types keep the colon on `fn:`
+so the result annotation has the same spelling in a signature and an
+implementation. For example, `(* (fn: int [float]))` emits `int (*)(float)`.
 
 Track exceptions here and revisit them when the corresponding grammar
 changes or a new use makes the boundary hard to see.

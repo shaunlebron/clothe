@@ -297,7 +297,7 @@ An explicit type follows `:`. A literal can supply its own type, as in `(var wid
 
 ## Function signatures
 
-Adjacent parameters can share a type, as in `[x y: float]`. A callback type only lists the types.
+Adjacent parameters can share a type, as in `[x y: float]`. A callback type puts its result after `fn:` and lists only types in the vector.
 
 ```clojure implementation
 ;; implementation
@@ -309,13 +309,14 @@ Adjacent parameters can share a type, as in `[x y: float]`. A callback type only
       (assoc callback :const true))
     (when (and (pointer-form? t) (seq? (second t)) (= 'fn (first (second t))))
       (let [[op spec] t
-            [_ result params] spec
+            [_ marker result params & extra] spec
             native-type (fn [x]
                           (let [type (binding-type x)]
                             (check (and type (not (:element (:pointer type)))) "Invalid callback type" x)
                             type))]
-        (check (and (= 3 (count spec)) (vector? params) (not-any? #{'void} params))
-               "Expected (fn result [parameter-types]) with [] for no arguments" spec)
+        (check (and (= marker :clothe/type) (vector? params) (empty? extra)
+                    (not-any? #{'void} params))
+               "Expected (fn: result [parameter-types]) with [] for no arguments" spec)
         {:callback (name op) :result (native-type result) :params (mapv native-type params)}))))
 
 (defn typed-names [form args & [static?]]
@@ -358,7 +359,7 @@ Place the name inside a function pointer and before any array dimensions.
 ;; input
 (typedef Row: [float 4])
 (declare row: (* [float 4]))
-(declare visit: void [f: (* (fn int [float]))])
+(declare visit: void [f: (* (fn: int [float]))])
 ```
 
 ```c output

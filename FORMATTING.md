@@ -193,7 +193,8 @@ count as whitespace. Use them deliberately in these contexts.
 Introduce the type DSL with `:`. Attach it to a name in declarations and
 aliases. Keep it separate for casts, bridges and initializers, as in
 `(cast x : float)` and `(init : Position x y z)`. Once inside a type,
-write its nested constructors and arguments without repeating the marker.
+write nested constructors and arguments without repeating the marker.
+Keep the colon on `fn:` even inside a callback type, as in `(* (fn: int [float]))`.
 Put a function’s return type immediately after its name, before any options
 and the parameter vector. Anonymous blocks and lambdas put it after the form
 name, as in `(fn: void [] ...)`. Keep `[]` for zero parameters.
@@ -243,7 +244,7 @@ Use `<Name Arg ...>` for explicit generic arguments, including nested types
 such as `<std::vector <Box int>>`.
 
 Keep the shorter spelling when depth is equal, including `float*`,
-`char**`, `[float 4 2]` and `(* (fn void [int]))`. Apply the rule inside
+`char**`, `[float 4 2]` and `(* (fn: void [int]))`. Apply the rule inside
 callback signatures, casts and template arguments too. Keep the comma
 after the entire annotation, as in `[p: (> char const *), n: int]`.
 
