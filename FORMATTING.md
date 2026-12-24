@@ -137,7 +137,7 @@ its modifiers. Keep the native marker and capitalization.
   @objc (:override draw [_ rect: NSRect] (super.draw rect)))
 
 @(available iOS 17.0 *) @discardableResult
-(defn ready [-> Bool] true)
+(defn ready [] -> Bool true)
 ```
 
 In native C-family declarations, put `@(__attribute__ used noinline)` or
@@ -149,7 +149,7 @@ In Metal, place binding attributes after the complete parameter or field
 type, as in `cube: <texturecube float> #[(texture 0)]`.
 
 Write Swift tuple types as `(Int, String)`. Write a closure parameter as
-`handler: @escaping @Sendable (fn [Int -> Void])`. Leave argument labels
+`handler: @escaping @Sendable (fn [Int] -> Void)`. Leave argument labels
 before the parameter name. Put a Swift default value after the type,
 as in `failed: Bool = false`.
 
@@ -166,7 +166,7 @@ argument label or attribute separate.
 
 Put commas between complete declarations in a vector. Include the initializer
 or default before the comma, as in `[n: Int = 1, ready: Bool = false]`.
-In Swift, keep the result after the parameters as in `[x: Int = 2 -> Int]`.
+In Swift, keep the result after the parameter vector as in `[x: Int = 2] -> Int`.
 Separate a typed loop index from its bound with a comma. Standalone
 declarations take the initializer directly after the type.
 
@@ -238,7 +238,7 @@ Use `typedef` only when declaring an alias.
 
 Use `<Name Arg ...>` for explicit generic arguments, including nested types
 such as `<std::vector <Box int>>`. Keep return types after the function name
-with `:` in C-family declarations. Swift uses `->` in its signature vector.
+with `:` in C-family declarations. Swift uses `->` after its parameter vector.
 
 Keep the shorter spelling when depth is equal, including `float*`,
 `char**`, `[float 4 2]` and `(* (fn void [int]))`. Apply the rule inside

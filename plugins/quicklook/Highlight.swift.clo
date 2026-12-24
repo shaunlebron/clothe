@@ -1,7 +1,7 @@
 (import AppKit)
 
 ;; System accents need more contrast against a light text background.
-(defn accent [_ color: NSColor -> NSColor]
+(defn accent [_ color: NSColor] -> NSColor
   (NSColor :name nil :dynamicProvider
     (fn [appearance]
       (if (= (appearance.bestMatch :from [.darkAqua .aqua]) .darkAqua)
@@ -12,7 +12,7 @@
   {"Declaration" .systemPurple, "Control" .systemPurple, "Builtin" .systemBlue
    "Type" .systemTeal, "Constant" .systemIndigo, "Modifier" .systemPurple})
 
-(defn vocabulary [_ words: String -> {String NSColor}]
+(defn vocabulary [_ words: String] -> {String NSColor}
   (var result: {String NSColor} {})
   (doseq [line (words.components :separatedBy CharacterSet.newlines)]
     (let fields (line.components :separatedBy " "))
@@ -31,7 +31,7 @@
        "|[+-]?[0-9][0-9_]*(?:\\.[0-9_]+)?(?:[eE][+-]?[0-9]+)?\\b"
        "|[?!]?\\.\\w*|(?:[^\\s,;\"()\\[\\]{}<>.?!-]++|[?!](?!\\.)|-(?!>))++"))))
 
-(defn ink [_ token: String, _ words: {String NSColor}, _ head: Bool -> NSColor]
+(defn ink [_ token: String, _ words: {String NSColor}, _ head: Bool] -> NSColor
   (when [:let [color (get words token)]] (return color))
   (cond
     (token.hasPrefix ";") .secondaryLabelColor
@@ -51,7 +51,7 @@
    NSColor.systemPink (accent .systemPink), NSColor.systemTeal (accent .systemTeal)
    NSColor.systemIndigo (accent .systemIndigo), NSColor.systemRed (accent .systemRed)})
 
-(defn highlight [_ source: String, _ words: {String NSColor} -> NSAttributedString]
+(defn highlight [_ source: String, _ words: {String NSColor}] -> NSAttributedString
   (let text (NSString :string source))
   (let result (NSMutableAttributedString :string source
                 :attributes {.font (NSFont.monospacedSystemFont :ofSize 14 :weight .regular)

@@ -1348,7 +1348,7 @@ int main(void) {
     (doseq [[kind dialect] (assoc compiler/dialects :swift swift)]
       (let [form (case kind
                    (:java :cs) "(defclass Foo (Run: void []\n ;; inside\n (work)))"
-                   :swift "(defn f [-> Int]\n ;; inside\n 1)"
+                   :swift "(defn f [] -> Int\n ;; inside\n 1)"
                    (:js :lua :py) "(defn f []\n ;; inside\n 1)"
                    "(defn f: int []\n ;; inside\n 1)")
             code (compiler/compile-source dialect (str ";; head\r\n" form " ; tail\n;; end"))]
@@ -2339,8 +2339,8 @@ int main(void) {
                    "(objc/interface Pair: NSObject [a: int, b: int])")
     (equivalent :swift "(defstruct Pair [:var x y: Int, a b: Float])"
                        "(defstruct Pair [^:var x: Int, ^:var y: Int, a: Float, b: Float])")
-    (equivalent :swift "(defn f [x y: Int, :by z: Int, -> Int] (+ x y z))"
-                       "(defn f [x: Int, y: Int, :by z: Int, -> Int] (+ x y z))")
+    (equivalent :swift "(defn f [x y: Int, :by z: Int] -> Int (+ x y z))"
+                       "(defn f [x: Int, y: Int, :by z: Int] -> Int (+ x y z))")
     (equivalent :swift "(defn f [] (var a b: int))"
                        "(defn f [] (var a: int) (var b: int))")
     (doseq [[kind source] [[:c "(defn f: void [a a: int] (return))"]

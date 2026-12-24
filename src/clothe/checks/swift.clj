@@ -14,12 +14,12 @@
    (def exhale: TimeInterval 6)
    (def rest: TimeInterval 1)
    (def breath (+ inhale hold exhale rest))
-   (defn inCurve [_ x: Double -> Double]
+   (defn inCurve [_ x: Double] -> Double
      (/ (- 1 (cos (* x .pi))) 2))
-   (defn outCurve [_ x: Double -> Double]
+   (defn outCurve [_ x: Double] -> Double
      (let k 3.0)
      (/ (- 1 (exp (* (- k) x))) (- 1 (exp (- k)))))
-   (defn lungs [:at time: TimeInterval -> Double]
+   (defn lungs [:at time: TimeInterval] -> Double
      (let t (- time (* breath (floor (/ time breath)))))
      (when (< t inhale) (return (inCurve (/ t inhale))))
      (when (< t (+ inhale hold)) (return 1))
@@ -28,24 +28,24 @@
 
 (def values
   "(deftypealias Words (:first String, :last String))
-   (defn countSteps [-> Int]
+   (defn countSteps [] -> Int
      (var n: Int 0)
      (repeat (set! n (+ n 1)) :while (< n 3))
      n)
    (def names: [Words] ['(\"one\" \"two\") (:first \"three\", :last \"four\")])
    @discardableResult
-   (defn greeting [_ key: String -> String]
+   (defn greeting [_ key: String] -> String
      (let table: {String Words} {\"pair\" (get names 0)})
      (let (a, b) (get-in table [key ! .self]))
      (+ a b))
-   (defn optional [_ maybe: \"(Int, Int)?\" -> Int]
+   (defn optional [_ maybe: \"(Int, Int)?\"] -> Int
      (if [:let [(tuple a b) maybe]] (+ a b) 0))
-   (defn length [_ text: String? -> Int]
+   (defn length [_ text: String?] -> Int
      (let upper (call text ?.uppercased))
      (?? (get upper ?.count) 0))
    (defn mutate [_ x: (inout Int)] (set! x (+ x 1)))
-   (defn register [_ handler: @escaping @Sendable (fn [(inout Int) :async :throws -> Void])])
-   (defn change [-> Int]
+   (defn register [_ handler: @escaping @Sendable (fn [(inout Int) :async :throws] -> Void)])
+   (defn change [] -> Int
      (let start 1)
      (var x start)
      (var y: Int 2)
@@ -56,47 +56,47 @@
 (def declarations
   "(defprotocol Named
      (prop name: String :get)
-     (describe [-> String]))
+     (describe [] -> String))
    (defclass Base []
-     (describe [-> String] \"base\"))
+     (describe [] -> String \"base\"))
    (defclass Child: Base Named [name: String]
      (init [name: String] (set! self.name name))
-     (:override describe [-> String] self.name))
-   (extension Cross (doubledWidth [-> CGFloat] (* width 2)))
+     (:override describe [] -> String self.name))
+   (extension Cross (doubledWidth [] -> CGFloat (* width 2)))
    (defenum Reply [:case empty :case missing :case (message. :code Int :text String)])
    (def reply: Reply (message. :code 200 :text \"OK\"))
    (defenum Line: String CaseIterable [:case off = \"Off\", :case text = \"Text\"])
-   (defn answer ([-> Int] 42) ([_ text: String -> String] text))
+   (defn answer ([] -> Int 42) ([_ text: String] -> String text))
    (def numbers [1 2 3])
    (def twice (numbers.map #(* % 2)))
    (def sorted (numbers.sorted :by #(> %1 %2)))
-   (def addOne (fn [x: Int -> Int] (+ x 1)))
+   (def addOne (fn [x: Int] -> Int (+ x 1)))
    (def upper (call [\"a\" \"b\"] .map (fn [s] (s.uppercased))))")
 
 (def queries
-  "(defn extract [_ item: Any -> String]
+  "(defn extract [_ item: Any] -> String
      (when [:case text: String item :when (not text.isEmpty)] (return text))
      \"missing\")
-   (defn parse [_ maybe: String? -> Int]
+   (defn parse [_ maybe: String?] -> Int
      (guard :let maybe [n (Int maybe)] :when (> n 0) :else (return 0))
      n)
-   (defn countOK [_ replies: [Reply] -> Int]
+   (defn countOK [_ replies: [Reply]] -> Int
      (var total 0)
      (doseq [:case (message. :code c :text text) replies :when (= c 200)]
        (set! total (+ total text.count)))
      total)
-   (defn code [_ r: Reply -> Int]
+   (defn code [_ r: Reply] -> Int
      (match r (message. c _) (return c) .empty, .missing (return 0)))
-   (defn classify [_ n: Int -> String]
+   (defn classify [_ n: Int] -> String
      (case n 0 (return \"zero\") 1, 2 (return \"small\") (return \"other\")))
-   (defn countdown [_ n: Int -> Int]
+   (defn countdown [_ n: Int] -> Int
      (var remaining n)
      (while [(> remaining 0) :when true] (set! remaining (- remaining 1)))
      remaining)
-   (defn invoke [_ key: String -> Int]
+   (defn invoke [_ key: String] -> Int
      (let handlers: \"[String: (Int) -> Int]\" {\"increment\" addOne})
      (?? (call-in handlers [key ?] 4) -1))
-   (defn firstValue [_ values: [Int] -> Int]
+   (defn firstValue [_ values: [Int]] -> Int
      (cond [:let [x values.first] :when (> x 1)] (return x)
            values.isEmpty (return 0)
            :else (return 1)))")
@@ -117,25 +117,25 @@
                     (spec/blocks path))]
     (assert cross)
     (let [emit #(compiler/compile-source swift %)
-          source "@(available iOS 17.0 *) @discardableResult (defn ready [-> Bool] true)"
+          source "@(available iOS 17.0 *) @discardableResult (defn ready [] -> Bool true)"
           [form] (reader/read-forms {:swift swift} source :swift)]
       (assert (= 'defn (first form)))
       (assert (= 2 (count (:clothe.swift/attributes (meta form)))))
       (assert (str/starts-with? (emit source) "@available(iOS 17.0, *) @discardableResult func ready() -> Bool"))
       (assert (= (emit "(defclass View [] @objc (:override draw [_ r: NSRect]))")
                  (emit "(defclass View [] (@objc :override draw [_ r: NSRect]))")))
-      (assert (str/includes? (emit "(defn f [_ cb: @(convention c) (fn [Int32 -> Void])])")
+      (assert (str/includes? (emit "(defn f [_ cb: @(convention c) (fn [Int32] -> Void)])")
                              "@convention(c) (Int32) -> Void"))
       (assert (str/includes? (emit "(defstruct X [@State :private :var n: Int = 0])")
                              "@State private var n: Int = 0"))
       (assert (= "struct Settings {\n  static let n: Int = limit\n  var enabled: Bool = false\n}\n"
                  (emit "(defstruct Settings [:static n: Int = limit, :var enabled: Bool = false])")))
       (assert (= "let f = { () -> Bool in return (1 == 1) }\n"
-                 (emit "(def f (fn [-> Bool] (= 1 1)))")))
+                 (emit "(def f (fn [] -> Bool (= 1 1)))")))
       (assert (= "let notify = { [unowned self, title] in self.update(title) }\n"
                  (emit "(def notify (fn :captures [[:unowned self] title] [] (self.update title)))")))
       (assert (= "let add = { [bias] (n: Int) -> Int in return (n + bias) }\n"
-                 (emit "(def add (fn :captures [bias] [n: Int -> Int] (+ n bias)))")))
+                 (emit "(def add (fn :captures [bias] [n: Int] -> Int (+ n bias)))")))
       (assert (str/includes? (emit "(defn f [:var x: (inout Int)])") "func f(var x: inout Int)"))
       (assert (= "let point = (x: f(a, b), y: g())\n"
                  (emit "(def point (:x (f a, b), :y (g)))")))
@@ -170,6 +170,10 @@
                      "(defstruct X [n: Int 1])" "(defstruct X [n: Int =])"
                      "(defstruct X [x y: Int = 1])" "(defenum X: Int [:case a 1])"
                      "(defenum X: Int [:case a =])" "(defn f [x :- Int := 2 :-> Int] x)"
+                     "(defn f [x: Int -> Bool] true)" "(defn f [] ->)"
+                     "(def f (fn [-> Bool] true))" "(def f (fn [] -> Bool))"
+                     "(deftypealias Bad (fn [Int -> Bool]))"
+                     "(defprotocol P (f [] -> Bool true))"
                      "(def f (fn [x: Int = 1] x))" "(defprotocol P (f [x: Int = 1]))"
                      "(def a (.read x))" "(def a (-> x .read))" "(def a (-> x (.take 2)))"
                      "(=== a)" "(!== a b c)" "(is x)" "(is x [Int Int])"
@@ -179,10 +183,10 @@
                      "(defn f [] (let [:var x 1] (print x)))"
                      "(defn f [] (let :var x 1))"
                      "(deftypealias Pair (Int Int))" "(defn f [x: (:a Int :b Int)])"
-                     "(defn f [-> [(Int Int)]] 1)" "@objc" "@(bad)"
+                     "(defn f [] -> [(Int Int)] 1)" "@objc" "@(bad)"
                      "(defn f [x: [(inout Int)]])" "(defn f [x: (consuming (borrowing Int))])"
-                     "(defn f [x: @autoclosure (fn [Int -> Int])])"
-                     "(deftypealias Bad @escaping (fn [Int -> Int]))"
+                     "(defn f [x: @autoclosure (fn [Int] -> Int)])"
+                     "(deftypealias Bad @escaping (fn [Int] -> Int))"
                      "(defn bad [x: @escaping Int])"
                      "(def f (fn [:name x: Int] x))" "(def a (call-in f [?]))"
                      "(def f #(+ % #(* % 2)))" "(def f #(print %&))"
@@ -192,7 +196,7 @@
                      "(def f (fn :captures [[:weak]] [] (run)))"
                      "(def f (fn :captures [[:strong self]] [] (run)))"
                      "(def f (fn :captures [[:weak self]] (run)))"
-                     "(defenum Bad [:case invalid :other x])" "(defclass A [] (init [-> Int] 1))"
+                     "(defenum Bad [:case invalid :other x])" "(defclass A [] (init [] -> Int 1))"
                      "(defn f [] (guard [ready] :else (return)))"
                      "(defn f [] (guard :let x))" "(defn f [] (when [:let :when ok] (print)))"
                      "(defn f [] (when [:case ^:var x y] (print)))"
@@ -212,21 +216,21 @@
                (compiler/compile-source swift
                  (str cross "\n"
                       "(defstruct Counter [:var value: Int])
-                       (defn scaled [_ h: CGFloat :by factor: CGFloat -> CGFloat]
+                       (defn scaled [_ h: CGFloat :by factor: CGFloat] -> CGFloat
                          (let c: Cross (Cross.at :height h))
                          (c.scaledWidth :by factor))"))
                (compiler/compile-source swift declarations)
                (compiler/compile-source swift queries)
                (compiler/compile-source swift
                  "(defclass Box []
-                    (watch [-> (fn [-> Bool])]
+                    (watch [] -> (fn [] -> Bool)
                       (fn :captures [[:weak self]] [] (not= self nil)))
                     ##(when (not false)
-                        (text [:for n: Int = (+ 1 2), enabled: Bool = false -> String]
+                        (text [:for n: Int = (+ 1 2), enabled: Bool = false] -> String
                           ##(if true
                               \"n=\\(n), next=\\(+ n 1), \\(enabled), \\(String \"ok\"), \\\\(literal)\"
                               \"other\"))))
-                  (defn checkBox [_ a: Box, _ b: Box, _ x: Any -> Bool]
+                  (defn checkBox [_ a: Box, _ b: Box, _ x: Any] -> Bool
                     (var valid false)
                     ##(when (and true (not false))
                         (set! valid (and (=== a a) (!== a b) (is x [Int]))))

@@ -39,7 +39,7 @@
     (set! scroll.documentView editor)
     (view.addSubview scroll))
 
-  (preparePreviewOfFile [:at url: URL, :completionHandler handler: @escaping (fn [Error? -> Void])]
+  (preparePreviewOfFile [:at url: URL, :completionHandler handler: @escaping (fn [Error?] -> Void)]
     (set! _ view)
     (guard :let [file (try? (FileHandle :forReadingFrom url))]
            :else (handler (CocoaError .fileReadUnknown)) (return))

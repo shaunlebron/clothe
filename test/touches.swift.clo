@@ -35,7 +35,7 @@
     (touchDelegate?.onTouch :event event :phase NSTouch.Phase.cancelled)))
 
 (defstruct TouchesView: NSViewRepresentable [:var touchDelegate: TouchDelegate]
-  (makeNSView [context: Context -> NSView]
+  (makeNSView [context: Context] -> NSView
     (let view (NSTouchesView))
     (set! view.touchDelegate touchDelegate)
     view)
