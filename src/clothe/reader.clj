@@ -242,6 +242,7 @@
               (let [close (closing open)
                     read-atom (get-in (language kind) [:readers :group-atoms open])
                     comma (get-in (language kind) [:readers :group-commas open])
+                    child-language (get-in (language kind) [:readers :child-language])
                     mode (if comma :commas (= open :generic))]
                 (loop [items []]
                   ;; A branch value uses the dialect of its preceding output key.
@@ -254,7 +255,9 @@
                       (= text close) (collection-value (language kind) open
                                                        (read-items (language kind) items) (span start loc))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))
-                      :else (recur (append-form child items token read-atom)))))))]
+                      :else
+                      (let [target (or (when child-language (child-language open items text)) child)]
+                        (recur (append-form target items token (when (= kind target) read-atom)))))))))]
       (loop [forms []]
         (if-let [token (next-token output)]
           (if (= output ::header) [(form output token)] (recur (append-form output forms token nil)))

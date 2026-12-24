@@ -21,7 +21,7 @@
            (throw (ex-info (str "Invalid call " head " with " (count args) " arguments") {:form form} e))
            (throw e)))))
 
-(declare reserved)
+(declare reserved dialect)
 
 (defn expr [x]
   (cond
@@ -68,7 +68,7 @@
 (def spec-files ["_common.md" "_c_types.md" "c.md" "cpp.md" "objc.md"
                  "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md" "csharp.md"
                  "java.md" "_scripts.md" "lua.md" "python.md" "javascript.md" "css.md"
-                 "_markup.md" "plist.md"])
+                 "_markup.md" "plist.md" "html.md"])
 
 (def dialects
   (into {} (for [file spec-files

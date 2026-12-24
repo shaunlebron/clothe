@@ -290,12 +290,13 @@
         (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
                           (case kind
                             (:plist :mobileconfig) (plist-source "{:Name \"Example\"}")
+                            :html "[:!DOCTYPE html] [:html [:body [:script (log 1)]]]"
                             :css "[:body {:margin 0}]"
                             (:lua :py :js) "(defn half-angle [x] (* x 0.5))"
                             (:java :cs) "(defclass Camera (HalfAngle: float [x: float] (return (* x 0.5f))))"
                             function)))
         ;; The multi-output fixture above already generated the C-family files.
-        (when (#{:lua :py :js :cs :java :css :plist :mobileconfig} kind) (assert (zero? (:exit (compile-file single)))))
+        (when (#{:lua :py :js :cs :java :css :html :plist :mobileconfig} kind) (assert (zero? (:exit (compile-file single)))))
         (let [result (compile-file single)]
           (assert (and (zero? (:exit result)) (empty? (:out result))) (select-keys result [:out :err])))))
     (doseq [ext ["c" "cpp" "m" "mm"]]
@@ -1387,6 +1388,7 @@ int main(void) {
                    (:java :cs) "(defclass Foo (Run: void []\n ;; inside\n (work)))"
                    :swift "(defn f: Int []\n ;; inside\n 1)"
                    (:plist :mobileconfig) (plist-source "[1\n ;; inside\n 2]")
+                   :html "[:body\n ;; inside\n [:br]]"
                    :css "[:body\n ;; inside\n {:margin 0}]"
                    (:js :lua :py) "(defn f []\n ;; inside\n 1)"
                    "(defn f: int []\n ;; inside\n 1)")
@@ -2074,7 +2076,7 @@ int main(void) {
         compile-one (fn [kind body]
                       (let [source (str "(ns example {:outputs [" kind "]}) (defn f: void [] " body ")")]
                         (:code (first (compiler/compile-module (compiler/read-module source) "example.clo" {})))))]
-    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :java :py :lua :js :css :plist :mobileconfig} (set (keys compiler/dialects))))
+    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :java :py :lua :js :css :html :plist :mobileconfig} (set (keys compiler/dialects))))
     ;; A new output gets its extension and directive syntax from the same language map.
     (let [extra (-> (compiler/dialect :c)
                     (assoc :id :extra)
@@ -2684,6 +2686,32 @@ int main(void) {
                  "(defclass X (F: void [] (yield :break 1)))"]]
       (assert (fails? #(emit bad)) bad))))
 
+(defn html-tests []
+  (let [compile-as #(compiler/compile-source (compiler/dialect %1) %2)
+        emit #(compile-as :html %)
+        css "[:.note {:color :red} [\"&:hover\" {:color :blue}]]"
+        js "(def xs [1, , 3]) (def options {xs :label \"go\"})"
+        page (str "[:style " css "] [:script {:type \"module\"} " js "] [:p {:id \"x\"} 42]")]
+    (assert (= (str "<style>\n" (compile-as :css css) "</style>\n"
+                    "<script type=\"module\">\n" (compile-as :js js) "</script>\n"
+                    "<p id=\"x\">42</p>\n")
+               (emit page)))
+    (let [branches (str "#?@(:html [" page "] :js [(log)])")]
+      (assert (= (emit page) (emit branches)))
+      (assert (= '[(log)] (read-forms branches :js))))
+    (assert (= "<style>\np {\n  color: red;\n}\n</style>\n<script>\nlog(2);\n</script>\n"
+               (emit "[:style #?(:css [:p {:color :red}])] [:script #?(:js (log 2))]")))
+    (assert (= "<img alt=\"&quot;&amp;&lt;\" width=\"10\">\n"
+               (emit "[:img {:alt \"\\\"&<\" :width 10}]")))
+    (assert (= "<script src=\"x.js\" defer></script>\n"
+               (emit "[:script {:src \"x.js\" :defer true}]")))
+    (doseq [bad ["[:!DOCTYPE xml]" "[:p] [:!DOCTYPE html]" "[:p [:!DOCTYPE html]]"
+                 "[:input \"oops\"]" "[:title [:b]]" "[:p {:id 1 \"ID\" 2}]" "[:p (log)]"
+                 "[:script {:type \"application/json\"} (log)]" "[:script \"a\" (log)]"
+                 "[:style \"</st\" \"yle>\"]" "[:script (log \"</ScRiPt >\")]"
+                 "[:script \"<!--\"]" "[:style [:p]] [:.note]" "[:script (log)] [:div {a}]"]]
+      (assert (fails? #(emit bad)) bad))))
+
 (defn css-tests []
   (let [emit #(compiler/compile-source (compiler/dialect :css) %)
         source "#?(:css [:.alert + :.alert {:margin-top \"1rem\"}] :js (def x 1))"]
@@ -2703,6 +2731,7 @@ int main(void) {
   (iteration-tests)
   (method-call-tests)
   (css-tests)
+  (html-tests)
   (plist-tests)
   (csharp-tests)
   (optional-access-tests dir)
