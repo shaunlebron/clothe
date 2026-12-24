@@ -27,16 +27,16 @@
      0)")
 
 (def values
-  "(deftypealias Words (tuple :first String :last String))
+  "(deftypealias Words (:first String, :last String))
    (defn countSteps [-> Int]
      (var n : Int 0)
      (repeat (set! n (+ n 1)) :while (< n 3))
      n)
-   (def names : [Words] ['(\"one\" \"two\") (tuple :first \"three\" :last \"four\")])
+   (def names : [Words] ['(\"one\" \"two\") (:first \"three\", :last \"four\")])
    @discardableResult
    (defn greeting [_ key : String -> String]
      (let table : {String Words} {\"pair\" (get names 0)})
-     (let (tuple a b) (get-in table [key ! .self]))
+     (let (a, b) (get-in table [key ! .self]))
      (+ a b))
    (defn optional [_ maybe : \"(Int, Int)?\" -> Int]
      (if [:let [(tuple a b) maybe]] (+ a b) 0))
@@ -137,11 +137,20 @@
       (assert (= "let add = { [bias] (n: Int) -> Int in return (n + bias) }\n"
                  (emit "(def add (fn :captures [bias] [n : Int -> Int] (+ n bias)))")))
       (assert (str/includes? (emit "(defn f [:var x : (inout Int)])") "func f(var x: inout Int)"))
+      (assert (= "let point = (x: f(a, b), y: g())\n"
+                 (emit "(def point (:x (f a, b), :y (g)))")))
+      (assert (= "let result = draw((x, y), color)\n"
+                 (emit "(def result (draw (x, y), color))")))
       (assert (= "typealias Pair = (Int, (x: Int, y: Int))\n"
+                 (emit "(deftypealias Pair (Int, (:x Int, :y Int)))")
                  (emit "(deftypealias Pair (tuple Int (tuple :x Int :y Int)))"))))
     (let [languages (assoc compiler/dialects :swift swift)
           read-as #(reader/read-forms languages %1 %2)
+          tuples "#?(:py (f, x) :swift (f, x) :lua (f, x))"
           source "#?(:c ##(when (defined FLAG) (draw)) :swift ##(when DEBUG (run #(+ % 1))))"]
+      (doseq [kind [:py :swift]]
+        (assert (= '[(tuple f x)] (read-as tuples kind)) kind))
+      (assert (= '[(f x)] (read-as tuples :lua)))
       (assert (= 'pp/when (ffirst (read-as source :c))))
       (assert (= "let label = \"\\(now()) \\(String(\"\\(n)\"))\"\n"
                  (compiler/compile-source swift "(def label \"\\((now)) \\(String \"\\(n)\")\")")))
@@ -154,6 +163,7 @@
                       "#?(:c (draw) :swift ##(include \"a.h\"))" "#?(:swift (print 1) :c :=)"]]
         (assert (try (read-as source :swift) false (catch clojure.lang.ExceptionInfo _ true)) source)))
     (doseq [invalid ["(defn f [x : Int =])" "(defn f [x y : Int = 1])"
+                     "(def p (1,))" "(def p (:x 1,))" "(def p (x,, y))"
                      "(defstruct X [n : Int 1])" "(defstruct X [n : Int =])"
                      "(defstruct X [x y : Int = 1])" "(defenum X : Int [:case a 1])"
                      "(defenum X : Int [:case a =])" "(defn f [x :- Int := 2 :-> Int] x)"

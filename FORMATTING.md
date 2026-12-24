@@ -167,7 +167,9 @@ declarations take the initializer directly after the type.
 ```
 
 Omit the comma before `]` in declarations. Commas count as whitespace
-except at the top level of Python subscripts such as `#[:, (inc i)]`.
+except in Python subscripts such as `#[:, (inc i)]` and Swift and Python
+tuples. Write `(x, y)` for a pair. In a call, keep the function name
+and first argument separated by whitespace only.
 
 ## Clothe type markers
 

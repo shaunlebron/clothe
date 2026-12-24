@@ -81,6 +81,8 @@
     (assert (= (get xs #[:]) xs))
     (def lookup {(tuple 1) 42})
     (assert (= (get lookup #[1,]) 42))
+    (assert (= (get lookup (1,)) 42))
+    (assert (= () (tuple)))
     (set! xs #[1:4] [7])
     (assert (= xs [0 7 4]))
     (assert (= (for :list [(get xs #[:]) [[1 2] [3 4]]] (sum xs)) [3 7]))
@@ -99,7 +101,7 @@
     (assert (py/is-not (py/bind n (bit-xor 4 2)) nil))
     (assert (= (bit-shift-right (bit-or n 1) 1) 3))
     (def nums (py/list [x (positive [-1 single 3])] (scale x :by 2)))
-    (def [a b] (tuple (get nums 0) (get nums 1)))
+    (def [a b] ((get nums 0), (get nums 1)))
     (try
       (raise (ValueError \"expected\"))
       (catch ValueError err (print (+ a b))))"
@@ -193,6 +195,9 @@
     (assert (= '[[(py/spread p) (py/kwargs opts)]] (compiler/read-forms branches :py)))
     (assert (= "f(*obj.some_args, **obj.options)\n" (emit "(f *obj.some-args **obj.options)")))
     (assert (= "f(*items(), **options())\n" (emit "(f #*(items) #**(options))")))
+    (assert (= "draw((x, y), color)\n" (emit "(draw (x, y), color)")))
+    (assert (= "((x,), (f(a, b), g()), ())\n" (emit "((x,), ((f a, b), (g)), ())")))
+    (assert (= "(f, x)\n" (emit "(f, x)")))
     (doseq [[index expected] [["1:4" "1:4"] [":4" ":4"] ["1:" "1:"] [":" ":"]
                               ["::" "::"] ["::-1" "::-1"] ["lo:hi:step-size" "lo:hi:step_size"]
                               [":end" ":end"] ["1:4 : 0" "1:4, :, 0"]
@@ -210,6 +215,7 @@
     (doseq [code ["(f #&(x))" "(f (py/spread xs))" "(f (py/kwargs opts))" "#*"
                   "(get x #[])" "(get x #[1:2:3:4])" "(get x #[:::])" "(def x #[1:2])"
                   "(get x #[,])" "(get x #[,i])" "(get x #[i,,j])"
+                  "(,)" "(,x)" "(x,, y)"
                   "(for :dict [x xs] x x)" "(for :dict [x xs] {})"
                   "(for :dict [x xs] {x 1 y 2})" "(for :dict [x xs] {**x})"
                   "(for :dict [x xs] *x)" "(for :list [x xs] **x)"

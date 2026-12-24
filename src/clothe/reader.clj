@@ -118,6 +118,18 @@
 (defn read-items [language items]
   (if-let [finish (get-in language [:readers :items])] (finish items) items))
 
+;; Only the first separator selects a tuple. Later commas in calls are whitespace.
+(defn tuple-or-call [items loc first-size]
+  (let [comma? #(= ::comma %)]
+    (cond
+      (comma? (first items)) (fail loc "Expected a value before the comma")
+      (comma? (get items first-size))
+      (do
+        (when (some #(every? comma? %) (partition 2 1 items))
+          (fail loc "Missing tuple element"))
+        (apply list 'tuple (remove comma? items)))
+      :else (apply list (remove comma? items)))))
+
 (defn collection-value [language open items loc]
   (case open
     ("#?(" "#?@(") items

@@ -49,17 +49,18 @@ if ((current === conn) && (current !== old) && (value is [String])) {
 
 Use `(let x value)` for a constant and `(var x value)` for a variable.
 
-A vector holds array elements and a map holds dictionary entries. Tuple
-types require `(tuple ...)`, including labeled tuples. Quote a literal tuple
-or use `tuple` to evaluate
-its elements. A string in type position passes through as Swift type syntax.
+A vector holds array elements and a map holds dictionary entries. Write
+`(x, y)` for a tuple and `(:x x, :y y)` for a labeled tuple. The first
+comma follows the first element, including its label. A later comma in
+`(f x, y)` leaves the call intact. The explicit `tuple` form and quoted
+literal tuples also work. A string in type position passes through as Swift type syntax.
 
 ```clojure input
 ;; input
 (import Foundation)
-(deftypealias Words (tuple :breathIn String :breathOut String))
+(deftypealias Words (:breathIn String, :breathOut String))
 (def words : {String Words} {})
-(def points : [(tuple Int Int)] ['(1 2) (tuple 3 4)])
+(def points : [(Int, Int)] [(1, 2) (3, 4)])
 (def :var language : String? nil)
 (def ids : <Set Int> (<Set Int>))
 ```
@@ -112,6 +113,13 @@ let ids: Set<Int> = Set<Int>()
 
 (defn tuple-items [items]
   (if (= 'tuple (first items)) (rest items) items))
+
+(defn read-parens [_ items loc]
+  (let [size (if (keyword? (first items)) 2 1)
+        form (reader/tuple-or-call items loc size)]
+    (when (and (= ::reader/comma (get items size)) (= size (count (rest form))))
+      (reader/fail loc "Swift has no single-element tuples"))
+    form))
 
 (defn attribute? [x]
   (or (and (symbol? x) (str/starts-with? (str x) "@"))
@@ -189,7 +197,7 @@ let ids: Set<Int> = Set<Int>()
     (case (first t)
       tuple (tuple swift-type (rest t))
       fn (function-type t false)
-      (require-form false "Unknown Swift type form. Write tuple types as (tuple ...)" t))
+      (require-form false "Unknown Swift type form. Write tuple types as (Int, String)" t))
     (simple-symbol? t)
     (let [s (str t)]
       (if (re-find #"[?!]$" s)
@@ -219,7 +227,7 @@ let ids: Set<Int> = Set<Int>()
 
 (defn quoted [x]
   (cond
-    (seq? x) (tuple quoted x)
+    (seq? x) (tuple quoted (tuple-items x))
     (or (reader/numeric-literal? x) (boolean? x) (string? x) (nil? x)) (expr x)
     :else (require-form false "Expected literal tuple elements" x)))
 
@@ -1100,6 +1108,7 @@ if ready {
  :literal literal
  :generic-type swift-type
  :readers {:items read-items :generic common/read-generic :token read-token
+           "(" read-parens :group-commas {"(" ::reader/comma}
            :interpolation (fn [_ parts _] (cons 'swift/interpolate parts))
            "#(" read-short "##(" common/read-directive}
  :reader-errors {"pp" "Write a build condition as ##(...)" 'swift/interpolate "Use string interpolation"}

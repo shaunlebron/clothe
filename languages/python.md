@@ -113,6 +113,11 @@ def read_text(path, encoding="utf-8"):
 
 ## Sequences and comprehensions
 
+Write `()` for an empty tuple, `(x,)` for a singleton and `(x, y)` for
+a pair. A comma after the first form selects a tuple. Later commas in
+calls are whitespace, so `(f x, y)` calls `f` with two arguments.
+The explicit `(tuple x y)` form also works.
+
 Use native zero-based indices. Inside `#[...]`, write a slice as one
 token, omitting any bound. The stop is exclusive. Separate dimensions
 with spaces or commas. For a computed bound, use a standalone colon
@@ -378,7 +383,7 @@ class Scale():
 (defn dimensions [path]
   (py/with [image (path.open "rb")]
     (set! [width height] (map int (call (image.readline) .split))))
-  (tuple width height))
+  (width, height))
 ```
 ```python output
 # output
@@ -422,7 +427,8 @@ def dimensions(path):
                    'py/kwargs "Use **opts or #**(expression) to unpack a mapping"}
    :readers {:symbol read-symbol "{" read-dict
              "#[" read-subscript :group-atoms {"#[" read-index}
-             :group-commas {"#[" ::comma}}
+             "(" (fn [_ items loc] (if (empty? items) '(tuple) (reader/tuple-or-call items loc 1)))
+             :group-commas {"#[" ::comma "(" ::reader/comma}}
    :literal literal
    :expressions expressions
    :module {'defclass class-text 'import import-module 'defn function-text 'def (partial s/local "")}
