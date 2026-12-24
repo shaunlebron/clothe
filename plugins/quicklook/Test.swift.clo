@@ -27,6 +27,8 @@
 (check "[a b c: Int]" "c" .labelColor)
 (check "[x : Int]" ":" .systemPurple)
 (check "(defn square: Int [x: Int = 2] (* x x))" "=" .systemPurple)
+(check "[:(private set) :var count: Int]" ":" .systemPurple)
+(check "(swift/prop x: Int (get 1))" "swift/prop" .systemPurple)
 (check "(fn: Int [Int])" ":" .systemPurple)
 (check "(= x 2)" "=" .systemBlue)
 (check "\"unfinished ; text" "text" .systemRed)

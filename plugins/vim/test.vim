@@ -11,6 +11,7 @@ function! Check(source, pattern, group)
   let col = stridx(a:source, a:pattern) + 1
   call assert_equal('clothe' . a:group, synIDattr(synID(s:lnum, col, 1), 'name'), a:source . ' at ' . a:pattern)
 endfunction
+call Check('(swift/prop x: Int (get 1))', 'swift/prop', 'Declaration')
 call Check('(defclass :private Meter', 'defclass', 'Declaration')
 call Check('  (definterface Reporter', 'definterface', 'Declaration')
 call Check('(new-proxy Runnable []', 'new-proxy', 'Declaration')
@@ -24,6 +25,7 @@ endfor
 call Check('(:public onBackPressed: void [])', 'void', 'Type')
 call Check('(set! loaded true)', 'true', 'Constant')
 call Check('@(SuppressWarnings "deprecation")', 'SuppressWarnings', 'Annotation')
+call Check('[:(private set) :var count: Int]', ':(', 'Marker')
 call Check('(defclass :private Meter', ':private', 'Modifier')
 call Check('[x: Int] -> Void', '>', 'Marker')
 call Check('[x: Int = 42]', ':', 'Marker')

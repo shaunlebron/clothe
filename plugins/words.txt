@@ -1,4 +1,4 @@
-Declaration ns def defn defclass new-proxy definterface defprotocol defactor defstruct defenum deftype deftypealias declare typedef using package import extension fn prop init var let const local
+Declaration ns def defn defclass new-proxy definterface defprotocol defactor defstruct defenum deftype deftypealias declare typedef using package import extension fn prop swift/prop init var let const local
 Control do if when cond case match guard while for doseq dotimes break continue return throw try catch finally defer switch yield await synchronized with-open java/for cs/for repeat
 Builtin set! set-in! get get-in call call-in java/ref new cast tuple sizeof alignof selector defined rem and or not not= bit-and bit-or bit-not bit-xor bit-shift-left bit-shift-right unsigned-bit-shift-right instanceof is as? as! try? try! java/array java/array-of java/inc java/dec cpp/new cpp/delete swift*
 Type bool boolean byte char short int long float double void signed unsigned auto size_t int8_t int16_t int32_t int64_t uint8_t uint16_t uint32_t uint64_t string object id struct enum union vec2 vec3 vec4 mat2 mat3 mat4 float2 float3 float4
