@@ -1891,12 +1891,22 @@ int main(void) {
         (compile-one (str metal
                           "##(include :<> \"metal_stdlib\")
                            ##(_include \"adapter.metal\")
-                           (defstruct V [^{:metal \"position\"} pos : float4])
+                           (defstruct V [pos : float4 #[position]])
                            (defn :fragment sampleColor : float4
-                             [^{:metal \"stage_in\"} v : V,
-                              ^{:metal \"texture(0)\"} tex : \"texture2d<float>\"]
+                             [v : V #[stage_in],
+                              tex : <texture2d float> #[(texture 0)]]
                              (tex.read (uint2 v.pos.xy)))"))]
     (assert (= "shader.metal" filename))
+    (let [emit #(compiler/compile-source (compiler/dialect :metal) (str % " (defn f : int [] 0)"))
+          source "#?(:metal (defstruct V [p : float4 #[position] #[invariant]])
+                     :m (defn draw : void [] #[obj :draw]) :py (get a #[:, 2]))"]
+      (assert (str/includes? (emit source) "float4 p [[position]] [[invariant]];"))
+      (assert (= (emit "(defstruct V [p : float4 #[position]])")
+                 (emit "(defstruct V [^{:metal \"position\"} p : float4])")))
+      (doseq [fields ["#[position] p : float4" "p #[position] : float4" "p : float4 #[]"
+                      "p : float4 #[(texture -1)]" "p : float4 #[(texture 1 2)]"
+                      "p q : float4 #[position]" "p : float4 #[\"position\"]"]]
+        (assert (fails? #(emit (str "(defstruct V [" fields "])"))) fields)))
     (doseq [part ["#include <metal_stdlib>" "#_include \"adapter.metal\""
                   "float4 pos [[position]];" "fragment float4 sampleColor(V v [[stage_in]]"
                   "texture2d<float> tex [[texture(0)]]" "return tex.read(uint2(v.pos.xy));"]]

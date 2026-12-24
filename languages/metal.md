@@ -12,6 +12,8 @@ for address-space qualifiers such as `"constant Options &"` and `"device Pair *"
             [clothe.compile :refer [*form*]]
             [clothe.cpp :as cpp]
             [clothe.common :as common]
+            [clothe.reader :as reader]
+            [clojure.string :as str]
             [clothe.syntax :refer [check identifier]]))
 ```
 
@@ -45,17 +47,21 @@ Point{x, y}
 
 ## Binding attributes
 
-A binding follows the parameter or field name.
+Put each binding after the complete parameter or field type. Use a name
+for a flag and a call for an indexed binding. Groups keep their source order.
 
 ```clojure input
 ;; input
-(defn sample : float [^{:metal "stage_in"} x : float] x)
+(defn :fragment sampleColor : float4
+  [cube : <texturecube float> #[(texture 0)],
+   s : sampler #[(sampler 0)], pos : float4 #[position]]
+  (cube.sample s pos.xyz))
 ```
 
 ```cpp output
 // output
-float sample(float x [[stage_in]]) {
-  return x;
+fragment float4 sampleColor(texturecube<float> cube [[texture(0)]], sampler s [[sampler(0)]], float4 pos [[position]]) {
+  return cube.sample(s, pos.xyz);
 }
 ```
 
@@ -66,12 +72,43 @@ float sample(float x [[stage_in]]) {
     annotation
     (c/metadata annotation loc)))
 
-(defn binding-suffix [x]
+(defn read-attributes [_ items loc]
+  (when (empty? items) (reader/fail loc "Expected a Metal attribute"))
+  {::group items})
+
+(defn attach-bindings [_ items _]
+  (reduce
+    (fn [out item]
+      (if-let [group (::group item)]
+        (let [i (- (count out) 3)
+              target (get out i)]
+          (when-not (and (simple-symbol? target) (= :clothe/type (get out (inc i))))
+            (reader/fail (meta item) "Place Metal attributes after name : type"))
+          (assoc out i (vary-meta target update ::bindings (fnil conj []) group)))
+        (conj out item)))
+    [] items))
+
+(defn attribute-text [attr]
+  (let [[id n] (if (seq? attr) attr [attr])]
+    (check (and (simple-symbol? id) (re-matches #"[A-Za-z_]\w*" (name id)))
+           "Expected a Metal attribute name" attr)
+    (if (seq? attr)
+      (do (check (and (= 2 (count attr)) (reader/integer-literal? n)
+                      (re-matches #"\d+" (:text n))) "Expected a Metal binding index" attr)
+          (str id "(" (:text n) ")"))
+      (str id))))
+
+(defn legacy-binding [x]
   (when (contains? (meta x) :metal)
     (let [attr (:metal (meta x))]
       (check (and (string? attr) (re-matches #"[A-Za-z_]\w*(?:\(\d+\))?" attr))
              "Expected a Metal binding such as texture(0)" x)
       (str " [[" attr "]]"))))
+
+(defn binding-suffix [x]
+  (apply str (legacy-binding x)
+         (for [group (::bindings (meta x))]
+           (str " [[" (str/join ", " (map attribute-text group)) "]]"))))
 ```
 
 ## Namespaces and calls
@@ -111,6 +148,8 @@ metal::linear
 (-> (shader/base :metal c/variable)
     cpp/with-generics
     (assoc-in [:readers :number] c/read-number)
+    (assoc-in [:readers "#["] read-attributes)
+    (assoc-in [:readers "["] attach-bindings)
     (assoc :overloads? true
            :type-handlers types/value-types
            :array-initializers? true

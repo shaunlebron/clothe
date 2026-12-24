@@ -140,7 +140,10 @@ its modifiers. Keep the native marker and capitalization.
 (defn ready [-> Bool] true)
 ```
 
-Swift tuple types require `(tuple ...)`. Write a closure parameter as
+In Metal, place binding attributes after the complete parameter or field
+type, as in `cube : <texturecube float> #[(texture 0)]`.
+
+Write Swift tuple types as `(Int, String)`. Write a closure parameter as
 `handler : @escaping @Sendable (fn [Int -> Void])`. Leave argument labels
 before the parameter name. Put a Swift default value after the type,
 as in `failed : Bool = false`.
