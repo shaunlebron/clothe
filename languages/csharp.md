@@ -51,8 +51,16 @@ the call site.
       (when (re-matches #"(?i)[+-]?(?:(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?[fdm]?|(?:0x[\da-f]+|\d+)(?:ul?|lu?))" text)
         (reader/->NumericLiteral text "" nil))))
 
+(defn read-vector [_ items _]
+  (let [comma? #{::reader/comma}
+        values (vec (remove comma? items))]
+    (if (and (= 1 (count values)) (next items) (not (comma? (first items))))
+      (with-meta values {::rank (count items)})
+      values)))
+
 (def readers
   {:generic common/read-generic
+   "[" read-vector :group-commas {"[" ::reader/comma}
    "#[" (fn [_ items loc]
           (when (empty? items) (reader/fail loc "Empty attribute group"))
           {::group items})
@@ -67,11 +75,17 @@ the call site.
 
 (defn comma [xs] (str/join ", " xs))
 
-(defn type-name [t]
-  (cond
-    (common/generic? t) (str (path (:base t)) "<" (comma (map type-name (:args t))) ">")
-    (and (vector? t) (= 1 (count t))) (str (type-name (first t)) "[]")
-    :else (path t)))
+;; C# writes the outermost array rank first, including in new T[n][,].
+(defn type-name
+  ([t] (type-name t ""))
+  ([t suffix]
+   (if (and (vector? t) (= 1 (count t)))
+     (let [commas (repeat (dec (::rank (meta t) 1)) ",")]
+       (recur (first t) (str suffix "[" (apply str commas) "]")))
+     (str (if (common/generic? t)
+            (str (path (:base t)) "<" (comma (map type-name (:args t))) ">")
+            (path t))
+          suffix))))
 
 (defn args-text [args] (str "(" (comma (map expr args)) ")"))
 
@@ -89,11 +103,12 @@ Declaration modifiers precede the name. A parameter takes at most one
 passing mode after `:`, one of `ref`, `ref-readonly`, `in` and `out`.
 Keep `:this`, `:scoped` and `:params` before the name. Adjacent names
 can share a type. Use `=` for a single field initializer or parameter default.
+In array types, each comma adds a dimension. Nest vectors for jagged arrays.
 
 ```clojure input
 ;; input
 (defclass Sample
-  [:readonly width height : int]
+  [:readonly width height : int, pixels : [float,,]]
   #[(DllImport "Camera")]
   (:static :extern Read : void [#[In] data : [byte], frame : (out Frame)]))
 ```
@@ -101,6 +116,7 @@ can share a type. Use `=` for a single field initializer or parameter default.
 // output
 class Sample {
   readonly int width, height;
+  float[,,] pixels;
   [DllImport("Camera")]
   static extern void Read([In] byte[] data, out Frame frame);
 }
@@ -308,9 +324,9 @@ FlexPrepare(id, out frame)
      'call (fn [x step & args] (str (access x [step]) (args-text args)))
      'call-in (fn [x steps & args] (str (access x steps) (args-text args)))
      'new construct
-     'cs/array #(str "new " (type-name %1) "[" (expr %2) "]")
+     'cs/array #(str "new " (type-name %1 (str "[" (expr %2) "]")))
      'cs/array-of (fn ([xs] (str "new[] " (expr xs)))
-                    ([t xs] (str "new " (type-name t) "[] " (expr xs))))
+                    ([t xs] (str "new " (type-name t "[]") " " (expr xs))))
      'cast (fn [x marker t]
              (check (= marker :clothe/type) "Expected cast value : Type" *form*)
              (str "((" (type-name t) ")" (expr x) ")"))

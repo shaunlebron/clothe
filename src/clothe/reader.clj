@@ -138,7 +138,9 @@
           (if (get-in language [:readers open])
             (read-extension language open items loc)
             (with-meta (apply list items) loc)))
-    "[" (with-meta items loc)
+    "[" (if-let [read-vector (get-in language [:readers open])]
+          (vary-meta (read-vector language items loc) merge loc)
+          (with-meta items loc))
     "{" (if (get-in language [:readers open])
           (read-extension language open items loc)
           (do

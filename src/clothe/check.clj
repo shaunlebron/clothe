@@ -2463,6 +2463,8 @@ int main(void) {
         (spit source
           (compiler/compile-source cs
             "(defclass Access
+               (:static Volume : [float,,] [volume : [float, ,]] (return volume))
+               (:static Rows : [[int,]] [] (return (cs/array [int,] 2)))
                (:static Main : int []
                  (var obj : object 42)
                  (var i 0)
@@ -2513,6 +2515,10 @@ int main(void) {
                         (yield :break)))")
         mixed "#?@(:cs [#[A] (defclass X [])] :m [#[obj :draw]] :py [(get a #[: 1:4])])"]
     (assert (str/includes? text "[A]\n[B, C]\nclass X"))
+    (let [code (emit "#?(:cs (defclass T [p : [float,] q : [float , ,] r : [[int]] s : [[int,]]])
+                         :js (def a [1, , 3]))")]
+      (doseq [field ["float[,] p;" "float[,,] q;" "int[][] r;" "int[][,] s;"]]
+        (assert (str/includes? code field) code)))
     (assert (str/includes? text "readonly int a, b;"))
     (assert (str/includes? text "[Out] byte[] x, scoped ref Y y"))
     (assert (fails? #(emit "(defclass X (F : void [] (let [x 1] (Visit x))))")))
