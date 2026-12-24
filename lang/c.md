@@ -95,6 +95,8 @@ A compound literal includes its type when used as a value.
 ((float)x)
 ```
 
+---
+
 ```clojure input expression
 ;; input expression
 (init : Point x y)
@@ -119,6 +121,8 @@ A closure starts a new return context. An indirect call selects the callee befor
 (*p)
 ```
 
+---
+
 ```clojure input expression
 ;; input expression
 (call-in handlers [i .update] dt)
@@ -128,6 +132,8 @@ A closure starts a new return context. An indirect call selects the callee befor
 // output
 handlers[i].update(dt)
 ```
+
+---
 
 ```clojure input expression
 ;; input expression
@@ -230,6 +236,8 @@ if (visible) {
 }
 ```
 
+---
+
 ```clojure input statement
 ;; input statement
 (while ready (step))
@@ -241,6 +249,8 @@ while (ready) {
   step();
 }
 ```
+
+---
 
 ```clojure input statement
 ;; input statement
@@ -272,6 +282,8 @@ nop")
 // output
 __asm__("nop\nnop");
 ```
+
+---
 
 ```clojure input
 ;; input

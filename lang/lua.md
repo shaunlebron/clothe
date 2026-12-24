@@ -60,6 +60,8 @@ end
 local a, b = pair()
 ```
 
+---
+
 ```clojure input
 ;; input
 (defn :global check-swim []

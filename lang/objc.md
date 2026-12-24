@@ -51,6 +51,8 @@ A message pairs each label with a value. A selector uses underscores to mark the
 [obj setValue:x forKey:key]
 ```
 
+---
+
 ```clojure input expression
 ;; input expression
 #[:setValue _ :forKey _]
@@ -104,6 +106,8 @@ These handlers also apply to [Objective-C++](objcpp.md).
 }
 ```
 
+---
+
 ```clojure input expression
 ;; input expression
 (objc/bridge handle : id)
@@ -113,6 +117,8 @@ These handlers also apply to [Objective-C++](objcpp.md).
 // output
 ((__bridge id)handle)
 ```
+
+---
 
 ```clojure input statement
 ;; input statement
@@ -125,6 +131,8 @@ These handlers also apply to [Objective-C++](objcpp.md).
   draw();
 }
 ```
+
+---
 
 ```clojure input statement
 ;; input statement

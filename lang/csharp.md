@@ -95,6 +95,8 @@ conditional indexing. Use `??` to supply a fallback.
 (item.Operand as MethodReference)?.FullName
 ```
 
+---
+
 ```clojure input expression
 ;; input expression
 (?? (call-in view [?.Rows ? i ?.Read] key) fallback)
@@ -115,6 +117,8 @@ string concatenation.
 // output
 (("frame " + id) + " ready")
 ```
+
+---
 
 ```clojure input expression
 ;; input expression
@@ -173,6 +177,8 @@ foreach (var row in rows) {
   }
 }
 ```
+
+---
 
 ```clojure input statement
 ;; input statement

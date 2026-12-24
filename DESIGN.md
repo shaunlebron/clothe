@@ -317,7 +317,9 @@ check that each comment matches its fence and omit it from the comparison.
 
 Use matching backtick fences at the start of a line. Untagged examples
 are ignored. The tests compare each input’s translation with the paired
-output, ignoring trailing newlines.
+output, ignoring trailing newlines. When two pairs follow one another
+without a heading or prose between them, separate them with `---` on
+its own line with a blank line on each side.
 
 Copy a dialect’s `.clj` and `.md` files. Give them the same base name and
 pass the `.clj` path to the CLI. Choose an `:id` for reader conditionals.

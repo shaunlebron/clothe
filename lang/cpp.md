@@ -109,6 +109,8 @@ For `doseq`, reuse the [C iteration handler](c.md#iteration) with a range bindin
 new Point<float>(x, y)
 ```
 
+---
+
 ```clojure input expression
 ;; input expression
 (fn: int [x: int] (+ x 1))

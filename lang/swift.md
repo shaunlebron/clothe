@@ -84,6 +84,8 @@ after the final selector.
 cross.scaledWidth(by: 2)
 ```
 
+---
+
 ```clojure input expression
 ;; input expression
 (call (fetch) ?.refresh 1)
@@ -93,6 +95,8 @@ cross.scaledWidth(by: 2)
 // output
 fetch()?.refresh(1)
 ```
+
+---
 
 ```clojure input expression
 ;; input expression
@@ -264,6 +268,8 @@ enum Mode: String {
 }
 ```
 
+---
+
 ```clojure input
 ;; input
 (defstruct Cross: Equatable [beamHalf beamY: CGFloat]
@@ -389,6 +395,8 @@ guard let window, let screen = window.screen, screen.isVisible else {
 }
 ```
 
+---
+
 ```clojure input statement
 ;; input statement
 (when [:case text: String item :when (not text.isEmpty)]
@@ -466,6 +474,8 @@ repeat {
   step()
 } while ready
 ```
+
+---
 
 ```clojure input statement
 ;; input statement

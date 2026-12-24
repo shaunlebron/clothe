@@ -82,6 +82,8 @@ In an expression, all three children of `if` must produce values. Nested branche
 (visible ? 1 : 0)
 ```
 
+---
+
 ```clojure input expression
 ;; input expression
 (if ready (if wide 2 1) 0)
@@ -91,6 +93,8 @@ In an expression, all three children of `if` must produce values. Nested branche
 // output
 (ready ? (wide ? 2 : 1) : 0)
 ```
+
+---
 
 ```clojure input expression
 ;; input expression
