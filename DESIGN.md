@@ -37,6 +37,10 @@ It returns a form for the existing compiler. See [C directives](lang/c.md#reader
 and [Objective-C messages](lang/objc.md#reader-forms). A new delimiter
 also needs recognition in the shared scanner and delimiter table.
 
+[HTML](lang/html.md#tag-shorthand) uses `:readers :tokens` to keep an
+attached ID in `:div#main`. Its `:child-language` handler selects the CSS
+or JavaScript reader for forms inside a style or script element.
+
 The base reader recognizes ordinary integers, decimal fractions and
 exponents. [C](lang/c.md#numeric-literals) registers `:number` for
 suffixes and leading-dot decimals, and `:symbol` for [pointer shorthand](lang/c.md#pointer-shorthand).

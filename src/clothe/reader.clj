@@ -28,15 +28,16 @@
 
 ;; Split adjacent closers in <A <B C>>. Inside ordinary lists, > remains
 ;; part of a symbol. Keep -> intact even in a generic method name.
-(def normal-tokens (token-pattern #"[^\s,;\"()\[\]{}^#]+"))
+(def normal-atom #"[^\s,;\"()\[\]{}^#]+")
+(def normal-tokens (token-pattern normal-atom))
 (def angle-tokens (token-pattern #"(?:->|[^\s,;\"()\[\]{}^#>])++"))
 
 (defn scanner [source]
   (let [tokens (re-matcher normal-tokens source)
         row (volatile! 1)
         line-start (volatile! 0)]
-    (fn next-token [& [mode]]
-      (.usePattern tokens (case mode :string string-tail true angle-tokens normal-tokens))
+    (fn next-token [& [mode pattern]]
+      (.usePattern tokens (case mode :string string-tail true angle-tokens (or pattern normal-tokens)))
       (loop []
         (when (.find tokens)
           (let [text (.group tokens)
@@ -175,7 +176,7 @@
             (next-token [kind & [mode]]
               (if-let [token @pending]
                 (do (vreset! pending nil) token)
-                (when-let [[text loc :as token] (scan mode)]
+                (when-let [[text loc :as token] (scan mode (get-in (language kind) [:readers :tokens]))]
                   (if (and (string? text) (str/ends-with? text ":")
                            (:typed? (language kind)) (re-matches #"[A-Za-z_][\w.?!-]*:" text))
                     (let [col (dec (:end-col loc))]

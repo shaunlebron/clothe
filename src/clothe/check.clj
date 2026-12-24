@@ -2705,11 +2705,32 @@ int main(void) {
                (emit "[:img {:alt \"\\\"&<\" :width 10}]")))
     (assert (= "<script src=\"x.js\" defer></script>\n"
                (emit "[:script {:src \"x.js\" :defer true}]")))
+    (assert (= "<style>\n.note {}\n</style>\n<div class=\"note\"></div>\n"
+               (emit "[:style [:.note]] [:.note]")))
+    (let [source "#?(:html [:main#app>script.boot (def xs [1, , 3])] :js [(log)])"]
+      (assert (= "<main id=\"app\"><script class=\"boot\">\nlet xs = [1, , 3];\n</script></main>\n"
+                 (emit source)))
+      (assert (= (read-forms "[(log)]" :js) (read-forms source :js))))
+    (doseq [kind [:js :css :plist :c]]
+      (assert (fails? #(read-forms "[:div#app]" kind)) kind))
+    (assert (= "<section><style id=\"theme\">\n.note {}\n</style></section>\n"
+               (emit "[:section>style#theme [:.note]]")))
+    (assert (= "<div class=\"big box\" id=\"main\">&lt;b&gt;<b>x</b>true42</div>\n"
+               (emit "[:.box#main {\"class\" \"big\"} [:<> \"<b>\" [:hiccup/raw-html \"<b>x</b>\"] true nil 42]]")))
+    (assert (= "<p style=\"content: &quot;A &amp; B&quot;; padding: 0;\">ok</p>\n"
+               (emit "[:p {:style {:content \"\\\"A & B\\\"\" :padding 0}} :ok]")))
+    (assert (= "<img alt=\"\" title=\"a &amp; b\">\n"
+               (emit "[:img {:style {} :class [] :id nil :alt \"\" :title [\"a\" \"&\" :b]}]")))
+    (doseq [bad ["[:a#one#two]" "[:div..x]" "[:a>>b]" "[:div>]" "[:br>span]"
+                 "[:style>p]" "[:title>b]" "[:hiccup/raw-html [:b]]" "[:hiccup/raw-html \"a\" \"b\"]"
+                 "[:<> {:id \"x\"}]" "[:p {:style [:a]}]" "[:p {:style {:x (f)}}]"
+                 "[:p {:class [[1]]}]" "[:p {:style {:color :red :color :blue}}]"]]
+      (assert (fails? #(emit bad)) bad))
     (doseq [bad ["[:!DOCTYPE xml]" "[:p] [:!DOCTYPE html]" "[:p [:!DOCTYPE html]]"
                  "[:input \"oops\"]" "[:title [:b]]" "[:p {:id 1 \"ID\" 2}]" "[:p (log)]"
                  "[:script {:type \"application/json\"} (log)]" "[:script \"a\" (log)]"
                  "[:style \"</st\" \"yle>\"]" "[:script (log \"</ScRiPt >\")]"
-                 "[:script \"<!--\"]" "[:style [:p]] [:.note]" "[:script (log)] [:div {a}]"]]
+                 "[:script \"<!--\"]" "[:script (log)] [:div {a}]"]]
       (assert (fails? #(emit bad)) bad))))
 
 (defn css-tests []

@@ -7,7 +7,10 @@ start `index.html.clo` with `(ns index.html {:outputs [:html]})`. Write
 ## Table of Contents
 
 - [Elements and attributes](#elements-and-attributes)
+- [Inline styles and attribute lists](#inline-styles-and-attribute-lists)
+- [Tag shorthand](#tag-shorthand)
 - [Embedded styles and scripts](#embedded-styles-and-scripts)
+- [Fragments and raw HTML](#fragments-and-raw-html)
 - [Rendering](#rendering)
 
 ## Elements and attributes
@@ -36,6 +39,7 @@ Text and attributes are escaped. Adjacent children get no extra whitespace.
 ;; implementation
 (ns clothe.html
   (:require [clothe.compile :as compiler]
+            [clothe.css :as css]
             [clothe.markup :as markup]
             [clothe.reader :as reader]
             [clothe.syntax :refer [check]]
@@ -47,16 +51,112 @@ Text and attributes are escaped. Adjacent children get no extra whitespace.
 (defn attributes? [x]
   (and (map? x) (not (record? x))))
 
-(defn attribute [[k v]]
+(defn scalar [x]
+  (cond
+    (string? x) x
+    (simple-keyword? x) (name x)
+    (reader/numeric-literal? x) (:text x)
+    (boolean? x) (str x)
+    :else (check false "Expected an HTML scalar" x)))
+
+(defn attr-name [k]
   (check (and (or (simple-keyword? k) (string? k))
               (re-matches #"[a-zA-Z_:][\w.:-]*" (name k)))
          "Invalid HTML attribute name" k)
+  (str/lower-case (name k)))
+
+(defn omitted? [v]
+  (or (nil? v) (false? v) (and (coll? v) (empty? v))))
+
+(defn attribute [[k v]]
+  (when-not (omitted? v)
+    (cond
+      (= "style" (attr-name k))
+      (do
+        (check (or (string? v) (attributes? v)) "Expected a CSS map or string" v)
+        (markup/attribute [k (if (string? v) v (str/join " " (css/declarations v)))]))
+
+      (true? v) (str " " (name k))
+      (vector? v) (markup/attribute [k (str/join " " (map scalar v))])
+      :else (markup/attribute [k (scalar v)]))))
+```
+
+## Inline styles and attribute lists
+
+Use a [CSS](css.md) declaration map or a literal string for `:style`.
+Use vectors for space-separated attributes. Empty vectors, empty maps,
+nil and false omit the attribute. Empty strings stay explicit.
+
+```clojure input
+;; input
+[:a {:rel [:noopener :noreferrer]
+     :style {:display :flex :gap "8px" :--accent :blue}} "Details"]
+[:img {:alt "" :style "width: 2em"}]
+```
+
+```html output
+<!-- output -->
+<a rel="noopener noreferrer" style="display: flex; gap: 8px; --accent: blue;">Details</a>
+<img alt="" style="width: 2em">
+```
+
+## Tag shorthand
+
+Use dots for classes and a hash for an ID. An omitted tag means `div`.
+Join nested tags with `>`. The attribute map and children belong to the
+last tag. An explicit ID wins. Explicit classes come first.
+
+```clojure input
+;; input
+[:#main.page>ul>li.item>a#more.active
+ {:id "details" :class ["large" "rounded"]} "More"]
+[:.notice "Saved"]
+```
+
+```html output
+<!-- output -->
+<div id="main" class="page"><ul><li class="item"><a id="details" class="large rounded active">More</a></li></ul></div>
+<div class="notice">Saved</div>
+```
+
+```clojure implementation
+;; implementation
+;; Keep an attached ID in the tag token. Leave #? and #?@ for the reader.
+(def tokens (reader/token-pattern (str #":[\w.>\-]*(?:#[\w.>\-]+)+|" reader/normal-atom)))
+
+(defn read-token [text loc]
   (cond
-    (boolean? v) (when v (str " " (name k)))
-    (reader/numeric-literal? v) (markup/attribute [k (:text v)])
-    (simple-keyword? v) (markup/attribute [k (name v)])
-    (string? v) (markup/attribute [k v])
-    :else (check false "Expected an HTML attribute value" v)))
+    (= text ":hiccup/raw-html") :hiccup/raw-html
+    (re-matches #":[\w.#>\-]+" text) (keyword (subs text 1))
+    :else (markup/read-token text loc)))
+
+(defn tag-info [part form]
+  (let [[_ tag suffix] (re-matches #"([a-z][a-z0-9-]*)?((?:[.#][\w-]+)*)" part)
+        names (re-seq #"([.#])([\w-]+)" (or suffix ""))
+        ids (for [[_ prefix value] names :when (= prefix "#")] value)
+        classes (for [[_ prefix value] names :when (= prefix ".")] value)]
+    (check (and (seq part) suffix) "Expected an HTML tag" form)
+    (check (not (next ids)) "Multiple IDs on one tag" form)
+    [(keyword (or tag "div")) (first ids) classes]))
+
+(defn tag-attrs [attrs id classes form]
+  (let [keys' (map attr-name (keys attrs))
+        values (zipmap keys' (vals attrs))
+        explicit (values "class")
+        merged (when (seq classes)
+                 (into (cond
+                         (omitted? explicit) []
+                         (vector? explicit) explicit
+                         :else [explicit])
+                       classes))]
+    (check (= (count attrs) (count values)) "Duplicate HTML attribute" form)
+    (cond-> (mapv (fn [[k v]]
+                    [k (case (attr-name k)
+                         "class" (or merged v)
+                         "id" (if (omitted? v) id v)
+                         v)]) attrs)
+      (and id (not (contains? values "id"))) (conj [:id id])
+      (and merged (not (contains? values "class"))) (conj [:class merged]))))
 ```
 
 ## Embedded styles and scripts
@@ -128,7 +228,9 @@ do not escape these bodies. Avoid literal closing tags even inside strings.
 (defn child-language [open items token]
   (when (and (= open "[") (seq items)
              (not (and (= 1 (count items)) (= token "{"))))
-    (body-language (first items) (second items))))
+    (when (simple-keyword? (first items))
+      (when-let [[_ tag] (re-find #"(?:^|>)(script|style)(?:[.#][\w-]+)*$" (name (first items)))]
+        (body-language (keyword tag) (second items))))))
 
 (defn raw-body [tag attrs children form]
   (let [kind (body-language tag attrs)
@@ -146,6 +248,22 @@ do not escape these bodies. Avoid literal closing tags even inside strings.
     text))
 ```
 
+## Fragments and raw HTML
+
+Use `:<>` to group siblings without a wrapper. Strings,
+keywords, numbers and booleans become text. Nil emits nothing.
+Use `:hiccup/raw-html` only for a trusted literal string. It bypasses escaping.
+
+```clojure input
+;; input
+[:<> [:b "A & B"] " " [:hiccup/raw-html "<i>ready</i>"]]
+```
+
+```html output
+<!-- output -->
+<b>A &amp; B</b> <i>ready</i>
+```
+
 ## Rendering
 
 Void elements have no children or end tag. A title or textarea holds
@@ -153,31 +271,45 @@ text. Other elements can mix text and child elements.
 
 ```clojure implementation
 ;; implementation
-(declare element)
+(declare child)
+
+(defn tags [[[tag id classes] & more] attrs children form]
+  (let [pairs (tag-attrs (when-not more attrs) id classes form)
+        start (markup/opening [tag pairs] attribute)]
+    (cond
+      (void-tags tag)
+      (do (check (and (not more) (empty? children)) "Void element cannot have children" form)
+          start)
+
+      (#{:style :script} tag)
+      (do (check (not more) "Expected a raw text body" form)
+          (str start (raw-body tag attrs children form) "</" (name tag) ">"))
+
+      :else
+      (do
+        (when (#{:title :textarea} tag)
+          (check (and (not more) (not-any? vector? children)) "Expected text content" form))
+        (str start (if more (tags more attrs children form) (apply str (map child children)))
+             "</" (name tag) ">")))))
+
+(defn element [[tag & body :as form]]
+  (case tag
+    :<> (apply str (map child body))
+    :hiccup/raw-html
+    (do (check (and (= 1 (count body)) (string? (first body))) "Expected one raw HTML string" form)
+        (first body))
+
+    (do
+      (check (simple-keyword? tag) "Expected an HTML tag" form)
+      (let [parts (mapv #(tag-info % form) (str/split (name tag) #">" -1))
+            attrs (when (attributes? (first body)) (first body))]
+        (tags parts attrs (if attrs (rest body) body) form)))))
 
 (defn child [x]
   (cond
-    (string? x) (markup/escape-text x)
-    (reader/numeric-literal? x) (:text x)
+    (nil? x) ""
     (vector? x) (element x)
-    :else (check false "Expected HTML text or an element" x)))
-
-(defn element [[tag & body :as form]]
-  (check (and (simple-keyword? tag) (re-matches #"[a-z][a-z0-9-]*" (name tag)))
-         "Expected an HTML tag" form)
-  (let [[attrs children] (if (attributes? (first body)) [(first body) (rest body)] [nil body])
-        start (markup/opening [tag attrs] attribute)]
-    (check (= (count attrs) (count (distinct (map (comp str/lower-case name) (keys attrs)))))
-           "Duplicate HTML attribute" form)
-    (if (void-tags tag)
-      (do (check (empty? children) "Void element cannot have children" form) start)
-      (let [contents (if (#{:style :script} tag)
-                       (raw-body tag attrs children form)
-                       (do
-                         (when (#{:title :textarea} tag)
-                           (check (not-any? vector? children) "Expected text content" form))
-                         (apply str (map child children))))]
-        (str start contents "</" (name tag) ">")))))
+    :else (markup/escape-text (scalar x))))
 
 (defn render [forms]
   (let [doctype? (and (vector? (first forms)) (= :!DOCTYPE (ffirst forms)))]
@@ -188,7 +320,7 @@ text. Other elements can mix text and child elements.
 
 {:id :html
  :comment "<!--" :comment-end "-->"
- :readers {:token markup/read-token :child-language child-language}
+ :readers {:tokens tokens :token read-token :child-language child-language}
  :fragment render
  :prepare (fn [forms _] [forms])
  :valid-module? seq
