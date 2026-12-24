@@ -44,7 +44,7 @@
            (str/join "\n" (drop end lines))))))
 
 (defn main []
-  (doseq [path (sort (fs/glob spec/root "languages/*.md"))
+  (doseq [path (sort (fs/glob spec/root "lang/*.md"))
           :let [file (fs/file path) text (slurp file) updated (refresh text)]
           :when (not= text updated)]
     (spit file updated)

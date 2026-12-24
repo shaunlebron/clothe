@@ -63,7 +63,7 @@
       (str (str/join "\n\n" (map definition forms)) "\n"))))
 
 ;; Dialects are trusted compiler code. Only the source goes through the data reader.
-(defn language-file [name] (fs/file spec/root "languages" name))
+(defn language-file [name] (fs/file spec/root "lang" name))
 ;; Load helpers before the language specs that require them.
 (def spec-files ["_common.md" "_c_types.md" "c.md" "cpp.md" "objc.md"
                  "objcpp.md" "header.md" "_shader.md" "glsl.md" "metal.md" "csharp.md"

@@ -1,7 +1,7 @@
 # Clothe
 
 Clothe compiles Clojure-style forms directly to native code and shaders.
-Each [language](languages/) combines executable examples with its implementation.
+Each [language](lang/) combines executable examples with its implementation.
 Install [Babashka](https://book.babashka.org/#installation) to run the compiler.
 Try the [same function in C and Swift](DESIGN.md) without a project file.
 
@@ -39,23 +39,23 @@ and `##(...)` for build conditions.
 ## Dialects
 
 Each dialect is a Markdown file with Clojure handlers. [Executable examples](DESIGN.md#add-a-dialect)
-show the translations beside their emitters. [Common forms](languages/_common.md) cover calls, operators and selectors.
-[C-family types](languages/_c_types.md) covers annotations and declaration syntax.
+show the translations beside their emitters. [Common forms](lang/_common.md) cover calls, operators and selectors.
+[C-family types](lang/_c_types.md) covers annotations and declaration syntax.
 The [compiler](src/clothe/compile.clj) selects a dialect per output. Reader conditionals
 use the output name, so a header uses `:h` even when included by Objective-C++.
 
 | Output | Dialect | What it adds |
 |---|---|---|
-| `:c` | [C](languages/c.md) | Functions, control flow, storage and pointer expressions |
-| `:cs` | [C#](languages/csharp.md) | Classes, structs, attributes, properties, iterators and parameter modes |
-| `:java` | [Java](languages/java.md) | Classes, interfaces, annotations, lambdas and try-with-resources |
-| `:cpp` | [C++](languages/cpp.md) | Namespaces, lambdas, allocation and range loops |
-| `:m` | [Objective-C](languages/objc.md) | Messages, classes, blocks and ownership bridges |
-| `:mm` | [Objective-C++](languages/objcpp.md) | Objective-C forms combined with C++ |
-| `:h` | [Headers](languages/header.md) | Objective-C++ forms without constructor metadata |
-| `:glsl` | [GLSL](languages/glsl.md) | Shader version, extensions, precision and discard |
-| `:metal` | [Metal](languages/metal.md) | Shader aggregates, methods and namespaces |
-| `:css` | [CSS](languages/css.md) | Nested rules, ordered declarations and at-rules |
+| `:c` | [C](lang/c.md) | Functions, control flow, storage and pointer expressions |
+| `:cs` | [C#](lang/csharp.md) | Classes, structs, attributes, properties, iterators and parameter modes |
+| `:java` | [Java](lang/java.md) | Classes, interfaces, annotations, lambdas and try-with-resources |
+| `:cpp` | [C++](lang/cpp.md) | Namespaces, lambdas, allocation and range loops |
+| `:m` | [Objective-C](lang/objc.md) | Messages, classes, blocks and ownership bridges |
+| `:mm` | [Objective-C++](lang/objcpp.md) | Objective-C forms combined with C++ |
+| `:h` | [Headers](lang/header.md) | Objective-C++ forms without constructor metadata |
+| `:glsl` | [GLSL](lang/glsl.md) | Shader version, extensions, precision and discard |
+| `:metal` | [Metal](lang/metal.md) | Shader aggregates, methods and namespaces |
+| `:css` | [CSS](lang/css.md) | Nested rules, ordered declarations and at-rules |
 
 Compile and run the [Java example](test/Meter.java.clo) with a JDK.
 The module produces `Meter.java` and `javac` creates the package directory.
@@ -66,11 +66,11 @@ javac -d build build/Meter.java
 java -cp build example.Meter
 ```
 
-[Swift](languages/swift.md) compiles standalone Sqwift fragments. From this
+[Swift](lang/swift.md) compiles standalone Sqwift fragments. From this
 directory, try the [AppKit geometry example](test/prayer.swift.clo) on macOS.
 
 ```sh
-bb compile languages/swift.md test/prayer.swift.clo | swift -
+bb compile lang/swift.md test/prayer.swift.clo | swift -
 ```
 
 The example checks the path geometry and selector without opening a window.
@@ -186,7 +186,7 @@ Outside conditionals, every declared output must accept the reader syntax.
 | `:m` | `.m` | The same native subset compiled as Objective-C |
 | `:mm` | `.mm` | The same native subset compiled as Objective-C++ |
 | `:metal` | `.metal` | Metal source or shared functions |
-| `:css` | [CSS](languages/css.md) | Nested rules, ordered declarations and at-rules |
+| `:css` | [CSS](lang/css.md) | Nested rules, ordered declarations and at-rules |
 | `:glsl` | `.glsl` | GLSL source or shared functions |
 
 Use one native implementation per binary. Each output contains the function
@@ -459,7 +459,7 @@ For example, `(var :static start: (* (fn: void [])))` stores a function
 pointer without requiring a separate typedef.
 Clothe preserves quoted type spellings. GLSL rejects pointer and reference
 markers even in quoted types. Metal uses quoted spellings for address spaces,
-such as `"device Pair *"`. See [shared shader forms](languages/_shader.md).
+such as `"device Pair *"`. See [shared shader forms](lang/_shader.md).
 
 ### Threading types
 
@@ -500,7 +500,7 @@ and `(get-in argv [4 0])` reads its first character.
 Write `p: (> float const *)` for `const float *p`, or
 `p: (> camera struct const *)` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
-In a [C++ type position](languages/cpp.md#scoped-names-and-templates), use `<std::vector float>` for
+In a [C++ type position](lang/cpp.md#scoped-names-and-templates), use `<std::vector float>` for
 `std::vector<float>` or `<Box int>` for `Box<int>`. The older list spelling
 `(Box int)` still works in type positions. Type constructors
 `*`, `&`, `const`, `fn` and `struct` have their own grammar.
@@ -560,7 +560,7 @@ a void function. The host compiler validates C expressions and conversions.
 
 ## Native literals and math
 
-The [C-family reader](languages/c.md#numeric-literals) preserves integer radix, suffix case, decimal digits, exponents
+The [C-family reader](lang/c.md#numeric-literals) preserves integer radix, suffix case, decimal digits, exponents
 and signed zero. The shorthand `1f` emits `1.0f`. Use the suffixes supported
 by the target language.
 
@@ -680,7 +680,7 @@ In Objective-C++ and headers, use `fn` for a lambda and `(objc/block : void [] .
 for a block. See
 [Manifold Garden's controls](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Controls.h.clo).
 
-See [Objective-C protocols and ownership](languages/objc.md#protocols-and-ownership).
+See [Objective-C protocols and ownership](lang/objc.md#protocols-and-ownership).
 Use `(> Texture objc/strong *)` for a pointer to a strong object slot,
 as in `Texture __strong *`. The object type inside the qualifier here
 is an alias. Clang checks ownership and manages writes through the pointer.

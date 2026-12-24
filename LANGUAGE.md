@@ -133,15 +133,15 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `(defn square: Int [x: Int = 2] (* x x))` | Swift declarations and a local choice to use standalone markers | Use `=` for field initializers and parameter defaults where supported. Swift also uses `=` for enum raw values and puts closure and function type results on `fn`. In expression position, `=` compares values and `->` threads them. |
 | `(cast table.contents : (> char const *))` | Shaun’s extension of Sqwift’s annotation order to Clothe casts | The marker tells readers when to switch from expressions to the type DSL. A leading `(* …)` could otherwise look like multiplication. |
 | `(* T)`, `(const T)` | [jank’s native type DSL][jank-types] via the [language audit][audit] | Compose types as data. We tried list metadata, then moved the type after `:`. Clothe uses symbols for the constructors and distinguishes struct tags from typedef names explicitly. |
-| `(new-proxy Foo [x] ...)` | Clojure’s [`proxy`](https://clojure.github.io/clojure/clojure.core-api.html#clojure.core/proxy) and Java’s [anonymous classes](languages/java.md#expressions-and-callbacks) | Shaun proposed a separate form so readers know from the start to expect a class body. Java takes one base type. The argument vector ends where the [fields and methods](src/clothe/checks/java.clj) begin, leaving ordinary `new` with a single calling convention. |
+| `(new-proxy Foo [x] ...)` | Clojure’s [`proxy`](https://clojure.github.io/clojure/clojure.core-api.html#clojure.core/proxy) and Java’s [anonymous classes](lang/java.md#expressions-and-callbacks) | Shaun proposed a separate form so readers know from the start to expect a class body. Java takes one base type. The argument vector ends where the [fields and methods](src/clothe/checks/java.clj) begin, leaving ordinary `new` with a single calling convention. |
 | `(var x 1)` | Fennel’s [var][native-trial] | A standalone C declaration lasts to the end of the block. |
 | `##(when ...)`, `##(if ...)` | Clothe uses the C preprocessor’s `#` with Clojure’s branching forms | The prefix marks a build decision. A bare flag tests its value. `(defined FLAG)` tests presence, like C’s `defined` operator. |
 | `while`, `break` | [Hy’s native loop control][native-trial] | Emit the host loop and exit directly. Preserve the number and order of condition evaluations. |
 | `(case side LEFT (turn) (straight))` | Clojure’s label and branch pairs, C’s `switch` | Statement only. Each arm has a scope and an automatic break. With no default, unmatched values leave Mario’s front projection unchanged. |
-| `(for [x xs :when test] result)` | [C# LINQ queries](languages/csharp.md#linq-queries) and [Python comprehensions](languages/python.md#sequences-and-comprehensions) | Python’s `:list`, `:set` and `:dict` select native comprehension syntax. C# query syntax ends in a projection or grouping. Keep collection conversions such as `ToArray` and `ToDictionary` explicit so the caller chooses when to enumerate the query and which overload to use. |
+| `(for [x xs :when test] result)` | [C# LINQ queries](lang/csharp.md#linq-queries) and [Python comprehensions](lang/python.md#sequences-and-comprehensions) | Python’s `:list`, `:set` and `:dict` select native comprehension syntax. C# query syntax ends in a projection or grouping. Keep collection conversions such as `ToArray` and `ToDictionary` explicit so the caller chooses when to enumerate the query and which overload to use. |
 | `(dotimes [i n j m] ...)` | Clojure’s `dotimes` with the binding pattern of `doseq` and `for` | Clothe extends the counted loop to nested indices in binding order. |
 | Post-test loops | Native loop syntax | C, C++, Objective-C, Objective-C++, shaders, C#, Java and JavaScript use `(do body... :while test)`. Swift uses `(repeat body... :while test)`. Lua uses `(repeat body... :until test)` and stops when the test succeeds. All run the body at least once. |
-| `:when`, `:while` | Clojure iteration directives | Both `doseq` and `dotimes` support nested bindings. The directives filter the remaining body or stop the current loop. See [Assignments and loops](languages/_common.md#assignments-and-loops). |
+| `:when`, `:while` | Clojure iteration directives | Both `doseq` and `dotimes` support nested bindings. The directives filter the remaining body or stop the current loop. See [Assignments and loops](lang/_common.md#assignments-and-loops). |
 | `(doseq [wall: HWWall*, walls] ...)` | Clojure’s `doseq`, Sqwift’s typed bindings and C++ range loops | Each pair emits one range loop. A reference binding preserves the object’s identity. |
 | `get`, `set!`, `call` and their path forms | [Sqwift selectors][sq-paths], which credit js-interop | A literal path such as `[axis .lo]` interleaves indices and members. `call-in` invokes the final selection once. |
 | `(get polygon i)` on `(> Polygon const &)` | Clothe’s existing indexed access and C++ references | Emit the same subscript as for a value. Keep the owner’s const restriction through the index. |
@@ -260,7 +260,7 @@ in their Metal branches. Hosts expand includes without rewriting shader code.
 
 ## Reserved forms and native names
 
-The [core vocabulary](languages/_common.md#core-vocabulary) lists the
+The [core vocabulary](lang/_common.md#core-vocabulary) lists the
 unqualified names reserved across languages. Languages supply their own
 handlers. A language can omit any core form. Only using an unsupported
 form is an error. For example, Swift supports `(await (load))` while

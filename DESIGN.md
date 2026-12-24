@@ -9,12 +9,12 @@ forms and returns text. The parent decides how to print its children.
 The host compiler resolves names, types, overloads and conversions.
 
 From the Clothe directory, save a fragment in `square.clo` and compile it
-with [C](languages/c.md) and [Swift](languages/swift.md).
+with [C](lang/c.md) and [Swift](lang/swift.md).
 
 ```sh
 printf '%s\n' '(defn square: int [x: int] (* x x))' > square.clo
 bb compile c square.clo
-bb compile languages/swift.md square.clo
+bb compile lang/swift.md square.clo
 bb check
 ```
 
@@ -33,13 +33,13 @@ line. The reader skips comments, so they never appear in generated code.
 
 Each language can add entries to its `:readers` map. A handler receives the
 language map, the token or collected value, and the source location.
-It returns a form for the existing compiler. See [C directives](languages/c.md#reader-forms)
-and [Objective-C messages](languages/objc.md#reader-forms). A new delimiter
+It returns a form for the existing compiler. See [C directives](lang/c.md#reader-forms)
+and [Objective-C messages](lang/objc.md#reader-forms). A new delimiter
 also needs recognition in the shared scanner and delimiter table.
 
 The base reader recognizes ordinary integers, decimal fractions and
-exponents. [C](languages/c.md#numeric-literals) registers `:number` for
-suffixes and leading-dot decimals, and `:symbol` for [pointer shorthand](languages/c.md#pointer-shorthand).
+exponents. [C](lang/c.md#numeric-literals) registers `:number` for
+suffixes and leading-dot decimals, and `:symbol` for [pointer shorthand](lang/c.md#pointer-shorthand).
 Metal reuses the numeric handler. GLSL limits the suffixes it accepts.
 Without a symbol handler, `*p` stays a
 symbol and the language's identifier rules decide whether it is valid.
@@ -75,14 +75,14 @@ The first command writes `build/scale.h` and `build/scale.glsl`. Use
 `--config` and target names. Omit `--check` to publish changes.
 
 [syntax.clj](src/clothe/syntax.clj) tracks names and assembles modules.
-[C-family types](languages/_c_types.md) interprets type expressions and
-prints declarations. [c.md](languages/c.md) prints expressions and function bodies
+[C-family types](lang/_c_types.md) interprets type expressions and
+prints declarations. [c.md](lang/c.md) prints expressions and function bodies
 directly from source forms. It tracks names, loop scope and return types
 as it visits a block. [output.clj](src/clothe/output.clj) handles diagnostics
 and publishes files after all outputs pass validation. A language can
 wrap its output with `:standalone` and recognize older generated files
-with `:previous-output?`. [GLSL](languages/glsl.md#shader-preamble) keeps
-the version above the banner. [Headers](languages/header.md) choose a
+with `:previous-output?`. [GLSL](lang/glsl.md#shader-preamble) keeps
+the version above the banner. [Headers](lang/header.md) choose a
 guard or `#pragma once`. The generator uses the language's
 `:previous-section` to recognize a retired template section.
 
@@ -106,7 +106,7 @@ float sample_at(const float values[3], int i) {
 Follow the function from its name to the module that contains it.
 
 1. **Names and types.** `identifier` turns `sample-at` into `sample_at`.
-   In [C-family types](languages/_c_types.md), `expand-type` and `array-type` interpret the type vector. `signature`
+   In [C-family types](lang/_c_types.md), `expand-type` and `array-type` interpret the type vector. `signature`
    checks the parameters and attaches their types to their names.
 2. **Declarations.** `prototype` prints the function signature. For the
    first parameter, `array-declaration` puts `const float` before the name
@@ -114,8 +114,8 @@ Follow the function from its name to the module that contains it.
    own rules for where the name belongs.
 3. **Module assembly.** `emit-forms` walks the top-level forms in order,
    tracks declared names, and calls the selected language's definition
-   handler. Here [C](languages/c.md#functions-and-scope) asks for a return
-   value and [the shared handler](languages/_common.md#conditions-and-operators)
+   handler. Here [C](lang/c.md#functions-and-scope) asks for a return
+   value and [the shared handler](lang/_common.md#conditions-and-operators)
    prints `(get values i)` as `values[i]`.
 
 For a file with an `ns` declaration, start at `read-module`. It asks the
@@ -137,7 +137,7 @@ whether the resulting C types and operations are compatible.
 (get-in camera [->faces i .width])
 ```
 
-Open [_common.md](languages/_common.md) and find `get-in` in `expressions`.
+Open [_common.md](lang/_common.md) and find `get-in` in `expressions`.
 
 ```clojure
 'get-in (fn [x path]
@@ -147,7 +147,7 @@ Open [_common.md](languages/_common.md) and find `get-in` in `expressions`.
 
 The function receives `camera` and the actual path vector. It prints the
 receiver once. The ordinary Clojure function `selector` appends one member
-or index at a time. The [C dialect](languages/c.md#variables-literals-and-calls)
+or index at a time. The [C dialect](lang/c.md#variables-literals-and-calls)
 enables `:pointer-members?` so the first step can use an arrow.
 
 | Step | Text so far |
@@ -192,7 +192,7 @@ int choose(int x) {
 ```
 
 The parent chooses the handler by calling `statement` or `expr`.
-In [c.md](languages/c.md), the first `if` needs a test and two blocks.
+In [c.md](lang/c.md), the first `if` needs a test and two blocks.
 `condition` asks for an expression and supplies parentheses if needed.
 Each block asks for statements.
 
@@ -202,7 +202,7 @@ Each block asks for statements.
 ```
 
 The final `if` supplies the return value. Its handler in
-[_common.md](languages/_common.md) asks for three expressions. If a branch
+[_common.md](lang/_common.md) asks for three expressions. If a branch
 contains another `if`, that call to `expr` selects this same handler.
 
 ```clojure
@@ -226,12 +226,12 @@ could emulate it. See [Philosophy](LANGUAGE.md#philosophy).
 
 When a target uses the same spelling to take a value apart and put it
 back together, use one emitter for both. For example, [JavaScript
-patterns](languages/javascript.md#objects-and-destructuring) and literals
+patterns](lang/javascript.md#objects-and-destructuring) and literals
 share one translation. Check binding restrictions separately. Clothe
 omits destructuring defaults so every pattern can also construct a value.
 
 Reader forms are local to a language. In Objective-C, `#[obj :draw]` is a
-message. In [C#](languages/csharp.md), `#[Serializable]` attaches an attribute
+message. In [C#](lang/csharp.md), `#[Serializable]` attaches an attribute
 to the following declaration. Both can use the same bracket reader because
 the active language supplies the interpretation. Within a reader conditional,
 use the language of that branch. A plain vector retains its usual meaning.
@@ -247,7 +247,7 @@ Whitespace before a delimiter should never change the operator’s meaning.
 Keep the compiler core limited to behavior shared by all languages. Before
 putting a rule there, ask whether an unrelated target such as Python would
 need the same rule. For example, tracking source locations belongs in the
-reader. Interpreting `*p` as a pointer dereference belongs in [C](languages/c.md#pointer-shorthand).
+reader. Interpreting `*p` as a pointer dereference belongs in [C](lang/c.md#pointer-shorthand).
 
 Define each feature in the language Markdown file that owns it. When several
 languages share a feature, let each opt in by importing a helper or composing
@@ -263,7 +263,7 @@ the annotation and its target. Proximity or indentation alone is ambiguous.
 
 Attach a declaration attribute to the whole declaration and a field or
 parameter attribute to that individual binding. Stack annotations in source
-order and reject dangling prefixes. In [Swift](languages/swift.md#fragment-emission),
+order and reject dangling prefixes. In [Swift](lang/swift.md#fragment-emission),
 `@objc (:override draw [_ rect: NSRect] ...)` keeps the attribute on the
 method and the modifier inside it. A type attribute such as `@escaping`
 belongs to the following function type.
@@ -274,14 +274,14 @@ with its type, as in `frame: (ref-readonly Frame)`. Attributes such as
 `#[Obsolete]` and `#[Out]` carry metadata. The latter describes marshaling
 and does not turn the argument into an `out` parameter.
 
-Add a symbol to the [core vocabulary](languages/_common.md#core-vocabulary)
+Add a symbol to the [core vocabulary](lang/_common.md#core-vocabulary)
 only when every language should reserve it. A language can implement a
 form without adding its name to that set. See [reserved forms and native
 names](LANGUAGE.md#reserved-forms-and-native-names).
 
-[Shader forms](languages/_shader.md) selects statements and declarations
+[Shader forms](lang/_shader.md) selects statements and declarations
 for GLSL and Metal. Each language builds its own `:type-handlers` map from
-[C-family type handlers](languages/_c_types.md#type-handlers). C combines
+[C-family type handlers](lang/_c_types.md#type-handlers). C combines
 `value-types` and `pointer-types`. Both shaders select `value-types`.
 The same parser checks the type in `(var p: int*)` and `(var p: int* q)`.
 Only languages that include the pointer handler can compile either form.
@@ -299,7 +299,7 @@ the feature or preserves its own interpretation.
 
 Review [Language boundaries](#language-boundaries) when choosing which handlers to reuse.
 
-Start with a concrete example like [Metal aggregates](languages/metal.md#aggregates).
+Start with a concrete example like [Metal aggregates](lang/metal.md#aggregates).
 The first word on a fence selects syntax highlighting. The rest tells
 [the loader](src/clothe/spec.clj) how to use it.
 
@@ -356,7 +356,7 @@ and iteration. On macOS they run [Cross](test/prayer.swift.clo) headlessly and
 type-check [the Hube touch bridge](test/touches.swift.clo) against SwiftUI.
 Neither test needs a Sqwift checkout.
 
-[Swift](languages/swift.md) remains a fragment target. Its own signature
+[Swift](lang/swift.md) remains a fragment target. Its own signature
 vectors use Swift argument labels, and a bare binding defaults to `let`.
 Use `var` for mutable Swift locals, `:var` for mutable fields, `(tuple ...)` for tuple types and
 `@objc` or `@(name args...)` before an attributed declaration. Write the result type
