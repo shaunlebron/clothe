@@ -140,6 +140,11 @@ its modifiers. Keep the native marker and capitalization.
 (defn ready [-> Bool] true)
 ```
 
+In native C-family declarations, put `@(__attribute__ used noinline)` or
+`@(__declspec dllimport)` on its own line before the declaration.
+Pass one literal string to `__asm__`. Preserve intentional indentation
+inside multiline strings.
+
 In Metal, place binding attributes after the complete parameter or field
 type, as in `cube: <texturecube float> #[(texture 0)]`.
 

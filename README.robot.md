@@ -386,10 +386,10 @@ program one variable, while `static` gives each translation unit its own.
   ##(include "mesh.h"))
 ```
 
-Use `^:constructor` on a native source function with signature `: void []`
+Use `@(__attribute__ constructor)` before a native source function with signature `: void []`
 to run it at load time on Clang or GCC. For example,
 [Hidden.mm.clo](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/Hidden.mm.clo) installs window handling
-when the test library loads. Use `(defn :static ^:constructor start: void [] ...)`
+when the test library loads. Use `(defn :static start: void [] ...)`
 for a private function. The attribute adds no Clothe runtime.
 
 ### Metal shaders
@@ -766,9 +766,9 @@ defined, split the same form at the field vector.
 Use `(declare :extern prepare: void [])` for an external function. Headers may include generated
 `.inc` fragments at file scope.
 
-Put parameterless Clang attributes on the declaration name, for example
-`(defn ^{:attributes [used noinline]} marker: void [] (__asm__ :volatile ""))`.
-The same metadata works on typedefs, file storage and locals. Clang checks
+Put `@(__attribute__ used noinline)` before the entire declaration, for example
+`(defn marker: void [] (__asm__ :volatile ""))`.
+The same syntax works on typedefs, file storage and locals. Clang checks
 the attributes. Give `__asm__` a single string, using literal newlines or
 `\n` between instructions. Clothe never adds a return before `__asm__`.
 
@@ -940,7 +940,7 @@ also guard precision declarations and macro definitions.
 ```
 
 The Windows player uses
-`(declare ^:dllimport CloseHandle: int [file: Object])` for a DLL
+`@(__declspec dllimport) (declare CloseHandle: int [file: Object])` for a DLL
 import and `L"flex.dat"` for a wide filename.
 
 Before an include, `##(define GL_SILENCE_DEPRECATION)` emits a valueless

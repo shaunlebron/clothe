@@ -161,7 +161,7 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `##(_include "guide.glsl")` | Shaun’s convention for project build directives | Clothe emits `#_include`. The host expands it using explicitly supplied shader files. Native `#include` stays intact. |
 | `##(include :<> "math.h" :refer [fabsf])` | C headers and Clojure’s `:refer` | The include emits a directive. The names document uses. |
 | `(defn :static :inline f ...)` | Native declaration specifiers | Preserve order and keep linkage beside the definition. |
-| `(defn ^:constructor f ...)` | Clothe function metadata and the native `__attribute__((constructor))` extension | Run a parameterless `void` function when the library loads. Keep it out of headers so inclusion cannot register it twice. |
+| `@(__attribute__ constructor) (defn f: void [] ...)` | Native `__attribute__((constructor))` extension | Run a parameterless `void` function when the library loads. Keep it out of headers so inclusion cannot register it twice. |
 | `:globals`, `:reads`, `:writes`, `:outputs` | Clothe’s own integration conventions | Document who owns state separately from choosing generated files and native linkage. |
 
 The [language audit][audit] also records compiler influences. Fennel
@@ -558,7 +558,7 @@ header is read once with `#import`. Search order is an independent choice. The t
 [Manifold Garden’s Win64 player](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/camera.c.clo) uses
 file-scope `##(when …)` and `##(if …)` around header directives. Clang
 selects the mode after the Unity declarations and before the render
-callbacks. Header branches introduce no Clothe bindings. `^:dllimport` on
+callbacks. Header branches introduce no Clothe bindings. `@(__declspec dllimport)` before
 an external function preserves the Windows `__declspec(dllimport)`
 attribute. C’s `L"…"` prefix distinguishes wide strings from byte strings.
 Keep the gameplay frame counter inside the branch that decides
@@ -899,8 +899,8 @@ the cast from `IMP` on the same function pointer type.
 [Walk](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/walk.h.clo) retains a pointer to the game's
 previous direction. In `(def :static last-direction: (> float const *))`,
 `const` qualifies the floats. Rebinding the pointer is legal. Writing
-through it is an error. Keep the calling convention on the function name with
-`^{:attributes [used noinline preserve_all]}`.
+through it is an error. Put the calling convention before the function with
+`@(__attribute__ used noinline preserve_all)`.
 
 The [gesture plane](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/witness/cursor.h.clo) stores three packed
 floats per direction. Copy the field's size, 12 bytes, when loading

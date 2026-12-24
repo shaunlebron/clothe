@@ -55,8 +55,45 @@ directive and the remaining forms supply its arguments. Shaders use the
 same spelling with their own allowed declarations and directives.
 See [Includes and macros](#includes-and-macros) for the emitted text.
 
+Place `@(__attribute__ ...)` or `@(__declspec ...)` before a native
+declaration. The prefix stays with the declaration when selecting functions
+for output. The compiler preserves the order of stacked prefixes and leaves
+the meaning of each attribute to the native compiler.
+
+```clojure input
+;; input
+@(__attribute__ used noinline)
+(defn :static marker: void []
+  (__asm__ :volatile ""))
+```
+
+```c output
+// output
+__attribute__((used, noinline)) static void marker(void) {
+  __asm__ volatile("");
+}
+```
+
 ```clojure implementation
 ;; implementation
+(defn attach-attributes [items]
+  (loop [xs (seq items), attrs [], out []]
+    (let [x (first xs)]
+      (cond
+        (empty? xs)
+        (do (check (empty? attrs) "Missing declaration after attribute" (first attrs)) out)
+        (and (seq? x) (= 'clothe/native-attribute (first x)))
+        (let [attr (second x)]
+          (check (and (seq? attr) (#{'__attribute__ '__declspec} (first attr)) (next attr))
+                 "Expected @(__attribute__ ...) or @(__declspec ...)" x)
+          (recur (next xs) (conj attrs attr) out))
+        (empty? attrs) (recur (next xs) attrs (conj out x))
+        :else
+        (do (check (and (seq? x) (#{'defn 'declare 'def 'var 'const 'typedef} (first x)))
+                   "Expected a native declaration after attribute" x)
+            (recur (next xs) [] (conj out (vary-meta x update :native-attributes
+                                                   #(into attrs %)))))))))
+
 (defn metadata [annotation loc]
   (cond
     (#{:dllimport :constructor} annotation) {annotation true}
@@ -165,7 +202,7 @@ camera.update(dt)
 (defn external-call? [{:keys [declared]} op]
   (and (simple-symbol? op)
        (not (common/core-forms op))
-       (not ('#{include import extern aget aset init addr deref} op))
+       (not ('#{include import extern aget aset init addr deref __attribute__ __declspec} op))
        (not (declared (identifier op)))))
 
 (defn valid-call? [{:keys [functions] :as ctx} op n]
@@ -801,7 +838,8 @@ A forward declaration can name a variable or a function. The parameter vector di
 ```clojure input
 ;; input
 (typedef Count: unsigned)
-(declare ^:dllimport size: Count [])
+@(__declspec dllimport)
+(declare size: Count [])
 ```
 
 ```c output
@@ -815,7 +853,7 @@ __declspec(dllimport) Count size(void);
 ;; implementation
 (defn type-alias [id sep raw]
   (check (and (simple-symbol? id) (= :clothe/type sep)) "Expected (typedef Name: type)" *form*)
-  (str "typedef " (declaration (first (types/typed-names *form* [id sep raw]))) ";\n"))
+  (str (specifiers *form*) "typedef " (declaration (first (types/typed-names *form* [id sep raw]))) ";\n"))
 
 (defn forward [arg sep type & args]
   (check (and (= :clothe/type sep) (or (empty? args) (and (= 1 (count args)) (vector? (first args)))))
@@ -1011,12 +1049,13 @@ the shared module machinery and the handlers they select explicitly.
        :conditional-directives '#{pp/include pp/import pp/when pp/if}
        :flag-condition flag-condition
        :macro-value macro-value
-       :prefixes {"#*" 'deref "#&" 'addr}
+       :prefixes {"#*" 'deref "#&" 'addr "@" 'clothe/native-attribute}
+       :reader-errors (assoc (:reader-errors module-base) 'clothe/native-attribute "Use @(...)")
        :reader-head-errors {'asm "Use (__asm__ \"...\") with one assembly string"
                             'deref "Use *p or #*(expression) to dereference a pointer"
                             'addr "Use &x or #&(expression) to take an address"}
        :readers {"(" common/read-case :group-commas {"(" ::reader/comma}
-                 :symbol read-symbol :number read-number
+                 :symbol read-symbol :number read-number :items attach-attributes
                  "##(" common/read-directive
                  "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
        :identifier variable

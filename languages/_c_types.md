@@ -7,7 +7,7 @@
 ```clojure implementation
 ;; implementation
 (ns clothe.c-types
-  (:require [clothe.compile :refer [*dialect*]]
+  (:require [clothe.compile :refer [*dialect* expr]]
             [clothe.common :as common]
             [clothe.reader :as reader]
             [clothe.syntax :refer [check check-fresh identifier]]
@@ -279,9 +279,20 @@ An explicit type follows `:`. A literal can supply its own type, as in `(var wid
       (for [x names] (with-meta (list (first form) x :clothe/type t) (meta form)))
       [form])))
 
+(defn attribute-item [x]
+  (if (seq? x)
+    (str (identifier (first x)) "(" (str/join ", " (map expr (rest x))) ")")
+    (identifier x)))
+
+(defn native-attribute [[op & items]]
+  (case op
+    __attribute__ (str "__attribute__((" (str/join ", " (map attribute-item items)) ")) ")
+    __declspec (str "__declspec(" (str/join " " (map attribute-item items)) ") ")))
+
 (defn specifiers [form]
-  (apply str (for [x (:specifiers (meta form))]
-               (str (if (keyword? x) (name x) (pr-str x)) " "))))
+  (str (apply str (map native-attribute (:native-attributes (meta form))))
+       (apply str (for [x (:specifiers (meta form))]
+                    (str (if (keyword? x) (name x) (pr-str x)) " ")))))
 ```
 
 ## Function signatures

@@ -23,7 +23,7 @@
 ;; Only an attached name opens a generic. Leave <, <= and << as operators.
 ;; The last alternative catches stray characters at their origin.
 (defn token-pattern [atom-pattern]
-  (re-pattern (str #"\s+|,|;[^\r\n]*|[@L]\"(?:[^\"\\]++|\\.)*+\"|\"" string-part
+  (re-pattern (str #"\s+|,|;[^\r\n]*|[@L]\"(?:[^\"\\]++|\\.)*+\"|[@L]\"|\"" string-part
                    #"|#\?@?\(|##?\(|#\*\*?|#&|#\[|(?<generic><)(?=[A-Za-z_])|[()\[\]{}^]|" atom-pattern "|.")))
 
 ;; Split adjacent closers in <A <B C>>. Inside ordinary lists, > remains
