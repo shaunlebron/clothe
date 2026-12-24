@@ -8,6 +8,7 @@
             [clothe.checks.swift :as swift]
             [clothe.c :as c]
             [clothe.common :as common]
+            [clothe.output :as output]
             [clothe.reader :as reader]
             [clothe.spec :as spec]
             [clothe.syntax :as syntax]
@@ -36,8 +37,10 @@
                 c/*ctx* {:target target :native? (:native? dialect) :functions {} :declared #{}}]
         ((case context "expression" compiler/expr "statement" compiler/statement) (first forms))))))
 
-(defn check-label [path comment {:keys [line role context text] :as block}]
-  (let [expected (str (if (= role "output") (or comment "//") ";;") " " role (when context (str " " context)))
+(defn check-label [path dialect {:keys [line role context text] :as block}]
+  (let [expected (if (= role "output")
+                   (output/comment-line dialect role)
+                   (str ";; " role (when context (str " " context))))
         [label body] (str/split text #"\n" 2)]
     (when-not (= label expected)
       (throw (ex-info (str path ":" (inc line) " Expected " expected ", got " label) block)))
@@ -68,7 +71,7 @@
                     ("DESIGN.md" "_common.md" "_c_types.md" "_scripts.md") (compiler/dialect :c)
                     "_shader.md" (compiler/dialect :glsl)
                     (spec/load-spec path))
-          blocks (mapv #(check-label path (:comment dialect) %) (spec/blocks path))
+          blocks (mapv #(check-label path dialect %) (spec/blocks path))
           examples (remove #(= "implementation" (:role %)) blocks)]
       (doseq [[input output] (partition-all 2 examples)]
         (let [where (str path ":" (:line input))]
@@ -255,11 +258,12 @@
       (let [single (fs/file dir (str "camera" suffix ".clo"))]
         (spit single (str "(ns flex.camera" suffix " {:outputs [" kind "]})\n"
                           (case kind
+                            :css "[:body {:margin 0}]"
                             (:lua :py :js) "(defn half-angle [x] (* x 0.5))"
                             (:java :cs) "(defclass Camera (HalfAngle: float [x: float] (return (* x 0.5f))))"
                             function)))
         ;; The multi-output fixture above already generated the C-family files.
-        (when (#{:lua :py :js :cs :java} kind) (assert (zero? (:exit (compile-file single)))))
+        (when (#{:lua :py :js :cs :java :css} kind) (assert (zero? (:exit (compile-file single)))))
         (let [result (compile-file single)]
           (assert (and (zero? (:exit result)) (empty? (:out result))) (select-keys result [:out :err])))))
     (doseq [ext ["c" "cpp" "m" "mm"]]
@@ -1350,6 +1354,7 @@ int main(void) {
       (let [form (case kind
                    (:java :cs) "(defclass Foo (Run: void []\n ;; inside\n (work)))"
                    :swift "(defn f: Int []\n ;; inside\n 1)"
+                   :css "[:body\n ;; inside\n {:margin 0}]"
                    (:js :lua :py) "(defn f []\n ;; inside\n 1)"
                    "(defn f: int []\n ;; inside\n 1)")
             code (compiler/compile-source dialect (str ";; head\r\n" form " ; tail\n;; end"))]
@@ -2036,7 +2041,7 @@ int main(void) {
         compile-one (fn [kind body]
                       (let [source (str "(ns example {:outputs [" kind "]}) (defn f: void [] " body ")")]
                         (:code (first (compiler/compile-module (compiler/read-module source) "example.clo" {})))))]
-    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :java :py :lua :js} (set (keys compiler/dialects))))
+    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :java :py :lua :js :css} (set (keys compiler/dialects))))
     ;; A new output gets its extension and directive syntax from the same language map.
     (let [extra (-> (compiler/dialect :c)
                     (assoc :id :extra)
@@ -2646,11 +2651,25 @@ int main(void) {
                  "(defclass X (F: void [] (yield :break 1)))"]]
       (assert (fails? #(emit bad)) bad))))
 
+(defn css-tests []
+  (let [emit #(compiler/compile-source (compiler/dialect :css) %)
+        source "#?(:css [:.alert + :.alert {:margin-top \"1rem\"}] :js (def x 1))"]
+    (assert (= ".alert + .alert {\n  margin-top: 1rem;\n}\n" (emit source)))
+    (assert (= (read-forms "(def x 1)" :js) (read-forms source :js)))
+    (assert (fails? #(read-forms "[:.alert]" :js)))
+    (assert (= "@page {\n  /* page */\n  @top-right {}\n  margin: 0;\n}\n"
+               (emit "[\"@page\" {} \"/* page */\" [\"@top-right\"] {:margin 0}]")))
+    (doseq [bad ["[]" "[{}]" "{:color :red}" "(when x [:a])" "[:a 1]"
+                 "[:a {:color nil}]" "[:a {1 :red}]" "[:a {:color (f)}]"
+                 "[:a {:color :red :color :blue}]"]]
+      (assert (fails? #(emit bad)) bad))))
+
 (defn check! [dir]
   (spec-tests dir)
   (post-test-loop-tests)
   (iteration-tests)
   (method-call-tests)
+  (css-tests)
   (csharp-tests)
   (optional-access-tests dir)
   (csharp-query-tests dir)

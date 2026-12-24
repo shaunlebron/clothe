@@ -55,6 +55,7 @@ use the output name, so a header uses `:h` even when included by Objective-C++.
 | `:h` | [Headers](languages/header.md) | Objective-C++ forms without constructor metadata |
 | `:glsl` | [GLSL](languages/glsl.md) | Shader version, extensions, precision and discard |
 | `:metal` | [Metal](languages/metal.md) | Shader aggregates, methods and namespaces |
+| `:css` | [CSS](languages/css.md) | Nested rules, ordered declarations and at-rules |
 
 Compile and run the [Java example](test/Meter.java.clo) with a JDK.
 The module produces `Meter.java` and `javac` creates the package directory.
@@ -185,6 +186,7 @@ Outside conditionals, every declared output must accept the reader syntax.
 | `:m` | `.m` | The same native subset compiled as Objective-C |
 | `:mm` | `.mm` | The same native subset compiled as Objective-C++ |
 | `:metal` | `.metal` | Metal source or shared functions |
+| `:css` | [CSS](languages/css.md) | Nested rules, ordered declarations and at-rules |
 | `:glsl` | `.glsl` | GLSL source or shared functions |
 
 Use one native implementation per binary. Each output contains the function
