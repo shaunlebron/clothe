@@ -52,12 +52,13 @@ namespace parts {
 
 Use `<Name Arg ...>` for a type, a constructor or a function with explicit
 template arguments. The earlier list spelling still works in type positions.
-Use a slash before the final name. Template arguments can be types or integer literals.
+Keep `::` between native scope names, as in `std::chrono::milliseconds`.
+Template arguments can be types or integer literals.
 Reserve `id` and the `objc` namespace for Objective-C forms so that a missing ownership qualifier cannot silently become a template.
 
 ```clojure input
 ;; input
-(using Rows :- <std/array <Box int> 2>)
+(using Rows :- <std::array <Box int> 2>)
 ```
 
 ```cpp output
@@ -68,9 +69,12 @@ using Rows = std::array<Box<int>, 2>;
 ```clojure implementation
 ;; implementation
 (defn scoped-name [x]
-  (if-let [ns (namespace x)]
-    (str/join "::" (map #(identifier (symbol %)) (conj (str/split ns #"\." -1) (name x))))
-    (identifier x)))
+  (check (simple-symbol? x) "Use :: between C++ scope names" x)
+  (str/join "::" (map #(identifier (symbol %)) (str/split (name x) #"::" -1))))
+
+;; A scoped type can carry a pointer or reference suffix. A scoped value
+;; can continue into a pointer member path.
+(def scoped-token #"(?:\*+|&)?(?:[A-Za-z_][\w-]*::)+[A-Za-z_][\w.>-]*(?:\*+|&)?")
 
 (defn cpp-type-id [arg]
   (if (symbol? arg)
@@ -98,11 +102,10 @@ using Rows = std::array<Box<int>, 2>;
 (defn with-generics [dialect]
   (-> dialect
       (assoc-in [:readers :generic] common/read-generic)
-      (assoc :generic-type generic-type
+      (assoc :generic-type generic-type :scoped-name scoped-name
              :call (fn [op args]
                      (if (common/generic? op)
-                       (let [base (:base op)
-                             callee (if (qualified-symbol? base) (scoped-name base) (c/variable base))]
+                       (let [callee (c/variable (:base op))]
                          (c/invoke (common/generic-text callee generic-argument (:args op)) args))
                        ((:call dialect) op args))))))
 ```
@@ -227,9 +230,10 @@ new Point<float>(x, y)
 (def dialect
   (-> c/dialect
       with-generics
+      (assoc-in [:readers :symbol-pattern] scoped-token)
       (assoc :check-call (fn [[op :as form]] (when-not (common/generic? op) (c/check-call form))))
       (assoc :id :cpp :members members :returns coroutine-returns
-             :scoped-name scoped-name :type-application template-type
+             :type-application template-type
              :binding-ops {'& reference-type})
       (assoc-in [:module 'using] using-type)
       (assoc-in [:module 'cpp/namespace] cpp-namespace)

@@ -81,14 +81,16 @@ the [type grammar](_c_types.md#type-expressions).
 
 ```clojure implementation
 ;; implementation
-(defn read-symbol [_ x loc]
+(defn read-symbol [language x loc]
   (let [text (str x)
         prefix (re-find #"^(?:\*+|&)" text)
         n (count prefix)]
     (if (and prefix (< n (count text)))
       (let [operand (subs text n)
             op (if (= prefix "&") 'addr 'deref)]
-        (when-not (and (re-matches #"[A-Za-z_][\w.>-]*" operand)
+        (when-not (and (or (re-matches #"[A-Za-z_][\w.>-]*" operand)
+                           (and (:scoped-name language)
+                                (re-matches #"(?:[A-Za-z_][\w-]*::)+[A-Za-z_][\w.>-]*" operand)))
                        (not (#{"nil" "true" "false"} operand)))
           (reader/fail loc "Expected a name or member path after * or &"))
         (reduce (fn [value offset]
@@ -147,9 +149,10 @@ camera.update(dt)
 ;; implementation
 (defn variable [x]
   (let [[root & path] (str/split (str x) #"(?=->|\.)")
-        id (symbol root)]
-    (when-not (*env* id) (check-fresh *env* id))
-    (common/member-path (identifier id) path x)))
+        id (symbol root)
+        scoped (types/scoped-name id)]
+    (when-not (or scoped (*env* id)) (check-fresh *env* id))
+    (common/member-path (or scoped (identifier id)) path x)))
 
 (defn literal [x]
   (check (native?) "Expected a shader expression" x)
@@ -178,14 +181,8 @@ camera.update(dt)
 
 (defn call [op args]
   (check (symbol? op) "Expected a function name" *form*)
-  (cond
-    (namespace op)
-    (let [scoped (:scoped-name *dialect*)]
-      (check scoped "Expected an unqualified function name" *form*)
-      (invoke (scoped op) args))
-
-    (re-find #"->|\." (name op)) (invoke (variable op) args)
-    :else
+  (if (re-find #"->|\.|::" (name op))
+    (invoke (variable op) args)
     (do (check (valid-call? *ctx* op (count args))
                (str "Invalid call " op " with " (count args) " arguments") *form*)
         (invoke (identifier op) args))))
@@ -670,7 +667,7 @@ int choose(int visible) {
   (when (native?)
     (check (and (symbol? op)
                 (not (#{'objc/block 'cpp/lambda 'objc/bridge 'get 'get-in 'init} op))
-                (or (namespace op) (re-find #"->|\." (name op)) (#{'call 'call-in} op)
+                (or (namespace op) (re-find #"->|\.|::" (name op)) (#{'call 'call-in} op)
                     ((:functions *ctx*) op) (external-call? *ctx* op)))
            "Expected a function call" form)))
 ```

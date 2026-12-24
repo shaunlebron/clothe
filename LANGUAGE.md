@@ -82,8 +82,7 @@ The type describes the resource. The name carries the binding because
 another parameter of that type can occupy a different slot. Metal spells
 it `texture2d<float> image [[texture(0)]]`. Use `:vertex`, `:fragment` or
 `:kernel` before the function name. Metal's C++ syntax
-motivated `(using-namespace metal)` and reusing `filter/linear` for
-`filter::linear`. A top-level `do` groups statements in an inline Metal
+motivated `(using-namespace metal)` and preserving `filter::linear`. A top-level `do` groups statements in an inline Metal
 snippet, following Clojure's sequencing form. It emits no function wrapper.
 
 Clojure’s `cond` gives each alternative a test and a result. Quake III and
@@ -151,7 +150,7 @@ The Clothe emitter leaves name lookup and overload resolution to the host compil
 | `##(define FLAG)`, `##(define OFFSET 0x90u)` | C object-like macros | Preserve presence flags and single-token replacements, including unsigned hexadecimal constants. |
 | `@"project"` | Objective-C NSString literals | Preserve the explicit prefix. Ordinary string literals still emit C strings. |
 | `#[enc :setFragmentTexture t :atIndex i]` | Shaun’s bracket proposal combines Objective-C’s message syntax with Clothe reader dispatch. [ClojureC](https://github.com/schani/clojurec#objective-c-bridge) is a precedent for bare names and keyword labels. | Keep the selector in call order and emit each operand once. |
-| `(std/clamp columns 2 64)` | Clothe maps Clojure’s qualified function symbols to C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
+| `(std::clamp columns 2 64)` | C++ scope resolution | Emit `std::clamp(columns, 2, 64)`. The host resolves overloads. No namespace import is implied. |
 | `*p`, `&view->eye` | C unary operators, expanded by the reader like Clojure’s `@p` for `deref` | Repeat stars for nested dereferences. Use `#*(lookup id)` and `#&(get xs i)` for compound operands so bare operators remain independent of whitespace. |
 | `a.b->c`, `0.5f`, `static`, `extern` | C-family spelling and semantics | Make pointer access, float precision, storage duration and linkage visible in source. |
 | `[float 4 2]`, `[[float 2] 4]` | Shaun’s vector syntax for Clothe | Prefer dimensions in C order. Nesting lets a row type compose like any other element type. Both spellings lower to the same array before type checks. |
@@ -274,8 +273,7 @@ in C. The host compiler resolves ordinary calls.
 Keep `(asm ...)` for basic assembly and emit `__asm__` for strict C modes.
 If a real native call collides with a special form, design one general
 way to request an ordinary call. A spelling such as `(c/asm ...)` is only
-an idea. Today qualified calls target C++ scopes, so account for that
-existing meaning before choosing syntax.
+an idea. Reserve `/` for Clothe extensions and use `::` for native C++ scopes.
 
 ## Where translation stops
 
@@ -500,7 +498,8 @@ rows and columns with an exclusive end.
 A leading colon starts a keyword. Internal colons stay in the symbol so
 each target can interpret them. Lua reads `(camera:Apply pitch)` as a
 method call with an implicit receiver. Java reads `this::accept` as a
-method reference. A trailing colon is invalid.
+method reference. C++ and Metal use `::` for scope resolution.
+A trailing colon is invalid.
 
 The reader selects `#?` and `#?@` branches per output before analysis.
 Each output keyword pairs with one form. With `#?@`, that form must be
@@ -652,11 +651,11 @@ and the view map exists before `(def :static installed :- bool (start))` runs.
 ## C++ qualified calls
 
 The [Marathon capture loop](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/marathon/flex/passes.h.clo) uses
-`(std/move saved-flags)` when restoring the player’s flags. An unqualified
+`(std::move saved-flags)` when restoring the player’s flags. An unqualified
 `move` triggered Clang’s warning about C++ cast functions. Retain the
-qualification at the call site. Dotted Clojure namespaces give nested C++ scopes, as in
-`std.chrono/milliseconds` for `std::chrono::milliseconds`. Use qualified names for native calls and template types. The
-author chooses a translation unit compiled as C++ or Objective-C++.
+qualification at the call site. Keep each `::` in nested scopes such as
+`std::chrono::milliseconds`. The same spelling works for values, calls and types
+in C++, Objective-C++, headers and Metal.
 
 ## C++ template types
 
@@ -664,11 +663,10 @@ Follow [jank's C++ DSL][jank-types] for template application. The enclosing
 form tells us when to read a type. Keep the Clothe constructors `*`, `&`,
 `const`, `fn`, `struct` and `typedef` reserved there. A different list
 head names a template, including unqualified names such as `TArray`.
-The slash follows Clothe's existing namespace convention. Leave name lookup,
-specialization and overload resolution to the C++ compiler.
+Leave name lookup, specialization and overload resolution to the C++ compiler.
 
 [Marathon](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/marathon/flex/passes.h.clo) owns seven framebuffers
-with `[(std/unique_ptr FBO) 7]`. Borrow each slot by reference.
+with `[(std::unique_ptr FBO) 7]`. Borrow each slot by reference.
 The engine's destructor releases the framebuffer and depth buffer only,
 so delete the old GL texture explicitly before resetting the owner.
 `(cpp/new FBO width height)` follows jank's allocation spelling and emits
@@ -676,7 +674,7 @@ ordinary C++ construction. Keep the transfer of ownership visible at
 the call site.
 
 Marathon names the render flag vector explicitly with
-`(using Flags :- (std/vector uint16))`. This matches the pinned engine’s
+`(using Flags :- (std::vector uint16))`. This matches the pinned engine’s
 `RenderFlagList`. Check the element type when updating the pin.
 
 The `using` form follows the C++ alias declaration. Use it when the same
@@ -685,7 +683,7 @@ type appears repeatedly or when an API type deserves a name. For example,
 array a short name for both mutable and read-only references. Emit the
 alias in place. The native compiler resolves its uses like any host type.
 Names inside a C++ alias or template argument retain their C++ meaning,
-including `bool`. A qualified name such as `OutlineMap/iterator` can refer
+including `bool`. A qualified name such as `OutlineMap::iterator` can refer
 to a nested type.
 
 ## Forced includes
@@ -734,7 +732,7 @@ labels select the two endpoint rays, floor and ceiling. The original
 C++ lambdas needed the same geometry. The generated code swaps vectors
 to retain the inside polygon and saves outside triangles only when a
 caller needs them. The splitter selects the initializer-list overload with
-`(init :- (std/initializer_list FFlatVertex) a b c)`. An explicit template type
+`(init :- (std::initializer_list FFlatVertex) a b c)`. An explicit template type
 uses C++ list initialization in expression position.
 
 The [Doom outline map](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/doom/flex/outline.h.clo) uses a scoped
@@ -1009,7 +1007,7 @@ give each translation unit its own copy. Keep function-local state inside
 its function, as with the independent frame visibility timer.
 
 [Unity’s view map](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/unity/FlexNative.h.clo) uses
-`(std/map int View)`. Insert a value-initialized `(View)` on open to zero
+`(std::map int View)`. Insert a value-initialized `(View)` on open to zero
 the timers and texture slots. Look up delayed render events with `find`
 so they cannot recreate a closed view. Use `at` when the caller owns a
 live view. `FlexOpen` installs one AppKit event monitor for the first view.

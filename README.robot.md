@@ -464,7 +464,7 @@ such as `"device Pair *"`. See [shared shader forms](languages/_shader.md).
 Write `(> uint8_t const *)` for `(* (const uint8_t))`.
 Each step wraps the preceding type. A nonempty vector step adds dimensions
 in C order. Keep callback and template applications together as complete
-types. For example, `(> (std/vector int) *)` points to a vector.
+types. For example, `(> (std::vector int) *)` points to a vector.
 
 | Type | C declaration |
 | --- | --- |
@@ -498,13 +498,13 @@ and `(get-in argv [4 0])` reads its first character.
 Write `p :- (> float const *)` for `const float *p`, or
 `p :- (> camera struct const *)` for `const struct camera *p`.
 Use `(double aspect)` when widening a float for double arithmetic.
-In a [C++ type position](languages/cpp.md#scoped-names-and-templates), use `<std/vector float>` for
+In a [C++ type position](languages/cpp.md#scoped-names-and-templates), use `<std::vector float>` for
 `std::vector<float>` or `<Box int>` for `Box<int>`. The older list spelling
 `(Box int)` still works in type positions. Type constructors
 `*`, `&`, `const`, `fn` and `struct` have their own grammar.
-For example, `[<std/array float 6> 2]` declares a C array of two
+For example, `[<std::array float 6> 2]` declares a C array of two
 `std::array<float, 6>` values. In an expression, `(Box x)` calls `Box(x)`.
-Use `(<Box int> x)` for `Box<int>(x)`, `(<std/max int> a b)` for
+Use `(<Box int> x)` for `Box<int>(x)`, `(<std::max int> a b)` for
 `std::max<int>(a, b)` and `(cpp/new <Box int> x)` for `new Box<int>(x)`.
 The caller is responsible for transferring or releasing ownership.
 
@@ -516,7 +516,7 @@ custom calling conventions in native declarations. In C++ and Objective-C++,
 `(using Adjust :- (* (fn int [int])))` gives the pointer type a name you can
 reuse in storage declarations and casts.
 
-Use `(using Points :- <std/vector float>)` to emit
+Use `(using Points :- <std::vector float>)` to emit
 `using Points = std::vector<float>;` before the functions that use it.
 In C++ aliases and template arguments, bare names denote native types.
 
@@ -722,8 +722,8 @@ reference also protects the indexed elements against assignment.
 `(var projection :- VSMatrix)` emits `VSMatrix projection;`
 and leaves initialization to the native type.
 
-In a native module compiled as C++ or Objective-C++, `(std/move flags)`
-emits `std::move(flags)`. Only a function name can carry this qualifier.
+In C++, Objective-C++, headers and Metal, use `::` for scoped names in
+calls, values and types. For example, `(std::move flags)` emits `std::move(flags)`.
 Each part follows the usual hyphen-to-underscore rule. The host must
 supply the declaration. Use reader conditionals for names that differ across outputs.
 

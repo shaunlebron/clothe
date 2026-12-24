@@ -10,7 +10,7 @@ for address-space qualifiers such as `"constant Options &"` and `"device Pair *"
             [clothe.shader :as shader]
             [clothe.c-types :as types]
             [clothe.compile :refer [*form*]]
-            [clothe.cpp :as cpp :refer [scoped-name]]
+            [clothe.cpp :as cpp]
             [clothe.common :as common]
             [clothe.syntax :refer [check identifier]]))
 ```
@@ -76,7 +76,7 @@ float sample(float x [[stage_in]]) {
 
 ## Namespaces and calls
 
-Use a qualified name for a scoped value. Method calls reuse [C's indirect call handler](c.md#callables-and-pointers).
+Use `::` for a scoped value such as `filter::linear`. Method calls reuse [C's indirect call handler](c.md#callables-and-pointers).
 
 ```clojure input
 ;; input
@@ -95,7 +95,7 @@ int one() {
 
 ```clojure input expression
 ;; input expression
-metal/linear
+metal::linear
 ```
 
 ```cpp output
@@ -119,8 +119,7 @@ metal::linear
            :metadata metadata
            :binding-suffix binding-suffix
            :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'do} (first %))) forms))
-           :include-pattern #"(?:metal_stdlib|[a-zA-Z0-9_-]+\.metal)"
-           :identifier #(if (qualified-symbol? %) (scoped-name %) (c/variable %)))
+           :include-pattern #"(?:metal_stdlib|[a-zA-Z0-9_-]+\.metal)")
     (update :module merge {'using-namespace using-namespace 'defstruct c/structure 'enum c/enumeration
                            'do (fn [& forms] (c/body forms nil))})
     (update :expressions assoc 'init aggregate 'call-in c/indirect))

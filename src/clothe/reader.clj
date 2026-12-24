@@ -90,7 +90,9 @@
       (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
       ;; A leading colon marks a keyword. Internal colons belong to the symbol.
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?::{1,2}[A-Za-z_][\w.?!-]*)*(?:/[A-Za-z_][\w-]*)?" text)
-          (= text "/"))
+          (= text "/")
+          (when-let [pattern (get-in language [:readers :symbol-pattern])]
+            (re-matches pattern text)))
       (let [x (symbol text)]
         (when-let [message (or (reserved x) (reserved (namespace x)))]
           (fail loc message))

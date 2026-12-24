@@ -73,7 +73,7 @@ For example, `(> Byte const *)` builds a pointer to a constant byte.
     (check false "Put the type suffix after the type name" form)
 
     (simple-symbol? form)
-    (if-let [[_ base op] (re-matches #"([A-Za-z_][\w-]*)([^\w-]+)" (name form))]
+    (if-let [[_ base op] (re-matches #"((?:[A-Za-z_][\w-]*::)*[A-Za-z_][\w-]*)([^\w-]+)" (name form))]
       (do (check (or (pointer-op? (symbol op)) (get-in *dialect* [:binding-ops (symbol op)]))
                  "Unsupported type suffix" form)
           (check suffix? "Use a type suffix alone or at the start of a type thread" form)
@@ -102,14 +102,18 @@ For example, `(> Byte const *)` builds a pointer to a constant byte.
 (defn expand-type [form]
   (expand-type-form form true))
 
+(defn scoped-name [x]
+  (when (and (simple-symbol? x) (str/includes? (name x) "::"))
+    (when-let [emit (:scoped-name *dialect*)] (emit x))))
+
 ;; Resolve built-in constructors before the language's general type syntax.
 (defn extended-type [t]
   (cond
     (common/generic? t)
     (when-let [emit (:generic-type *dialect*)] {:spelling (emit t)})
 
-    (qualified-symbol? t)
-    (when-let [scoped (:scoped-name *dialect*)] {:spelling (scoped t)})
+    (symbol? t)
+    (when-let [text (scoped-name t)] {:spelling text})
 
     (and (seq? t) (symbol? (first t)))
     (let [op (first t)]
@@ -377,7 +381,7 @@ void visit(int (*f)(float));
     (:const t) (str "const " (type-name (or (:named t) (dissoc t :const))))
     (:spelling t) (:spelling t)
     (:struct t) (str "struct " (identifier (:struct t)))
-    :else (identifier t)))
+    :else (or (scoped-name t) (identifier t))))
 
 (defn array-declaration [name t]
   (loop [item t, suffix ""]

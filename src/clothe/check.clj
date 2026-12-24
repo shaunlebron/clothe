@@ -454,10 +454,10 @@ int main() { update(); return shared::scale != 3.5; }")
     (let [emit #(compiler/emit :cpp (read-forms %) {})
           fields ["(> float * const [2])" "(> float const * [2])"
                   "(> float [4 2] *)" "(> char const **)" "(> (fn void [int]) *)"
-                  "(> (std/vector int) *)" "(> Item const *)"]
+                  "(> (std::vector int) *)" "(> Item const *)"]
           nested ["[(const (* float)) 2]" "[(* (const float)) 2]"
                   "(* [float 4 2])" "(** (const char))" "(* (fn void [int]))"
-                  "(* (std/vector int))" "(* (const Item))"]
+                  "(* (std::vector int))" "(* (const Item))"]
           record #(str "(defstruct Test [" (str/join ", " (map (fn [n t] (str n " :- " t))
                                                                '[fixed values rows names cb items item] %)) "])")
           code (emit (record fields))]
@@ -495,7 +495,7 @@ static_assert(std::is_same_v<decltype(Test::item), const Item *>);
                                         input :- (> Count const *)
                                         row :- (> Count [2] * const)
                                         cb :- (> (fn int []) * const)])
-                      (defn copy :- Count [source :- (> (std/vector Count) const &)]
+                      (defn copy :- Count [source :- (> (std::vector Count) const &)]
                         (var n :- (const Count) (get source 0))
                         (const m :- Count n) m)")]
       (assert (= (emit "(def :static :const limit :- Count 7)")
@@ -657,24 +657,24 @@ int main(void) {
       (run {} "clang" "-x" lang "-Wall" "-Werror" (str client) "-o" exe)
       (run {} exe))
     (let [forms (read-forms
-                  "(using Rows :- (std/array Row 2))
-                   (using Samples :- (std/vector (* (const Sample))))
-                   (using Item :- Samples/value_type)
+                  "(using Rows :- (std::array Row 2))
+                   (using Samples :- (std::vector (* (const Sample))))
+                   (using Item :- Samples::value_type)
                    (using Adjust :- (* (fn int [int])))
-                   (def :static slots :- [(std/unique_ptr Sample) 2])
-                   (def :static pairs :- [<std/array <Box int> 2> 3])
+                   (def :static slots :- [(std::unique_ptr Sample) 2])
+                   (def :static pairs :- [<std::array <Box int> 2> 3])
                    (defn store :- int [i :- int]
-                     (var slot :- (& (std/unique_ptr Sample)) (get slots i))
+                     (var slot :- (& (std::unique_ptr Sample)) (get slots i))
                      (slot.reset (cpp/new Sample))
                      (var items :- Samples)
-                     (items.insert (items.end) (init :- (std/initializer_list Item) (slot.get)))
+                     (items.insert (items.end) (init :- (std::initializer_list Item) (slot.get)))
                      (set-in! pairs [0 i ._data] (get-in items [0 ->count]))
                      (get-in pairs [0 i ._data]))
-                   (defn limit :- int [value :- int] (<std/clamp int> value 2 64))
+                   (defn limit :- int [value :- int] (<std::clamp int> value 2 64))
                    (defn apply-limit :- void [state :- (& Status)]
                      (var value :- Sample)
-                     (sample-api/set-value (limit value.count))
-                     (set! state.result (sample-api/result)))
+                     (sample-api::set-value (limit value.count))
+                     (set! state.result (sample-api::result)))
                    (defn write-first :- void [rows :- (& Rows)]
                      (var row :- (& Row) (get rows 0))
                      (set! row.count 7))
@@ -744,7 +744,7 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
                    (def :static installed :- int (install))
                    (defn await-ready :- bool [required :- int]
                      (var guard :- Guard (Guard mutex))
-                     (signalReady.wait_for guard (std.chrono/milliseconds 2)
+                     (signalReady.wait_for guard (std::chrono::milliseconds 2)
                        (cpp/lambda :- bool [] (= received required))))")
           code (compiler/emit :cpp forms {})]
       (spit (fs/file dir "worker.h")
@@ -1457,8 +1457,8 @@ int main(void) {
     (assert (= 'cam->view.x arg))
     (assert (= ["0x1f" "+1" "-2" "1e3" "true" "false" "012" "-0x20"]
                (mapv #(or (:text %) (str %)) (:values data)))))
-  (assert (= ["a\n\";#(when X)\\\t" 'std/move '/]
-             (read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std/move /")))
+  (assert (= ["a\n\";#(when X)\\\t" (symbol "std::move") '/]
+             (read-forms "\"a\\n\\\";#(when X)\\\\\\t\" std::move /")))
   (assert (= ["-0.0f" "1.234567890123456789F" "1e-05f"]
              (mapv :text (read-forms "-0f,1.234567890123456789F 1e-05f"))))
   (doseq [[source col] [["@foo" 1] ["@\"open" 1] ["*1" 1] ["&nil" 1] ["&&View" 1]
@@ -1591,7 +1591,7 @@ int main(void) {
                "(typedef Old int)"
                "(using Bad :- int extra)"
                "(defn f :- void [] (cpp/new))"
-               "(defn f :- void [x :- (std/array float :size)] (return))"
+               "(defn f :- void [x :- (std::array float :size)] (return))"
                "(defn ^int f [^int x] x)"
                "(defn f :- int [] (call handlers))"
                "(defn f :- int [] (call handlers [0]))"
@@ -1933,13 +1933,14 @@ int main(void) {
              "(defn f :- void [v :- (& View)] (return))"
              "(defn f :- void [v :- (> View const &)] (return))"
              "(defn f :- void [v :- (Box int)] (return))"
-             "(defn f :- void [v :- (std/vector int)] (return))"
-             "(defn f :- void [v :- gfx/Point] (return))"]
+             "(defn f :- void [v :- (std::vector int)] (return))"]
+        scoped ["(defn f :- void [v :- gfx::Point] (return))"]
         objc ["(defn f :- void [v :- (id Texture)] (return))"
               "(defn f :- void [v :- (objc/weak id)] (return))"
               "(defn f :- void [v :- (> Texture objc/strong *)] (return))"]]
     (doseq [kind [:c :cpp :m :mm :h :metal :glsl]
-            [supported forms] [[#{:cpp :mm :h} cpp] [#{:m :mm :h} objc]]
+            [supported forms] [[#{:cpp :mm :h} cpp] [#{:m :mm :h} objc]
+                               [#{:cpp :mm :h :metal} scoped]]
             source forms]
       (if (supported kind)
         (assert (seq (emit kind source)) [kind source])
@@ -1948,9 +1949,9 @@ int main(void) {
       (assert (str/includes? (emit kind "(defn make :- View* [] (cpp/new View #[window :contentView]))")
                              "return new View([window contentView]);"))
       (assert (= "using Items = std::vector<id<Texture>>;\n"
-                 (emit kind "(using Items :- (std/vector (id Texture)))"))))
+                 (emit kind "(using Items :- (std::vector (id Texture)))"))))
     (doseq [kind [:c :m]]
-      (assert (fails? #(emit kind "(defn f :- int [] (std/max 1 2))"))))))
+      (assert (fails? #(emit kind "(defn f :- int [] (std::max 1 2))"))))))
 
 (defn dialect-tests []
   (let [failure (fn [f] (try (f) nil (catch clojure.lang.ExceptionInfo e e)))
@@ -2177,16 +2178,40 @@ int main(void) {
         emit (fn [kind source] (compiler/compile-source (compiler/dialect kind) source))
         expression (fn [kind source]
                      (example-output (compiler/dialect kind) {:context "expression" :text source}))]
+    (doseq [kind [:cpp :mm :h :metal]]
+      (assert (= "mode::read_only" (expression kind "mode::read-only")))
+      (assert (= "ns::clock::now()" (expression kind "(ns::clock::now)")))
+      (assert (= "ns::state.reset()" (expression kind "(ns::state.reset)")))
+      (assert (= "ns::make<ns::Item>()" (expression kind "(<ns::make ns::Item>)")))
+      (assert (= "ns::Point{x, y}" (expression kind "(init :- ns::Point x y)")))
+      (doseq [bad ["filter/linear" "(std/move x)" "(std.chrono/milliseconds 2)"
+                   "(<std/max int> a b)" "(<Box ns/Item>)" "ns:::value" "ns::"]]
+        (assert (fails? #(expression kind bad)) [kind bad])))
+    (doseq [kind [:c :m :glsl]]
+      (assert (fails? #(expression kind "access::read")))
+      (assert (fails? #(expression kind "(std::move x)"))))
+    (assert (= "texture2d<float, access::read> sample(texture2d<float, access::read> x) {\n  return x;\n}\n"
+               (emit :metal "(defn sample :- <texture2d float access::read>
+                               [x :- <texture2d float access::read>] x)")))
+    (let [source "#?(:metal filter::linear :cpp std::memory_order::relaxed :c linear)"]
+      (assert (= "filter::linear" (expression :metal source)))
+      (assert (= "std::memory_order::relaxed" (expression :cpp source)))
+      (assert (= "linear" (expression :c source))))
     (doseq [kind [:cpp :mm :h]]
-      (assert (= (emit kind "(using Rows :- (std/array (Box int) 2))")
-                 (emit kind "(using Rows :- <std/array <Box int> 2>)")))
+      (assert (= "void use(gfx::Point &p, gfx::Point *q);\n"
+                 (emit kind "(declare use :- void [p :- gfx::Point&, q :- gfx::Point*])")))
+      (assert (= "use((&gfx::point), gfx::ptr->x)" (expression kind "(use &gfx::point gfx::ptr->x)")))
+      (assert (fails? #(emit kind "(using Items :- (std/vector int))")))
+      (assert (fails? #(emit kind "(using Item :- Items/value_type)")))
+      (assert (= (emit kind "(using Rows :- (std::array (Box int) 2))")
+                 (emit kind "(using Rows :- <std::array <Box int> 2>)")))
       (assert (= "new Pair<int, float>(x, y)" (expression kind "(cpp/new <Pair int float> x y)")))
       (assert (= "obj.make<Box<int>>()" (expression kind "(<obj.make <Box int>>)")))
       (assert (= "foo->bar()" (expression kind "(foo->bar)")))
       (assert (= "using P = Box<const float *>;\n"
                  (emit kind "(using P :- <Box (> float const *)>)")))
       (assert (= "p->make<int>(x)" (expression kind "(<p->make int> x)")))
-      (assert (= "std::max<int>(a, b)" (expression kind "(<std/max int> a b)")))
+      (assert (= "std::max<int>(a, b)" (expression kind "(<std::max int> a b)")))
       (assert (str/includes? (emit kind "(defn f :- void [] (<run int>))") "run<int>();")))
     (assert (= "array<float, 2>{a, b}" (expression :metal "(init :- <array float 2> a b)")))
     (assert (= "Box<float>(x)" (expression :metal "(<Box float> x)")))
@@ -2208,7 +2233,7 @@ int main(void) {
       (assert (= '[(< a b) (<= a b) (> a b) (>= a b) (-> x f)]
                  (read-forms "(< a b) (<= a b) (> a b) (>= a b) (-> x f)" kind)) kind))
     (assert (= "std::max<int>((a < b), (a > b))"
-               (expression :cpp "(<std/max int> (< a b) (> a b))")))
+               (expression :cpp "(<std::max int> (< a b) (> a b))")))
     (let [[t & rest] (read-forms "<Box <Pair int>> (> x y) (bit-shift-right x 1) p->x" :cpp)]
       (assert (= 17 (:end-col (meta t))))
       (assert (= rest (read-forms "(> x y) (bit-shift-right x 1) p->x" :cpp))))))
@@ -2375,8 +2400,10 @@ int main(void) {
       (assert (fails? #(compiler/read-forms name :lua)) name))
     (doseq [kind [:java :cs :py :js :c :cpp]]
       (assert (fails? #(emit kind "(camera:Apply x)")) kind))
-    (doseq [kind [:lua :cs :py :js :c :cpp]]
+    (doseq [kind [:lua :cs :py :js :c :m :glsl]]
       (assert (fails? #(emit kind "this::accept")) kind))
+    (doseq [kind [:cpp :mm :h :metal]]
+      (assert (fails? #(emit kind "sink.target::accept")) kind))
     (doseq [bad ["camera:Apply" "(camera:Apply:again)" "(lua/call camera .Apply)"]]
       (assert (fails? #(emit :lua bad)) bad)))
   (doseq [kind [:java :cs :py :js :lua]]
