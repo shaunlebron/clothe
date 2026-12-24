@@ -32,11 +32,8 @@ A protocol narrows an object type. ARC ownership qualifies storage or the object
 ```objective-c output
 // output
 typedef id<MTLTexture> Texture;
-
 typedef NSArray<NSString *> *Names;
-
 static __weak id owner;
-
 typedef Texture __strong *Slot;
 ```
 

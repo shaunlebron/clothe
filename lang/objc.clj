@@ -3,7 +3,7 @@
             [clothe.compile :refer [*form* expr]]
             [clothe.common :as common]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check identifier]]
+            [clothe.syntax :as syntax :refer [check identifier]]
             [clothe.c-types :as types :refer [declaration tag type-name typed-names]]
             [clojure.string :as str]))
 
@@ -91,7 +91,7 @@
     (let [[f [param] code] (callable label result args forms common/indent-unit nil)]
       (str "- (" (type-name (tag f)) ")" (name label)
            (when param (str ":(" (type-name (tag param)) ")" (identifier param)))
-           " {\n" code "}\n"))))
+           " {\n" code "}"))))
 
 (defn interface [class sep base fields]
   (check (and (simple-symbol? class)
@@ -100,13 +100,13 @@
   (let [members (typed-names *form* fields)]
     (check (apply distinct? (map identifier members)) "Duplicate instance variable" *form*)
     (str "@interface " (identifier class) " : " (identifier base) " {\n@public\n"
-         (apply str (for [x members] (str common/indent-unit (declaration x) ";\n")))
+         (syntax/fragment #(str common/indent-unit (declaration %) ";") members)
          "}\n@end\n")))
 
 (defn implementation [class & methods]
   (check (and (simple-symbol? class) (seq methods) (every? seq? methods))
          "Expected (objc/implementation Name methods ...)" *form*)
-  (str "@implementation " (identifier class) "\n" (str/join "\n" (map method methods)) "@end\n"))
+  (str "@implementation " (identifier class) "\n" (syntax/fragment method methods) "@end\n"))
 
 ;;——————————————————————————————————————————————————————————————————————————————
 ;; Blocks, bridges and scopes

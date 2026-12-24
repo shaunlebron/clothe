@@ -306,9 +306,7 @@ Quoted paths can be remapped by the build. Angle brackets keep the host path. Ea
 ```c output
 // output
 #include <math.h>
-
 #define LIMIT 8
-
 #undef LIMIT
 ```
 
@@ -327,10 +325,8 @@ A single `##(if ...)` can wrap a whole module. Compile its branches with separat
 // output
 #if FAST
 void draw_fast(void);
-
 #else
 void draw(void);
-
 #endif
 ```
 
@@ -348,7 +344,6 @@ A forward declaration can name a variable or a function. The parameter vector di
 ```c output
 // output
 typedef unsigned Count;
-
 __declspec(dllimport) Count size(void);
 ```
 
@@ -366,9 +361,7 @@ Global declarations return the names they introduce along with the generated tex
 ```c output
 // output
 static int count = 0;
-
 unsigned mask = 0xFFu;
-
 float scale = 2.0f;
 ```
 
@@ -388,7 +381,6 @@ struct Point {
   float x;
   float y;
 };
-
 enum { Left, Right = 2 };
 ```
 

@@ -1,6 +1,7 @@
 (ns clothe.common
   "Translations shared by the C and Swift examples."
   (:require [clothe.reader :as reader]
+            [clothe.syntax :as syntax]
             [clothe.compile :refer [*dialect* *form* expr statement require-form]]
             [clojure.string :as str]))
 
@@ -45,7 +46,7 @@
     (require-form (and (seq names) (= marker :clothe/type) t) "Expected name: type" items)
     (when (next names)
       (doseq [x names]
-        (require-form (empty? (dissoc (meta x) :row :col :end-row :end-col))
+        (require-form (empty? (dissoc (meta x) :row :col :end-row :end-col ::reader/blank-lines ::reader/after))
                       "Annotate attributed names separately" x)))
     [names t tail]))
 
@@ -174,11 +175,11 @@
 (def indent-unit "  ")
 
 (defn braces [lines]
-  (str "{\n" (str/replace lines #"(?m)^" indent-unit) "\n}"))
+  (str "{\n" (str/replace lines #"(?m)^(?=.)" indent-unit) "\n}"))
 
 (defn block [forms]
   (require-form (seq forms) "Expected a block body" forms)
-  (braces (str/join "\n" (map statement forms))))
+  (braces (syntax/lines statement forms)))
 
 (defn type-name [t]
   (cond
@@ -214,11 +215,12 @@
   (require-form (seq forms) "Expected a function body" forms)
   (let [tail (last forms)]
     (str/join "\n"
-      (concat (map statement (butlast forms))
-              (cond
-                (and (seq? tail) (= 'do (first tail))) [(body (rest tail) result?)]
-                result? [(str "return " (expr tail) (:end *dialect*))]
-                :else [(statement tail)])))))
+      (syntax/spaced forms
+        (concat (map statement (butlast forms))
+                (cond
+                  (and (seq? tail) (= 'do (first tail))) [(body (rest tail) result?)]
+                  result? [(str "return " (expr tail) (:end *dialect*))]
+                  :else [(statement tail)]))))))
 
 (defn function [f sep result params & forms]
   (require-form (and (= :clothe/type sep) (vector? params))
@@ -251,17 +253,17 @@
   (loop [xs (drop-while #{::reader/comma} clauses), labels [], arms []]
     (cond
       (empty? xs) arms
-      (and (empty? labels) (not (next xs))) (conj arms [nil (first xs)])
+      (and (empty? labels) (not (next xs))) (conj arms (with-meta [nil (first xs)] (meta (first xs))))
       :else
       (let [[label tail] (take-one xs)
-            group (conj labels label)]
+            group (conj (if (seq labels) labels (with-meta [] (meta (first xs)))) label)]
         (require-form (seq tail) "Expected a body after the case labels" *form*)
         (if (= ::reader/comma (first tail))
           (do (require-form (and (next tail) (not= ::reader/comma (second tail)))
                             "Expected another case label after the comma" *form*)
               (recur (next tail) group arms))
           (recur (drop-while #{::reader/comma} (next tail)) []
-                 (conj arms [group (first tail)])))))))
+                 (conj arms (with-meta [group (first tail)] (meta group)))))))))
 
 (defn post-test [marker emit]
   (fn [& forms]

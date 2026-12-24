@@ -2,7 +2,7 @@
   (:require [clothe.common :as common]
             [clothe.output :as output]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check]]
+            [clothe.syntax :as syntax :refer [check]]
             [clojure.string :as str]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -10,13 +10,14 @@
 ;;——————————————————————————————————————————————————————————————————————————————
 
 (defn declarations [properties]
-  (for [[k v] properties]
+  (for [[i [k v]] (map-indexed vector properties)]
     (do
       (check (or (simple-keyword? k) (and (string? k) (not (str/blank? k))))
              "Expected a CSS property key" properties)
       (check (or (string? v) (reader/numeric-literal? v))
              "Expected a CSS string or number" properties)
-      (str (name k) ": " (if (reader/numeric-literal? v) (:text v) v) ";"))))
+      (str (syntax/gap-at properties (* 2 i))
+           (name k) ": " (if (reader/numeric-literal? v) (:text v) v) ";"))))
 
 ;;——————————————————————————————————————————————————————————————————————————————
 ;; Pseudo-classes and selector lists
@@ -189,11 +190,12 @@
                            (split-with #(or (selector-part? %) (reader/numeric-literal? %)
                                             (and (seq? %) (not (at-rule? %)))) form)
                            (split-with selector-part? form))
-            lines (mapcat #(if (and (map? %) (not (record? %)))
-                             (declarations %)
-                             [(item %)]) (remove #{::reader/comma} body))]
+            rules (remove #{::reader/comma {}} body)
+            lines (syntax/lines #(if (and (map? %) (not (record? %)))
+                                   (str/join "\n" (declarations %))
+                                   (item %)) rules)]
         (str (if at? (prelude parts) (selector parts form)) " "
-             (if (seq lines) (common/braces (str/join "\n" lines)) "{}"))))))
+             (if (seq lines) (common/braces lines) "{}"))))))
 
 ;; The encoding declaration must start at the first byte of the stylesheet.
 (defn charset-line [code]
@@ -214,8 +216,7 @@
            :symbol-pattern #"(?:@[a-zA-Z_-][\w-]*|[a-zA-Z_-][\w-]*:|[\w.&*-]*#[\w.#:-]+|~)"
            :group-atoms {"[" selector-atom "(" selector-atom}
            :group-commas {"[" ::reader/comma "(" ::reader/comma}}
- :fragment (fn [forms] (str (str/join "\n" (map item forms)) "\n"))
+ :fragment (partial syntax/fragment item)
  :prepare (fn [forms _] forms)
  :valid-module? seq
- :compact? (constantly true)
  :definition (fn [_ form] (str (item form) "\n"))}

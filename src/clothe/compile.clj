@@ -60,7 +60,7 @@
   (binding [*dialect* dialect]
     (if-let [fragment (:fragment dialect)]
       (fragment forms)
-      (str (str/join "\n\n" (map definition forms)) "\n"))))
+      (syntax/fragment definition forms))))
 
 ;; Dialects are trusted compiler code. Only the source goes through the data reader.
 (defn language-file [name] (fs/file spec/root "lang" name))

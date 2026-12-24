@@ -8,7 +8,7 @@
     (do
       (when-not (and (string? guard) (re-matches #"[A-Za-z_]\w*" guard))
         (throw (ex-info "Invalid C header guard" {:source source})))
-      (str output/header-banner "#ifndef " guard "\n#define " guard "\n" code "\n#endif\n"))
+      (str output/header-banner "#ifndef " guard "\n#define " guard "\n" code "#endif\n"))
     (str output/banner "#pragma once\n" code)))
 
 (defn previous-output? [old {:keys [guard origin]}]

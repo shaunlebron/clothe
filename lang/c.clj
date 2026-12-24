@@ -33,13 +33,13 @@
         (let [attr (second x)]
           (check (and (seq? attr) (#{'__attribute__ '__declspec} (first attr)) (next attr))
                  "Expected @(__attribute__ ...) or @(__declspec ...)" x)
-          (recur (next xs) (conj attrs attr) out))
+          (recur (next xs) (conj attrs (reader/inherit-spacing attr x)) out))
         (empty? attrs) (recur (next xs) attrs (conj out x))
         :else
         (do (check (and (seq? x) (#{'defn 'declare 'def 'var 'const 'typedef} (first x)))
                    "Expected a native declaration after attribute" x)
-            (recur (next xs) [] (conj out (vary-meta x update :native-attributes
-                                                   #(into attrs %)))))))))
+            (let [target (reader/inherit-spacing x (first attrs))]
+              (recur (next xs) [] (conj out (vary-meta target update :native-attributes #(into attrs %))))))))))
 
 (defn metadata [annotation loc]
   (cond
@@ -322,7 +322,7 @@
                 (every? #(or (simple-symbol? %) (reader/integer-literal? %)) labels))
            "Expected distinct integer or enum labels and statements" *form*)
     (str "switch (" (expr test) ") {\n"
-         (apply str (map #(apply branch %) arms)) *pad* "}")))
+         (apply str (s/spaced arms (map #(apply branch %) arms))) *pad* "}")))
 
 ;;——————————————————————————————————————————————————————————————————————————————
 ;; If as a statement
@@ -342,7 +342,7 @@
   (check (native?) "Expected a native build condition" *form*)
   (let [[yes no] (common/build-branches forms)]
     (str "#if " (flag-condition flag) "\n" *pad* (block yes) "\n"
-         (when no (str *pad* "#else\n" *pad* (block no) "\n")) *pad* "#endif")))
+         (when no (str (s/spacing (first yes) (first no)) *pad* "#else\n" *pad* (block no) "\n")) *pad* "#endif")))
 
 (defn loop-control []
   (check (:in-loop *ctx*) "Expected loop control inside a loop" *form*)
@@ -401,7 +401,7 @@
   (str (line-directive *file-path* source) *pad* code "\n"))
 
 (defn body [forms result-name]
-  (loop [env *env*, [form & more :as remaining] (mapcat types/declaration-forms forms), lines []]
+  (loop [env *env*, [form & more :as remaining] (mapcat types/declaration-forms forms), lines [], previous nil]
     (if-not (seq remaining)
       (apply str lines)
       (let [op (when (seq? form) (first form))
@@ -425,7 +425,7 @@
                 (let [[x code] (storage form)] [x (line form code)])
 
                 :else [nil (line form (statement form))]))]
-        (recur (if x (conj env x) env) more (conj lines code))))))
+        (recur (if x (conj env x) env) more (conj lines (when previous (s/spacing previous form)) code) form)))))
 
 (defn function [f sep result params & forms]
   (check (and (simple-symbol? f) (= :clothe/type sep) (vector? params) (seq forms))
@@ -493,8 +493,9 @@
     (check (if two? (= 2 (count branches)) (seq branches)) "Expected conditional header branches" *form*)
     (str "#if " ((:flag-condition *dialect*) test) "\n"
          (if two?
-           (str (branch (first branches)) "#else\n" (branch (second branches)))
-           (apply str (map branch branches)))
+           (str (branch (first branches)) (s/spacing (first branches) (second branches))
+                "#else\n" (branch (second branches)))
+           (apply str (s/spaced branches (map branch branches))))
          "#endif\n")))
 
 (defn branch-forms [x]
@@ -503,7 +504,8 @@
 (defn module-if [test yes no]
   (if (:single? *ctx*)
     (let [emit #(s/emit-forms *dialect* (branch-forms %) (:options *ctx*))]
-      (str "#if " (flag-condition test) "\n" (emit yes) "\n#else\n" (emit no) "\n#endif\n"))
+      (str "#if " (flag-condition test) "\n" (emit yes) (s/spacing yes no)
+           "#else\n" (emit no) "#endif\n"))
     (header-condition test yes no)))
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -566,7 +568,7 @@
     (let [members (types/typed-names *form* fields)]
       (check (apply distinct? (map identifier members)) "Duplicate struct field" *form*)
       (str (if alias "typedef struct" (str "struct " (identifier tag))) " {\n"
-           (apply str (for [x members] (str common/indent-unit (declaration x) ";\n")))
+           (s/fragment #(str common/indent-unit (declaration %) ";") members)
            "}" (when alias (str " " (identifier alias))) ";\n"))))
 
 (defn enum-entry [entry]

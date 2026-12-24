@@ -2,7 +2,8 @@
   (:require [clojure.string :as str]
             [clothe.common :as common :refer [block braces identifier type-name]]
             [clothe.compile :refer [expr require-form statement definition *form* *dialect*]]
-            [clothe.reader :as reader]))
+            [clothe.reader :as reader]
+            [clothe.syntax :as syntax]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
 ;; Types, values and bindings
@@ -66,7 +67,7 @@
       :else
       (do (require-form (or (simple-symbol? x) (seq? x) (vector? x))
                         "Expected a Swift declaration or type after attribute" x)
-          (recur more [] (conj out (vary-meta x assoc ::attributes attrs)))))))
+          (recur more [] (conj out (vary-meta (reader/inherit-spacing x (first attrs)) assoc ::attributes attrs)))))))
 
 (defn attribute [x]
   (if (symbol? x)
@@ -224,7 +225,7 @@
         branch #(emit (mapcat branch-forms %))]
     (str "#if " (common/build-condition build-test flag) "\n"
          (branch yes) "\n"
-         (when no (str "#else\n" (branch no) "\n"))
+         (when no (str (syntax/spacing (first yes) (first no)) "#else\n" (branch no) "\n"))
          "#endif")))
 
 (declare conditions)
@@ -234,20 +235,21 @@
   (let [tail (last forms)
         op (when (seq? tail) (first tail))]
     (str/join "\n"
-      (concat (map statement (butlast forms))
-              (cond
-                (= op 'do) [(body (rest tail) result?)]
-                (or (not result?) (#{'return 'match 'case} op)) [(statement tail)]
-                (= op 'pp/if)
-                [(binding [*form* tail] (apply build-directive #(body % true) (rest tail)))]
-                (= op 'cond) [(body [(common/branches (rest tail))] true)]
-                (and (= op 'if) (or (vector? (second tail))
-                                    (some #(and (seq? %) (= 'return (first %))) (drop 2 tail))))
-                (let [[_ test yes no] tail]
-                  (require-form (= 4 (count tail)) "Expected two result branches" tail)
-                  [(str "if " (conditions test) " " (braces (body [yes] true))
-                        " else " (braces (body [no] true)))])
-                :else [(str "return " (expr tail))])))))
+      (syntax/spaced forms
+        (concat (map statement (butlast forms))
+                (cond
+                  (= op 'do) [(body (rest tail) result?)]
+                  (or (not result?) (#{'return 'match 'case} op)) [(statement tail)]
+                  (= op 'pp/if)
+                  [(binding [*form* tail] (apply build-directive #(body % true) (rest tail)))]
+                  (= op 'cond) [(body [(common/branches (rest tail))] true)]
+                  (and (= op 'if) (or (vector? (second tail))
+                                      (some #(and (seq? %) (= 'return (first %))) (drop 2 tail))))
+                  (let [[_ test yes no] tail]
+                    (require-form (= 4 (count tail)) "Expected two result branches" tail)
+                    [(str "if " (conditions test) " " (braces (body [yes] true))
+                          " else " (braces (body [no] true)))])
+                  :else [(str "return " (expr tail))]))))))
 
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -469,7 +471,8 @@
                  (for [x names]
                    (let [id (vary-meta x merge flags)]
                      (require-form (not (:static (meta x))) "Use :static before the field name" x)
-                     (str (modifiers nil id)
+                     (str (when (= x (first names)) (syntax/field-spacing fields xs x))
+                          (modifiers nil id)
                           (if (:var (meta id)) "var " "let ")
                           (identifier id) ": " (swift-type t)
                           (when init? (str " = " (expr (second tail))))))))))
@@ -488,7 +491,7 @@
         (when value? (require-form (next more) "Expected an enum raw value after =" xs))
         (recur (if value? (nnext more) more)
                (conj lines
-                     (str "case "
+                     (str (syntax/gap-at items (- (count items) (count xs))) "case "
                           (if payload?
                             (str (identifier (symbol (str/replace (str (first id)) #"\.$" "")))
                                  (tuple swift-type (rest id)))
@@ -523,7 +526,7 @@
                             (#{'[willSet] '[didSet] '[willSet didSet] '[didSet willSet]} ops))
                         "Expected a getter with optional setter, or property observers" *form*)
           (str (when init? (str " = " (expr (second forms))))
-               " " (braces (str/join "\n" (map accessor clauses)))))
+               " " (braces (syntax/lines accessor clauses))))
 
       :else (str " " (braces (body forms true))))))
 
@@ -554,7 +557,7 @@
 (defn member [protocol? form]
   (if (and (seq? form) (#{'pp/when 'pp/if} (first form)))
     (binding [*form* form]
-      (apply build-directive #(str/join "\n" (map (partial member protocol?) %)) (rest form)))
+      (apply build-directive #(syntax/lines (partial member protocol?) %) (rest form)))
     (member-code protocol? form)))
 
 (defn container [kind id & items]
@@ -565,8 +568,11 @@
         [fields & members] (if (#{'protocol 'extension} kind) (cons [] tail) tail)]
     (require-form (or (not header?) (seq protocols)) "Expected a conformance after :" id)
     (require-form (vector? fields) "Expected a field or enum case vector" id)
-    (let [lines (concat (if (= kind 'enum) (enum-cases fields) (stored-fields fields))
-                        (map #(member (= kind 'protocol) %) members))]
+    (let [field-lines (if (= kind 'enum) (enum-cases fields) (stored-fields fields))
+          code (map #(member (= kind 'protocol) %) members)
+          lines (if (seq field-lines)
+                  (syntax/spaced (cons fields members) (cons (str/join "\n" field-lines) code))
+                  (syntax/spaced members code))]
       (str kind " " (identifier id)
            (when header? (str ": " (str/join ", " (map swift-type protocols))))
            " " (if (seq lines) (braces (str/join "\n" lines)) "{}")))))
@@ -634,9 +640,10 @@
         arms (common/switch-arms clauses take-one)]
     (require-form (seq arms) "Expected switch clauses" subject)
     (str "switch " (expr subject) " {\n"
-         (str/join "\n" (for [[labels form] arms]
-                          (str (if labels (str "case " (str/join ", " labels)) "default")
-                               ": " (statement form))))
+         (syntax/lines (fn [[labels form]]
+                         (str (if labels (str "case " (str/join ", " labels)) "default")
+                              ": " (statement form)))
+                       arms)
          "\n}")))
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -694,18 +701,17 @@
   (require-form (not (vector? test)) "Use a query in a statement or function result" test)
   ((common/expressions 'if) test yes no))
 
-(defn fragment [forms]
-  (str (str/join "\n\n"
-         (for [form forms]
-           (cond
-             (not (seq? form)) (expr form)
-             (get-in *dialect* [:module (first form)]) (definition form)
-             (and (#{'if 'cond} (first form))
-                  (some (complement seq?) (if (= 'if (first form))
-                                            (drop 2 form)
-                                            (take-nth 2 (drop 2 form))))) (expr form)
-             :else (statement form))))
-       "\n"))
+(defn top [form]
+  (cond
+    (not (seq? form)) (expr form)
+    (get-in *dialect* [:module (first form)]) (definition form)
+    (and (#{'if 'cond} (first form))
+         (some (complement seq?) (if (= 'if (first form))
+                                   (drop 2 form)
+                                   (take-nth 2 (drop 2 form))))) (expr form)
+    :else (statement form)))
+
+(def fragment (partial syntax/fragment top))
 
 (def module-directive (partial build-directive #(str/trim-newline (fragment %))))
 (def statement-directive (partial build-directive #(body % false)))

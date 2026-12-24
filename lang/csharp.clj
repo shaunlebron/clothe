@@ -2,7 +2,7 @@
   (:require [clothe.common :as common]
             [clothe.compile :refer [*form* expr statement definition]]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check identifier]]
+            [clothe.syntax :as syntax :refer [check identifier]]
             [clojure.string :as str]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -14,11 +14,11 @@
     (let [x (first xs)]
       (cond
         (not xs) (do (check (empty? groups) "Missing attribute target" groups) out)
-        (::group x) (recur (next xs) (conj groups (::group x)) out)
+        (::group x) (recur (next xs) (conj groups (reader/inherit-spacing (::group x) x)) out)
         (or (empty? groups) (keyword? x)) (recur (next xs) groups (conj out x))
         :else
         (do (check (or (seq? x) (symbol? x)) "Invalid attribute target" x)
-            (recur (next xs) [] (conj out (vary-meta x assoc ::attrs groups))))))))
+            (recur (next xs) [] (conj out (vary-meta (reader/inherit-spacing x (first groups)) assoc ::attrs groups))))))))
 
 (defn read-number [_ text loc]
   (or (reader/number-value text loc)
@@ -107,7 +107,8 @@
         (when init? (check (next more) "Missing initializer" more))
         (let [suffix (when init? (str " = " (expr (second more))))
               text (if field?
-                     (str (attributes (first names) "\n") prefix (type-name t) " "
+                     (str (syntax/field-spacing items xs (first names))
+                          (attributes (first names) "\n") prefix (type-name t) " "
                           (comma (map identifier names)) suffix ";")
                      (comma (for [n names]
                               (str (attributes n " ") prefix (parameter-type t) " "
@@ -219,11 +220,10 @@
 ;; Statements
 ;;——————————————————————————————————————————————————————————————————————————————
 
-(defn block [lines]
-  (str "{\n" (apply str (for [line lines, part (str/split-lines line)]
-                         (str common/indent-unit part "\n"))) "}"))
+(defn block [emit forms]
+  (if (seq forms) (common/braces (syntax/lines emit forms)) "{\n}"))
 
-(defn body [forms] (block (map statement forms)))
+(defn body [forms] (block statement forms))
 (defn branch [x] (if (and (seq? x) (= 'do (first x))) (body (rest x)) (body [x])))
 
 (defn local [items sep]
@@ -331,7 +331,7 @@
         base? (= :clothe/type (first tail))]
     (str (attributes *form* "\n") (modifiers mods) kind " " (identifier n)
          (when base? (str " : " (type-name (second tail)))) " "
-         (block (map member-text (if base? (drop 2 tail) tail))))))
+         (block member-text (if base? (drop 2 tail) tail)))))
 
 {:id :cs
  :typed? true
@@ -347,11 +347,10 @@
  :statements statements
  :module {'using (fn ([n] (str "using " (path n) ";"))
                    ([alias n] (str "using " (identifier alias) " = " (path n) ";")))
-          'cs/namespace (fn [n & xs] (str "namespace " (path n) " " (block (map definition xs))))
+          'cs/namespace (fn [n & xs] (str "namespace " (path n) " " (block definition xs)))
           'cs/directive directive
           'defclass (partial aggregate "class")
           'defstruct (partial aggregate "struct")}
  :prepare (fn [forms _] forms)
  :valid-module? seq
- :compact? #(#{'using 'cs/directive} (first %))
  :definition (fn [_ form] (str (definition form) "\n"))}

@@ -44,9 +44,7 @@ Place the name inside a function pointer and before any array dimensions.
 ```c output
 // output
 typedef float Row[4];
-
 float (*row)[4];
-
 void visit(int (*f)(float));
 ```
 

@@ -89,7 +89,35 @@
     (cond-> (assoc ctx :globals names)
       function (assoc-in [:functions function] arity))))
 
-(defn emit-forms [{:keys [definition prepare valid-module? compact? overloads? declared-name]} forms options]
+(defn blank-lines [n]
+  (when n (apply str (repeat n "\n"))))
+
+(defn spacing [previous form]
+  ;; A grouped declaration can expand into several forms with the same span.
+  (when (not= (:row (meta previous)) (:row (meta form)))
+    (blank-lines (or (::reader/blank-lines (meta form)) (::reader/after (meta previous))))))
+
+(defn gap-at [items i]
+  (blank-lines (get-in (meta items) [::reader/gaps i])))
+
+;; A modifier keyword can precede the field name.
+(defn field-spacing [items remaining field]
+  (when (< (count remaining) (count items))
+    (or (gap-at items (- (count items) (count remaining)))
+        (blank-lines (::reader/blank-lines (meta field))))))
+
+(defn spaced [forms codes]
+  (map (fn [i previous form code]
+         (str (when (pos? i) (or (gap-at forms i) (spacing previous form))) code))
+       (range) (cons nil forms) forms codes))
+
+(defn lines [emit forms]
+  (str/join "\n" (spaced forms (map emit forms))))
+
+(defn fragment [emit forms]
+  (str (lines emit forms) "\n"))
+
+(defn emit-forms [{:keys [definition prepare valid-module? overloads? declared-name]} forms options]
   (let [forms (prepare forms options)
         ctx {:options options :globals #{} :functions {}
              :single? (= 1 (count forms))
@@ -103,9 +131,8 @@
               f (:function result)]
           (if (and f (:only options) (not ((:only options) f)))
             (recur more ctx output previous)
-            (let [code (if (map? result) (:code result) result)
-                  separate? (and previous (not (and compact? (compact? previous) (compact? form))))]
-              (recur more ctx (conj (cond-> output separate? (conj "\n")) code) form))))))))
+            (let [code (if (map? result) (:code result) result)]
+              (recur more ctx (conj output (when previous (spacing previous form)) code) form))))))))
 
 (defn compile-module
   "Validate all requested outputs before the caller writes any files."

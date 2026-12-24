@@ -3,7 +3,7 @@
             [clothe.common :as common :refer [identifier variable]]
             [clothe.compile :as compiler :refer [*form* definition expr statement]]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check]]))
+            [clothe.syntax :as syntax :refer [check]]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
 ;; Annotations and types
@@ -92,7 +92,8 @@
         (recur (if init? (nnext tail) tail)
                (conj lines
                  (if fields?
-                   (str (annotations (first names) "\n") head (comma (map identifier names))
+                   (str (syntax/field-spacing items xs (first names))
+                        (annotations (first names) "\n") head (comma (map identifier names))
                         (when init? (str " = " (expr (second tail)))) ";")
                    (comma (for [n names] (str (annotations n " ") head (identifier n)))))))))))
 
@@ -103,7 +104,7 @@
 (defn block [lines]
   (if (seq lines) (common/braces (str/join "\n" lines)) "{}"))
 
-(defn body [forms] (block (map statement forms)))
+(defn body [forms] (block (syntax/spaced forms (map statement forms))))
 (defn branch [x] (if (and (seq? x) (= 'do (first x))) (body (rest x)) (body [x])))
 
 (declare members assignments)
@@ -212,14 +213,14 @@
 
 (defn switch [x & arms]
   (check (seq arms) "Expected switch arms" *form*)
-  (str "switch (" (expr x) ") "
-       (block
-         (for [[group form] (common/switch-arms arms common/take-label)]
-           (if (nil? group)
-             (str "default: " (branch form))
-             (let [labels (if (and (= 1 (count group)) (vector? (first group))) (first group) group)]
-               (check (seq labels) "Missing case label" group)
-               (str (str/join "\n" (map #(str "case " (expr %) ":") labels)) " " (branch form))))))))
+  (let [cases (common/switch-arms arms common/take-label)
+        emit (fn [[group form]]
+               (if (nil? group)
+                 (str "default: " (branch form))
+                 (let [labels (if (and (= 1 (count group)) (vector? (first group))) (first group) group)]
+                   (check (seq labels) "Missing case label" group)
+                   (str (syntax/lines #(str "case " (expr %) ":") labels) " " (branch form)))))]
+    (str "switch (" (expr x) ") " (block (syntax/spaced cases (map emit cases))))))
 
 (defn try-body [& forms]
   (let [resource (when (vector? (first forms)) (first forms))
@@ -286,12 +287,13 @@
 
 (defn members [owner forms]
   (block
-    (for [form forms]
-      (cond
-        (vector? form) (bindings-text form true)
-        (not (seq? form)) (check false "Expected a Java member" form)
-        (#{'defclass 'definterface} (first form)) (definition form)
-        :else (method-text owner form)))))
+    (syntax/spaced forms
+      (for [form forms]
+        (cond
+          (vector? form) (bindings-text form true)
+          (not (seq? form)) (check false "Expected a Java member" form)
+          (#{'defclass 'definterface} (first form)) (definition form)
+          :else (method-text owner form))))))
 
 (defn aggregate [kind & items]
   (let [[mods [n & tail]] (split-with keyword? items)
@@ -340,5 +342,4 @@
           'definterface (partial aggregate "interface")}
  :prepare (fn [forms _] forms)
  :valid-module? seq
- :compact? #(= 'import (first %))
  :definition (fn [_ form] (str (definition form) "\n"))}

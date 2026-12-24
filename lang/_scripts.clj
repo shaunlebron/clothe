@@ -2,7 +2,7 @@
   (:require [clothe.common :as common]
             [clothe.compile :as compiler :refer [*dialect* *form* expr statement]]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check]]
+            [clothe.syntax :as syntax :refer [check]]
             [clojure.string :as str]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -83,8 +83,7 @@
     (when cleanup (check (next cleanup) "Expected finally body" cleanup))
     [main (next handler) (next cleanup)]))
 
-(defn lines [xs] (str/join "\n" xs))
-(defn indent [s] (str/replace s #"(?m)^" common/indent-unit))
+(defn indent [s] (str/replace s #"(?m)^(?=.)" common/indent-unit))
 (defn end [s] (str s (:end *dialect*)))
 
 (defn assignment-target [x]
@@ -127,14 +126,14 @@
       if (do (check (= 3 (count xs)) "Expected two branches" x)
              (wrap (list 'if (first xs) (returning (second xs)) (returning (last xs)))))
       (set! set-in!) x
-      cond (returning (common/branches xs))
+      cond (wrap (returning (common/branches xs)))
       (if (and (get-in *dialect* [:statements op]) (not (get-in *dialect* [:expressions op])))
         x
         (wrap (list 'return x))))))
 
 (defn body [forms]
   (check (seq forms) "Expected a body" *form*)
-  (lines (map statement forms)))
+  (syntax/lines statement forms))
 
 (defn function-body [forms]
   (check (seq forms) "Expected a function body" *form*)
@@ -176,8 +175,7 @@
 (def script
   {:identifier path
    :call call
-   :fragment (fn [forms] (str (lines (map top forms)) "\n"))
+   :fragment (partial syntax/fragment top)
    :prepare (fn [forms _] forms)
    :valid-module? seq
-   :compact? (constantly true)
    :definition (fn [_ form] (str (top form) "\n"))})

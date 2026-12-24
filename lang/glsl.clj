@@ -59,9 +59,6 @@
 (defn flag-condition [test]
   (if (and (seq? test) (= '>= (first test))) (expr test) (c/flag-condition test)))
 
-(defn preamble? [form]
-  (not= 'defn (first form)))
-
 ;;——————————————————————————————————————————————————————————————————————————————
 ;; Discard
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -69,7 +66,6 @@
 (-> (shader/base :glsl identifier)
     (assoc-in [:readers :number] read-number)
     (assoc :valid-module? (fn [forms] (some #(and (seq? %) (#{'defn 'def} (first %))) forms))
-           :compact? preamble?
            :standalone standalone :previous-output? previous-output?
            :unsigned-type 'uint
            :type-handlers (assoc types/value-types :spelling type-spelling)

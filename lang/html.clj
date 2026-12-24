@@ -3,7 +3,7 @@
             [clothe.css :as css]
             [clothe.markup :as markup]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check]]
+            [clothe.syntax :as syntax :refer [check]]
             [clojure.string :as str]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -164,8 +164,8 @@
   (let [doctype? (and (vector? (first forms)) (= '!DOCTYPE (ffirst forms)))]
     (when doctype?
       (check (= '[!DOCTYPE html] (first forms)) "Expected <!DOCTYPE html>" (first forms)))
-    (str (when doctype? (str (markup/doctype (first forms)) "\n"))
-         (str/join "\n" (map child (if doctype? (rest forms) forms))) "\n")))
+    (syntax/fragment #(if (and doctype? (identical? % (first forms))) (markup/doctype %) (child %))
+                     forms)))
 
 {:id :html
  :comment "<!--" :comment-end "-->"

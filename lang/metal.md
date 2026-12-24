@@ -56,7 +56,6 @@ Use `::` for a scoped value such as `filter::linear`. Method calls reuse [C's in
 ```cpp output
 // output
 using namespace metal;
-
 int one() {
   return 1;
 }

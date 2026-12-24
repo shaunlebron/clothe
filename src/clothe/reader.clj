@@ -38,7 +38,7 @@
         line-start (volatile! 0)]
     (fn next-token [& [mode pattern]]
       (.usePattern tokens (case mode :string string-tail true angle-tokens (or pattern normal-tokens)))
-      (loop []
+      (loop [blanks 0]
         (when (.find tokens)
           (let [text (.group tokens)
                 start (.start tokens)
@@ -50,9 +50,9 @@
                   (vreset! line-start (+ start (.end breaks))))))
             (if (and (not= mode :string)
                      (or (re-find #"^[\s;]" text) (and (= text ",") (not= mode :commas))))
-              (recur)
+              (recur (+ blanks (max 0 (- @row (:row loc) 1))))
               [(if (and (= text "<") (.group tokens "generic")) :generic text)
-               (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start)))])))))))
+               (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start))) blanks])))))))
 
 (defn string-value [text loc]
   (when (= text "\"") (fail loc "Unclosed string"))
@@ -165,6 +165,21 @@
       (if splice? body [body])
       [])))
 
+;; Keep blank lines on the following form. Plain values like strings and
+;; keywords cannot carry metadata, so retain their positions on the collection.
+(defn- append-item [items x blanks]
+  (cond
+    (or (empty? items) (zero? blanks)) (conj items x)
+    (meta x) (conj items (vary-meta x assoc ::blank-lines blanks))
+    :else
+    (let [i (count items)
+          previous (peek items)]
+      (cond-> (vary-meta (conj items x) assoc-in [::gaps i] blanks)
+        (meta previous) (assoc (dec i) (vary-meta previous assoc ::after blanks))))))
+
+(defn inherit-spacing [target prefix]
+  (vary-meta target merge (select-keys (meta prefix) [::blank-lines])))
+
 (defn read-forms [languages source output]
   (let [scan (scanner source)
         pending (volatile! nil)
@@ -176,12 +191,12 @@
             (next-token [kind & [mode]]
               (if-let [token @pending]
                 (do (vreset! pending nil) token)
-                (when-let [[text loc :as token] (scan mode (get-in (language kind) [:readers :tokens]))]
+                (when-let [[text loc blanks :as token] (scan mode (get-in (language kind) [:readers :tokens]))]
                   (if (and (string? text) (str/ends-with? text ":")
                            (:typed? (language kind)) (re-matches #"[A-Za-z_][\w.?!-]*:" text))
                     (let [col (dec (:end-col loc))]
-                      (vreset! pending [":" (assoc loc :col col)])
-                      [(subs text 0 (dec (count text))) (assoc loc :end-col col)])
+                      (vreset! pending [":" (assoc loc :col col) 0])
+                      [(subs text 0 (dec (count text))) (assoc loc :end-col col) blanks])
                     token))))
             (form [kind [text loc] & [read-atom]]
               (cond
@@ -235,10 +250,13 @@
                       (when-not tail (fail loc "Unclosed interpolated string"))
                       (recur (str "\"" tail) end
                              (conj parts literal (if (next items) items (first items)))))))))
-            (append-form [kind items [text loc :as token] read-atom]
+            (append-form [kind items [text loc blanks :as token] read-atom]
               (if (#{"#?(" "#?@("} text)
-                (into items (select-branch kind text (group kind text loc) loc))
-                (conj items (form kind token read-atom))))
+                (let [selected (select-branch kind text (group kind text loc) loc)]
+                  (if (seq selected)
+                    (into (append-item items (first selected) blanks) (rest selected))
+                    items))
+                (append-item items (form kind token read-atom) blanks)))
             (group [kind open start]
               (let [close (closing open)
                     read-atom (get-in (language kind) [:readers :group-atoms open])
@@ -254,7 +272,8 @@
                       (nil? token) (fail start (str "Unclosed " (if (= open :generic) "<" open) ", expected " close))
                       (= text ",") (recur (conj items comma))
                       (= text close) (collection-value (language kind) open
-                                                       (read-items (language kind) items) (span start loc))
+                                                       (read-items (language kind) items)
+                                                       (merge (span start loc) (meta items)))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))
                       :else
                       (let [target (or (when child-language (child-language open items text)) child)]

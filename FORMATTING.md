@@ -20,6 +20,11 @@ including Babashka and ClojureScript via Squint.
 Use two spaces per indentation level in every target language. The shared
 `common/indent-unit` sets the indentation for generated blocks.
 
+When sibling forms print on separate lines, preserve the exact number of
+blank lines between them, including zero. This applies at the top level
+and inside blocks, member lists and conditional directives. A single form
+may expand to several lines. Leave blank lines free of indentation.
+
 ## Clothe section headers
 
 Use section headers in long Clothe files to group related definitions.

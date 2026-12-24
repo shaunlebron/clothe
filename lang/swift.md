@@ -32,7 +32,6 @@ Use `===` and `!==` for object identity and `is` for a type test.
 ```swift output
 // output
 let message = "Open \(host)? Total: \((subtotal + tax))"
-
 if ((current === conn) && (current !== old) && (value is [String])) {
   show(message)
 }
@@ -59,15 +58,10 @@ literal tuples also work. A string in type position passes through as Swift type
 ```swift output
 // output
 import Foundation
-
 typealias Words = (breathIn: String, breathOut: String)
-
 let words: [String: Words] = [:]
-
 let points: [(Int, Int)] = [(1, 2), (3, 4)]
-
 var language: String? = nil
-
 let ids: Set<Int> = Set<Int>()
 ```
 
@@ -183,13 +177,10 @@ with several statements.
 func answer() -> Int {
   return 42
 }
-
 func answer(_ text: String) -> String {
   return text
 }
-
 let doubled = numbers.map({ ($0 * 2) })
-
 let addOne = { (x: Int) -> Int in return (x + 1) }
 ```
 
@@ -267,7 +258,6 @@ struct Sizes {
   static let height: Int = 10
   var width: Int = 5
 }
-
 enum Mode: String {
   case auto = "Auto"
   case manual = "Manual"
@@ -437,7 +427,6 @@ Combine flags with `and`, `or` and `not`. Swift also accepts `os`, `arch`,
 #if canImport(UIKit)
 import UIKit
 #endif
-
 func verbose() -> Bool {
   #if (DEBUG || targetEnvironment(simulator))
   return true

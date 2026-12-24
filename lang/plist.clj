@@ -3,7 +3,7 @@
             [clothe.markup :as markup]
             [clothe.output :as output]
             [clothe.reader :as reader]
-            [clothe.syntax :refer [check]]
+            [clothe.syntax :as syntax :refer [check]]
             [clojure.string :as str]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -25,8 +25,8 @@
          "Expected a plist 1.0 root with one value" root)
   (check (= 3 (count forms)) "Unexpected form after plist" (nth forms 3 nil))
   ;; XML requires version before encoding regardless of attribute map order.
-  (str (markup/opening declaration) "\n" (markup/doctype dtd) "\n"
-       (markup/opening root) "\n" (value (nth root 2) common/indent-unit) "\n</plist>\n"))
+  (str (markup/opening declaration) "\n" (syntax/spacing xml dtd) (markup/doctype dtd) "\n"
+       (syntax/spacing dtd root) (markup/opening root) "\n" (value (nth root 2) common/indent-unit) "\n</plist>\n"))
 
 ;;——————————————————————————————————————————————————————————————————————————————
 ;; Values
@@ -58,13 +58,15 @@
                "Expected a decimal plist number" x)
         (str indent "<" tag ">" text "</" tag ">"))
 
-      (vector? x) (block "array" (map #(value % child) x))
+      (vector? x) (block "array" (syntax/spaced x (map #(value % child) x)))
 
       (map? x)
       (let [names (map key-text (keys x))]
         (check (= (count x) (count (distinct names))) "Duplicate plist key" x)
-        (block "dict" (mapcat (fn [k v] [(str child "<key>" k "</key>") (value v child)])
-                              names (vals x))))
+        (block "dict"
+          (for [[i k v] (map vector (range) names (vals x))]
+            (str (syntax/gap-at x (* 2 i))
+                 child "<key>" k "</key>\n" (value v child)))))
 
       :else (check false "Unsupported plist value" x))))
 

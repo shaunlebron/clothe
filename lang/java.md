@@ -180,9 +180,7 @@ The package, if present, goes first. Use `:static` before a static import.
 ```java output
 // output
 package demo;
-
 import java.io.IOException;
-
 interface Source {
   int read() throws IOException;
 }
