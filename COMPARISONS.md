@@ -1,8 +1,9 @@
 # Reading C and Clothe side by side
 
 Try reading each pair with a question in mind. Can you find the loop
-bounds, the operation that repeats, or the thing that changes? These are
-excerpts from the handwritten C references and the Clothe we maintain.
+bounds, the operation that repeats, or the thing that changes?
+These pairs come from the handwritten C references and Clothe sources in
+[Flex FOV](https://github.com/shaunlebron/flexfov/tree/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f).
 The C excerpts retain their original formatting apart from outer indentation.
 
 ## How many directions do we try?
@@ -10,7 +11,7 @@ The C excerpts retain their original formatting apart from outer indentation.
 To place a point on screen, we first look for a promising direction on a
 grid. Then we refine the best guess.
 
-[Original C](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/reference_inverse.h)
+**Original C**
 
 ```c
 for (i = 0; i <= 8; ++i) for (j = 0; j <= 4; ++j) {
@@ -21,7 +22,7 @@ for (i = 0; i <= 8; ++i) for (j = 0; j <= 4; ++j) {
 }
 ```
 
-[Clothe](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/projection.h.clo)
+**Clothe**
 
 ```clojure
 (dotimes [i 9 j 5]
@@ -45,10 +46,10 @@ grid search and the refinement step now call `flex-ray-error`.
 
 ## What changes from red to green to blue?
 
-Manifold Garden builds a neutral color lookup table. Each channel picks a
+This loop builds a neutral color lookup table. Each channel picks a
 level from 0 to 31 and rounds it to a byte.
 
-[Original C](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/manifold/reference_camera.h)
+**Original C**
 
 ```c
 if(!rgb[3]) for(int i=0;i<32768;i++) {
@@ -59,7 +60,7 @@ if(!rgb[3]) for(int i=0;i<32768;i++) {
 }
 ```
 
-[Clothe](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Grade.h.clo), with the helper shown first
+**Clothe**, with the helper shown first
 
 ```clojure
 (defn ramp: int [level: int]
@@ -80,7 +81,7 @@ call and integer arithmetic. The operation comes first, then its operands.
 
 ## Where is the dot product easiest to recognize?
 
-[Original C](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/tools/checks/clothe/references/reference_billboard.h)
+**Original C**
 
 ```c
 static inline float reference_board_dot(const float a[3], const float b[3])
@@ -89,7 +90,7 @@ static inline float reference_board_dot(const float a[3], const float b[3])
 }
 ```
 
-[Clothe](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/billboard.h.clo)
+**Clothe**
 
 ```clojure
 (defn flex-board-dot: float [a: [(const float) 3], b: [(const float) 3]]

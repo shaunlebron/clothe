@@ -1,25 +1,119 @@
-# Clothe with direct source generation
+# Using and extending Clothe
 
-Clothe puts other languages in Clojure’s clothes.
+Clothe reads `.clo` files as data and emits source for the selected language.
+Run these examples from the Clothe directory with [Babashka](https://book.babashka.org/#installation).
+A dialect file runs as Babashka code, so use a trusted file.
 
-Use `.clo` for Clothe source files and `.md` for dialect definitions.
+- [Compile a fragment](#compile-a-fragment) or [build a project](#compile-a-module-or-project).
+- Read the [language rationale](LANGUAGE.md), [formatting conventions](FORMATTING.md)
+  and [side-by-side comparisons](COMPARISONS.md).
+- Set up [Vim highlighting or macOS Quick Look](plugins/README.md).
 
-A dialect is one Markdown file. Each handler is a function that takes source
-forms and returns text. The parent decides how to print its children.
-The host compiler resolves names, types, overloads and conversions.
+## Compile a fragment
 
-From the Clothe directory, save a fragment in `square.clo` and compile it
-with [C](lang/c.md) and [Swift](lang/swift.md).
+Pass a dialect ID or Markdown path to print a translation to standard output.
+Try the same function in C and Swift.
 
 ```sh
 printf '%s\n' '(defn square: int [x: int] (* x x))' > square.clo
 bb compile c square.clo
 bb compile lang/swift.md square.clo
-bb check
 ```
 
-A language file runs as Babashka code, so use a trusted file. Clothe reads
-the source as data.
+Each dialect in [lang/](lang/) documents its syntax with executable examples.
+
+| Family | Dialects and output IDs |
+| --- | --- |
+| Native | [C](lang/c.md) `:c`, [C++](lang/cpp.md) `:cpp`, [headers](lang/header.md) `:h` |
+| Apple | [Objective-C](lang/objc.md) `:m`, [Objective-C++](lang/objcpp.md) `:mm`, [Swift](lang/swift.md) (fragment only) |
+| Shaders | [GLSL](lang/glsl.md) `:glsl`, [Metal](lang/metal.md) `:metal` |
+| Managed | [Java](lang/java.md) `:java`, [C#](lang/csharp.md) `:cs` |
+| Scripts | [JavaScript](lang/javascript.md) `:js`, [Lua](lang/lua.md) `:lua`, [Python](lang/python.md) `:py` |
+| Web | [HTML](lang/html.md) `:html`, [CSS](lang/css.md) `:css` |
+| Apple property lists | [XML property lists and profiles](lang/plist.md) `:plist`, `:mobileconfig` |
+
+## Compile a module or project
+
+A module starts with `ns`. For one output, include its extension in both
+the filename and namespace, as in `count.h.clo` and `count.h`. For multiple
+outputs, omit the target extension from both. Each output reads the same
+body. Use `#?` to select one form and `#?@` to splice a vector of forms.
+
+Save this as `scale.clo`. Only the header gets the two modifiers.
+
+```clojure
+(ns scale {:outputs [:h :glsl]})
+(defn #?@(:h [:static :inline]) twice: float [x: float]
+  (+ x x))
+```
+
+```sh
+bb compile scale.clo build
+bb compile --check scale.clo build
+```
+
+This writes `build/scale.h` and `build/scale.glsl`, then checks both files.
+`--check` reports missing or stale files without writing. Clothe validates
+all outputs before publishing, skips unchanged files and refuses to
+replace handwritten files. Located errors include a filename and caret.
+
+For native debugging, use `bb compile --debug scale.clo build` and compile
+the generated code with `-g`. Use the same flags when checking freshness.
+Keep debug output local because `#line` directives contain absolute paths.
+
+### Project generation
+
+Put this in `clothe.edn` beside a directory named `src` in your project.
+
+```edn
+{:app {:roots ["src"]
+       :modules {"src/count.h.clo" {:guard "APP_COUNT_H"}}}}
+```
+
+Save this as `src/count.h.clo`.
+
+```clojure
+(ns count.h {:outputs [:h]})
+(defn :static :inline count-items: int [] 3)
+```
+
+From the project directory, run the following commands with the path to
+Clothe’s task file. The first generates `src/_clothe/count.h`.
+
+```sh
+bb --config /path/to/clothe/bb.edn generate app
+bb --config /path/to/clothe/bb.edn generate --check app
+```
+
+From Clothe itself, use `bb generate --config /path/to/project/clothe.edn app`.
+Omit target names to build all targets. Paths are relative to the project
+configuration. Each target can declare `:depends` on other target keywords,
+remap native includes with `:include-paths` and select functions by symbol
+with a module option such as `:only #{count-items}`.
+
+To embed a module in a C file, give it a `:c` output and put a line like
+`#include_clothe "src/math.c.clo"` in `src/main.c.in`. The extension before
+`.in` selects the output. The [generator](src/clothe/generate.clj) writes
+`src/_clothe/main.c` and skips the standalone copy of the embedded output.
+Include each source once per template. When retiring a template, a module’s
+`:previous-section` can identify the old source path after that source is gone.
+
+### Embedding functions in a native host
+
+Document external storage by defining file in the optional `:globals` clause.
+
+```clojure
+(ns meter.h {:outputs [:h]}
+  (:globals
+    ["clock.c" :reads [elapsed]]
+    ["meter.c" :reads [total] :writes [total]]))
+(defn :static :inline tick: void []
+  (set! total (+ total elapsed)))
+```
+
+Use unqualified names. Count writes through fields, pointers and macros.
+Clothe checks the clause’s shape. The host supplies the declarations and
+storage. The clause emits no code and grants no access.
 
 ## Reader forms
 
@@ -54,41 +148,19 @@ so source code cannot bypass the reader by spelling them directly.
 Use `:reader-head-errors` to reject a form only in the current language
 when its name is still a valid variable, as with `addr` in C.
 
-## Compile a module or project
+## Module assembly
 
-Use [Clothe module syntax](README.md) in a `.clo` file.
-The namespace chooses one or more of `:h`, `:c`, `:cpp`, `:m`, `:mm`,
-`:glsl` and `:metal`. Reader conditionals select each output separately.
-For example, save this module as `scale.clo`.
+[syntax.clj](src/clothe/syntax.clj) reads the body once per output.
+`emit-forms` calls the dialect’s `:definition` handler in source order.
+A handler can return text or a map with `:code` and the names it introduces
+(`:globals` or `:function` with `:arity`). Later forms can use those names.
+Metal allows overloads with `:overloads?`.
 
-```clojure
-(ns scale {:outputs [:h :glsl]})
-(defn #?@(:h [:static :inline]) twice: float [x: float]
-  (+ x x))
-```
-
-```sh
-bb compile scale.clo build
-bb compile --check scale.clo build
-bb generate --config /path/to/project/clothe.edn --check
-```
-
-The first command writes `build/scale.h` and `build/scale.glsl`. Use
-`--debug` to include native source locations. The project command reads
-`clothe.edn`, expands `#include_clothe` and checks files in `_clothe/`. It accepts
-`--config` and target names. Omit `--check` to publish changes.
-
-[syntax.clj](src/clothe/syntax.clj) tracks names and assembles modules.
-[C-family types](lang/_c_types.md) interprets type expressions and
-prints declarations. [c.md](lang/c.md) prints expressions and function bodies
-directly from source forms. It tracks names, loop scope and return types
-as it visits a block. [output.clj](src/clothe/output.clj) handles diagnostics
-and publishes files after all outputs pass validation. A language can
-wrap its output with `:standalone` and recognize older generated files
-with `:previous-output?`. [GLSL](lang/glsl.md#shader-preamble) keeps
-the version above the banner. [Headers](lang/header.md) choose a
-guard or `#pragma once`. The generator uses the language's
-`:previous-section` to recognize a retired template section.
+[output.clj](src/clothe/output.clj) handles diagnostics and publication.
+A dialect can wrap output with `:standalone` and recognize earlier output
+with `:previous-output?`. [GLSL](lang/glsl.md#shader-preamble) keeps its
+version above the banner. [Headers](lang/header.md) choose a guard or
+`#pragma once`.
 
 ## How a declaration is compiled
 
@@ -116,54 +188,9 @@ Follow the function from its name to the module that contains it.
    first parameter, `array-declaration` puts `const float` before the name
    and `[3]` after it. Pointers to arrays and function pointers have their
    own rules for where the name belongs.
-3. **Module assembly.** `emit-forms` walks the top-level forms in order,
-   tracks declared names, and calls the selected language's definition
-   handler. Here [C](lang/c.md#functions-and-scope) asks for a return
-   value and [the shared handler](lang/_common.md#conditions-and-operators)
-   prints `(get values i)` as `values[i]`.
-
-For a file with an `ns` declaration, start at `read-module`. It asks the
-reader for the declared outputs and reads the body for each one.
-`compile-module` names the files using the registered language IDs.
-`emit-forms` walks each output in source order. The language's `:module`
-map selects a handler for each top-level form. Most handlers return text.
-Handlers that introduce names return `:code` with either `:globals` or
-`:function` and `:arity`, so later forms can use those names.
-
-Languages also decide which forms make a complete module. Metal permits
-overloads with `:overloads?`. GLSL uses `:compact?` to group consecutive
-preamble lines. The native compiler checks
-whether the resulting C types and operations are compatible.
-
-## Follow one form
-
-```clojure
-(get-in camera [->faces i .width])
-```
-
-Open [_common.md](lang/_common.md) and find `get-in` in `expressions`.
-
-```clojure
-'get-in (fn [x path]
-          (require-form (and (vector? path) (seq path)) "Expected a nonempty path" path)
-          (reduce selector (expr x) path))
-```
-
-The function receives `camera` and the actual path vector. It prints the
-receiver once. The ordinary Clojure function `selector` appends one member
-or index at a time. The [C dialect](lang/c.md#variables-literals-and-calls)
-enables `:pointer-members?` so the first step can use an arrow.
-
-| Step | Text so far |
-|---|---|
-| `(expr x)` | `camera` |
-| `->faces` | `camera->faces` |
-| `i` | `camera->faces[i]` |
-| `.width` | `camera->faces[i].width` |
-
-An index can be another expression. For example, `(next-index)` produces
-`[next_index()]`. A `set-in!` statement reuses the same path translation
-for its left side.
+3. **Function body.** [C](lang/c.md#functions-and-scope) asks for a return
+   value. The [shared handler](lang/_common.md) prints `(get values i)`
+   as `values[i]`.
 
 ## Who asks for a statement?
 
@@ -195,27 +222,12 @@ int choose(int x) {
 }
 ```
 
-The parent chooses the handler by calling `statement` or `expr`.
-In [c.md](lang/c.md), the first `if` needs a test and two blocks.
-`condition` asks for an expression and supplies parentheses if needed.
-Each block asks for statements.
-
-```clojure
-'if (fn [test yes no]
-      (str "if " (condition test) " " (block [yes]) " else " (block [no])))
-```
-
-The final `if` supplies the return value. Its handler in
-[_common.md](lang/_common.md) asks for three expressions. If a branch
-contains another `if`, that call to `expr` selects this same handler.
-
-```clojure
-'if (fn [test yes no]
-      (str "(" (expr test) " ? " (expr yes) " : " (expr no) ")"))
-```
-
-Both return strings. The [compiler](src/clothe/compile.clj) needs no second
-walk to turn expression or statement nodes into text.
+The parent chooses the handler. [C](lang/c.md) calls `statement` for
+the first `if`. Its handler requests an expression for the condition
+and statements for the two blocks. For the return value, C calls
+`expr`. The [shared handler](lang/_common.md#conditions-and-operators)
+requests three expressions and prints a ternary. Both handlers return
+text directly to the [compiler](src/clothe/compile.clj).
 
 ## Language boundaries
 
@@ -224,9 +236,10 @@ example. Preserve the cues a programmer uses to recognize the construct,
 even when another Clothe target spells it differently. Share a spelling
 when the languages agree on its meaning.
 
-Before adding a common form, check that every target already has the
-construct. An equivalent sequence of statements only shows that Clothe
-could emulate it. See [Philosophy](LANGUAGE.md#philosophy).
+Keep the core limited to shared behavior. Emulating a feature everywhere
+doesn't make it common. Each language opts in to helpers and handler
+maps. Check inherited behavior before changing one. See the
+[language rationale](LANGUAGE.md#philosophy).
 
 When a target uses the same spelling to take a value apart and put it
 back together, use one emitter for both. For example, [JavaScript
@@ -248,16 +261,6 @@ dispatch prefix in the dialect’s `:prefixes` map. In C,
 `#*(items)` unpack iterables. In both, `(*(f) x)` and `(* (f) x)` multiply.
 Whitespace before a delimiter should never change the operator’s meaning.
 
-Keep the compiler core limited to behavior shared by all languages. Before
-putting a rule there, ask whether an unrelated target such as Python would
-need the same rule. For example, tracking source locations belongs in the
-reader. Interpreting `*p` as a pointer dereference belongs in [C](lang/c.md#pointer-shorthand).
-
-Define each feature in the language Markdown file that owns it. When several
-languages share a feature, let each opt in by importing a helper or composing
-handler maps. Check inherited behavior too. A shared type parser should
-accept C++ templates only for languages that select that syntax.
-
 **Use special reader forms to group annotations with their target.**
 Prefer a dedicated reader form that preserves the native marker, such
 as Swift's `@objc` or C# `#[In]`. It consumes the annotation
@@ -272,32 +275,21 @@ order and reject dangling prefixes. In [Swift](lang/swift.md#fragment-emission),
 method and the modifier inside it. A type attribute such as `@escaping`
 belongs to the following function type.
 
-Distinguish declaration modifiers, passing modes and attributes. In C#,
-`:readonly` comes before a field name. Keep a parameter's passing mode
-with its type, as in `frame: (ref-readonly Frame)`. Attributes such as
-`#[Obsolete]` and `#[Out]` carry metadata. The latter describes marshaling
-and does not turn the argument into an `out` parameter.
-
 Add a symbol to the [core vocabulary](lang/_common.md#core-vocabulary)
 only when every language should reserve it. A language can implement a
 form without adding its name to that set. See [reserved forms and native
 names](LANGUAGE.md#reserved-forms-and-native-names).
 
-[Shader forms](lang/_shader.md) selects statements and declarations
+[Shader forms](lang/_shader.md) select statements and declarations
 for GLSL and Metal. Each language builds its own `:type-handlers` map from
 [C-family type handlers](lang/_c_types.md#type-handlers). C combines
 `value-types` and `pointer-types`. Both shaders select `value-types`.
 The same parser checks the type in `(var p: int*)` and `(var p: int* q)`.
 Only languages that include the pointer handler can compile either form.
 
-Use input/output pairs only when they demonstrate code emitted by the
-adjacent implementation. Explain reader transformations, vocabulary sets,
-validation helpers and handler registries in prose. A file that only
-combines existing handlers needs no example.
-
-Keep rejection cases and checks across language boundaries in the
-[compiler tests](src/clothe/check.clj). Test that another language rejects
-the feature or preserves its own interpretation.
+Pair examples only for code emitted by the adjacent implementation.
+Keep rejection cases and checks across dialects in the
+[compiler tests](src/clothe/check.clj).
 
 ## Add a dialect
 
@@ -316,8 +308,9 @@ The first word on a fence selects syntax highlighting. The rest tells
 | `clojure implementation` | Run as Babashka code in document order. |
 
 Repeat the role and context on the first line so they stay visible in rendered
-Markdown. Use `;; input expression`, `;; input statement`, `;; input`,
-`;; implementation` or `// output`. The fence controls loading. The tests
+Markdown. Use `;; input`, `;; input expression`, `;; input statement` or
+`;; implementation`. Mark output with the target’s comment syntax,
+such as `// output` or `<!-- output -->`. The fence controls loading. The tests
 check that each comment matches its fence and omit it from the comparison.
 
 Use matching backtick fences at the start of a line. Untagged examples
@@ -326,8 +319,14 @@ compares input and output pairs after loading the whole dialect, so examples
 can precede the handlers they exercise. It ignores trailing newlines.
 
 Copy a dialect file and pass the new path to the CLI. Choose an `:id`
-for reader conditionals. The file returns a map with `:module`,
-`:expressions` and `:statements` handlers. Reuse the common maps with
+for reader conditionals. Register the file in `spec-files` in
+[compile.clj](src/clothe/compile.clj) for module output. An `:aliases`
+vector gives the same dialect additional output IDs. Prefix shared
+helper filenames with `_` and load them before their users.
+
+For a document dialect, see [HTML](lang/html.md) for `:fragment` and
+module handlers. For a programming language, start with `:module`,
+`:expressions` and `:statements`. Reuse the common maps with
 `assoc` or `merge`. For example, a dialect can add XOR with one entry.
 
 ```clojure
@@ -335,37 +334,13 @@ for reader conditionals. The file returns a map with `:module`,
 ```
 
 Ordinary calls need no entry. The author chooses library names in source,
-as in `(sqrt (#?(:c fmax :swift max) x 0.0))`. Keep imports, aliases and
-helpers in the enclosing host. Write the type of a calculated local
-explicitly. The shorthand `(var total 0)` gets its declaration type from
-the literal token.
+as in `(sqrt (#?(:c fmax :swift max) x 0.0))`. The host supplies the imports.
 
 ## Checks
 
-The [checks](src/clothe/check.clj) compile and run C and Swift with Clang and
-Swift. They test both uses of `if`, a computed index evaluated once,
-loops, reader conditionals and a local `flex-latitude` example.
-The harness supplies `real`, `mix` and the math imports.
-
-From Flex FOV, run `bb tools/checks/clothe/check.clj` for a clean project rebuild,
-native comparisons and headless shader tests.
-
-The [Java checks](src/clothe/checks/java.clj) need `javac` and `java` on the
-path. They compile and run [Meter](test/Meter.java.clo) and an anonymous
-callback example with all compiler warnings enabled and treated as errors.
-
-The [Swift checks](src/clothe/checks/swift.clj) also run Sqwift examples
-for breathing curves, overloads, closures, optional bindings, enum patterns
-and iteration. On macOS they run [Cross](test/prayer.swift.clo) headlessly and
-type-check [the Hube touch bridge](test/touches.swift.clo) against SwiftUI.
-Neither test needs a Sqwift checkout.
-
-[Swift](lang/swift.md) remains a fragment target. Its own signature
-vectors use Swift argument labels, and a bare binding defaults to `let`.
-Use `var` for mutable Swift locals, `:var` for mutable fields, `(tuple ...)` for tuple types and
-`@objc` or `@(name args...)` before an attributed declaration. Write the result type
-after a named function or method. Each overload gets its own declaration.
-Prefix a parameter with `_` for a positional argument. Anonymous closures
-and function types put the result type on `fn`, as in `(fn: Bool [Int])`.
-Swift reads a `stride` bound once. C reads the loop bound on each iteration.
-Keep shared loop bounds stable.
+Run `bb toc` after editing dialect headings. Run `bb check` to compare
+Markdown examples, test diagnostics and module generation, and compile
+and execute representative programs. The full suite uses the macOS
+toolchain, a JDK and the [script interpreters](src/clothe/checks/scripts.clj).
+The [Swift tests](src/clothe/checks/swift.clj) exercise AppKit and SwiftUI.
+Keep fixtures local so the checks run from a standalone checkout.

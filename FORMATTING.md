@@ -122,7 +122,7 @@ Keep selector keywords for sends and selector literals.
 
 In a `:globals` clause, start each defining filename on its own line.
 For a file with both `:reads` and `:writes`, align the keys under the filename
-when wrapping. See the [namespace example](README.md#embedding-functions-in-a-native-host).
+when wrapping. See the [namespace example](DESIGN.md#embedding-functions-in-a-native-host).
 
 ## Attributes and modifiers
 
@@ -246,16 +246,12 @@ Use `typedef` only when declaring an alias.
 Use `<Name Arg ...>` for explicit generic arguments, including nested types
 such as `<std::vector <Box int>>`.
 
-Keep the shorter spelling when depth is equal, including `float*`,
-`char**`, `[float 4 2]` and `(* (fn: void [int]))`. Apply the rule inside
-callback signatures, casts and template arguments too. Keep the comma
-after the entire annotation, as in `[p: (> char const *), n: int]`.
-
-Prefer attached suffixes wherever allowed, either as the entire type
-or as the base of a type thread. Write `float*`, `char**`, `Frame&` and
-`(> float* const [2])`. Keep nested constructors and later steps explicit.
-Write `[(* float) 2]` and `(> float const *)`. Use `:` before an alias’s
-type too, as in `(using TextureSlot: void*)` and `(typedef Byte: uint8_t)`.
+When nesting depth is equal, use the shorter spelling. Attach pointer
+and reference suffixes to the whole type or the base of a type thread,
+as in `float*`, `char**`, `Frame&` and `(> float* const [2])`.
+Keep nested constructors and later steps explicit, as in `[(* float) 2]`.
+Apply the same rules to casts, callbacks and template arguments.
+Keep the comma after the entire annotation, as in `[p: (> char const *), n: int]`.
 
 ## Clothe array types
 
