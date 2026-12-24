@@ -131,6 +131,9 @@ describes. Keep declaration modifiers inside. If the declaration has no
 enclosing form, as with a field in a vector, prefix the field name and
 its modifiers. Keep the native marker and capitalization.
 
+In Swift, attach the colon to a parameterized modifier, as in
+`:(private set) :var count: Int = 0`. Keep the argument inside the list.
+
 ```clojure
 @MainActor
 (defclass Canvas: NSView []

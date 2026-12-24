@@ -55,7 +55,7 @@
 
 (def declarations
   "(defprotocol Named
-     (prop name: String :get)
+     (swift/prop name: String :get)
      (describe: String []))
    (defclass Base []
      (describe: String [] \"base\"))
@@ -142,6 +142,20 @@
                  (emit "(def point (:x (f a, b), :y (g)))")))
       (assert (= "switch r {\ncase .a(let x), .b(let x): print(x)\ndefault: break\n}\n"
                  (emit "#?(:swift (match r (a. x), (b. x) (print x) (break)) :py (f, x))")))
+      (assert (str/includes? (emit "(defstruct X [a: [Int]] (swift/prop x: Int (get (get a 0))))")
+                             "return a[0]"))
+      (doseq [level ["private" "fileprivate" "internal" "package" "public"]]
+        (let [declaration (str "(defclass X [:(" level " set) :var n: Int])")]
+          (assert (str/includes? (emit declaration) (str level "(set) var n: Int")))
+          (assert (= (emit declaration) (emit (str/replace declaration ":(" ": ("))))))
+      (assert (str/includes? (emit "(defclass X [@State :(private set) :var n: Int = 0])")
+                             "@State private(set) var n: Int = 0"))
+      (assert (str/includes? (emit "(defclass X [:(unowned unsafe) owner: X])")
+                             "unowned(unsafe) let owner: X"))
+      (assert (str/includes? (emit "(defclass X [:(nonisolated unsafe) :var n: Int])")
+                             "nonisolated(unsafe) var n: Int"))
+      (assert (str/includes? (emit "(defclass X [handler:(fn: Void [Int]), point : (Int, Int)])")
+                             "let handler: (Int) -> Void\n  let point: (Int, Int)"))
       (assert (= "let result = draw((x, y), color)\n"
                  (emit "(def result (draw (x, y), color))")))
       (assert (= "typealias Pair = (Int, (x: Int, y: Int))\n"
@@ -151,6 +165,9 @@
           read-as #(reader/read-forms languages %1 %2)
           tuples "#?(:py (f, x) :swift (f, x) :js (f, x))"
           source "#?(:c ##(when (defined FLAG) (draw)) :swift ##(when DEBUG (run #(+ % 1))))"]
+      (let [choice "#?(:swift (defclass X [:(private set) :var n: Int]) :py (def x (get a #[:(inc i)])))"]
+        (assert (= (read-as choice :py) (read-as "(def x (get a #[:(inc i)]))" :py)))
+        (assert (str/includes? (compiler/compile-source swift choice) "private(set) var n: Int")))
       (doseq [kind [:py :swift]]
         (assert (= '[(tuple f x)] (read-as tuples kind)) kind))
       (assert (= '[(f x)] (read-as tuples :js)))
@@ -209,11 +226,58 @@
                      "(def a '(x 1))" "(def a [1 :label])" "(def a: [A B] [])"
                      "(def x (get-in t [key ?]))" "(defn f [] (let [a] (print a)))"
                      "(defstruct X [a :])" "(defstruct X: [])"
-                     "(defstruct X [] (prop x: Int))"
+                     "(defstruct X [] (swift/prop x: Int))"
+                     "(defstruct X [] (swift/prop x: Int (get)))"
+                     "(defstruct X [] (swift/prop x: Int (set (print newValue))))"
+                     "(defstruct X [] (swift/prop x: Int (get 1) (get 2)))"
+                     "(defstruct X [] (swift/prop x: Int (get 1) (didSet (print x))))"
+                     "(defstruct X [] (swift/prop x: Int = 0 (get 1)))"
+                     "(defstruct X [] (swift/prop x: Int = 0 (didSet [a b] (print a))))"
+                     "(defprotocol X (swift/prop x: Int (get 1)))"
+                     "(defclass X [:private-set :var n: Int])"
+                     "(defclass X [:(private get) :var n: Int])"
+                     "(defclass X [:(private set extra) :var n: Int])"
+                     "(defclass X [:(public set) :(private set) :var n: Int])"
+                     "(defclass X [] (:(private set) read [] 1))"
+                     "(defclass X [:weak parent: X?])" "(defclass X [:(private set) count: Int = 0])"
                      "(defn f [x: Int ->] x)" "(defn f [:by x] x)"
                      "(defn f [] (draw :at))" "(defstruct X [^:static x: Int])"]]
       (assert (try (compiler/compile-source swift invalid) false
                    (catch clojure.lang.ExceptionInfo _ true)) invalid))
+    (compile-and-run! dir "properties"
+      (str (compiler/compile-source swift
+             "(defprotocol Sized (swift/prop size: Int :get :set))
+              (defclass Gauge: Sized
+                [:weak :var parent: Gauge?,
+                 :(private set) :var changes: Int = 0,
+                 :var previous: Int = 0,
+                 :var pending: Int = 0,
+                 :var callback: (fn: Void [Int]) = (fn [_] (return))]
+                (swift/prop value: Int = 0
+                  (willSet [incoming] (set! pending incoming))
+                  (didSet
+                    (set! previous oldValue)
+                    (set! changes (+ changes 1))))
+                (swift/prop size: Int
+                  (get
+                    (let values [value])
+                    (get values 0))
+                  (set [amount]
+                    (set! value amount)
+                    (callback amount)))
+                (swift/prop onChange: (fn: Void [Int]) = (fn [_] (return))
+                  (didSet (set! callback onChange))))")
+           "let gauge = Gauge()
+            var owner: Gauge? = Gauge()
+            gauge.parent = owner
+            owner = nil
+            precondition(gauge.parent == nil)
+            var last = 0
+            gauge.onChange = { last = $0 }
+            gauge.size = 3
+            gauge.size = 9
+            precondition(gauge.size == 9 && last == 9 && gauge.changes == 2)
+            precondition(gauge.previous == 3 && gauge.pending == 9)"))
     (compile-and-run! dir "cross"
           (str (compiler/compile-source swift breathing)
                (compiler/compile-source swift values)

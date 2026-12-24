@@ -24,7 +24,7 @@
            :footHalf (mix s.footHalf l.footHalf) :footLeftY (mix s.footLeftY l.footLeftY)
            :footRightY (mix s.footRightY l.footRightY) :footThick (mix s.footThick l.footThick)))
 
-  (prop width: CGFloat (* 2 beamHalf))
+  (swift/prop width: CGFloat (* 2 beamHalf))
 
   (path: NSBezierPath []
     (let mid beamHalf)

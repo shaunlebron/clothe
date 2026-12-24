@@ -667,7 +667,7 @@ enum Mode: String {
 ```clojure input
 ;; input
 (defstruct Cross: Equatable [beamHalf beamY: CGFloat]
-  (prop width: CGFloat (* 2 beamHalf))
+  (swift/prop width: CGFloat (* 2 beamHalf))
   (scaledWidth: CGFloat [:by factor: CGFloat] (* width factor))
   (:static at: Cross [height: CGFloat]
     (Cross :beamHalf (/ height 4) :beamY (/ height 2))))
@@ -690,6 +690,53 @@ struct Cross: Equatable {
 }
 ```
 
+Use `swift/prop` for a property with a body. A shorthand getter returns its
+last expression. Explicit `get` and `set` bodies can contain several statements.
+To index a collection in a getter, write `(get (get items 0))`. The outer
+`get` introduces the accessor. Protocol requirements use `:get` or `:get :set`.
+
+Put `=` before an observed property's initial value. Use `willSet` and
+`didSet` to observe writes. Setters and observers may name their argument
+in a one-element vector. Stored fields can use `:weak :var` for a weak
+reference and `:(private set) :var` for a private setter.
+
+Write a modifier with an argument as `:(name argument)`. Setter visibility
+accepts `private`, `fileprivate`, `internal`, `package` and `public`.
+Use `:(unowned unsafe)` or `:(nonisolated unsafe)` for the corresponding
+Swift modifiers. A space after the colon is optional. Only declaration
+modifiers interpret the following list this way.
+
+```clojure input
+;; input
+(defclass Meter [:(private set) :var count: Int = 0]
+  (swift/prop value: Int = 0
+    (didSet (set! count (+ count 1))))
+  (swift/prop doubled: Int
+    (get (* value 2))
+    (set [amount]
+      (set! value (/ amount 2)))))
+```
+
+```swift output
+// output
+class Meter {
+  private(set) var count: Int = 0
+  var value: Int = 0 {
+    didSet {
+      count = (count + 1)
+    }
+  }
+  var doubled: Int {
+    get {
+      return (value * 2)
+    }
+    set(amount) {
+      value = (amount / 2)
+    }
+  }
+}
+```
+
 ```clojure implementation
 ;; implementation
 (defn metadata [annotation loc]
@@ -705,13 +752,40 @@ struct Cross: Equatable {
     :else (reader/fail loc "Expected Swift modifiers or an attribute")))
 
 (def modifier-order
-  [:private :fileprivate :internal :public :open :final :override :required :convenience :static :mutating])
+  [:private :fileprivate :internal :package :public :open ::setter :final :override
+   :required :convenience :static :mutating ::isolation :weak ::ownership])
+
+(defn modifier-argument [form]
+  (require-form (and (seq? form) (= 2 (count form))) "Expected :(modifier argument)" form)
+  (let [[id arg] form]
+    (cond
+      (and (#{'private 'fileprivate 'internal 'package 'public} id) (= 'set arg)) ::setter
+      (= '(unowned unsafe) form) ::ownership
+      (= '(nonisolated unsafe) form) ::isolation
+      :else (require-form false "Unknown Swift modifier or argument" form))))
+
+(defn split-modifiers [items]
+  (loop [[x & more :as xs] (seq items), flags {}]
+    (cond
+      (= x :clothe/type)
+      (let [form (first more)
+            k (modifier-argument form)]
+        (require-form (not (contains? flags k)) "Duplicate Swift modifier" form)
+        (recur (next more) (cond-> (assoc flags k form)
+                             (::attributes (meta form))
+                             (update ::attributes concat (::attributes (meta form))))))
+
+      (keyword? x)
+      (do (require-form (or (= :var x) (some #{x} modifier-order)) "Unknown Swift modifier" x)
+          (recur more (assoc flags x true)))
+
+      :else [flags xs])))
 
 (defn declaration-items [items]
-  (let [[flags [id & tail]] (split-with keyword? items)]
-    (require-form (and (simple-symbol? id) (every? (conj (set modifier-order) :var) flags))
-                  "Expected Swift modifiers and a declaration name" items)
-    (cons (vary-meta id merge (zipmap flags (repeat true))) tail)))
+  (let [[flags [id & tail]] (split-modifiers items)]
+    (require-form (simple-symbol? id) "Expected a Swift declaration name" items)
+    (require-form (not (or (:weak flags) (::ownership flags))) "Expected a stored field" items)
+    (cons (vary-meta id merge flags) tail)))
 
 (defn modifiers [form id]
   (let [attrs (merge (meta form) (meta id))]
@@ -720,23 +794,29 @@ struct Cross: Equatable {
          (apply str (map #(str % " ") (:swift-attributes attrs)))
          (when (:objc attrs) "@objc ")
          (when-let [attr (:attribute attrs)] (str attr " "))
-         (apply str (for [k modifier-order :when (attrs k)]
-                      (str (name k) " "))))))
+         (apply str (for [k modifier-order :let [value (attrs k)] :when value]
+                      (if (seq? value)
+                        (str (first value) "(" (second value) ") ")
+                        (str (name k) " ")))))))
 
 (defn stored-fields [fields]
   (loop [xs (seq fields), lines []]
     (if xs
-      (let [[flags rest-fields] (split-with keyword? xs)
+      (let [[flags rest-fields] (split-modifiers xs)
             [names t tail] (common/typed-group rest-fields)
             init? (= '= (first tail))]
+        (when (or (:weak flags) (::setter flags))
+          (require-form (:var flags) "Weak references and setter modifiers require :var" xs))
+        (require-form (not (and (:weak flags) (::ownership flags))) "Conflicting ownership modifiers" xs)
         (when init?
           (require-form (and (not (next names)) (next tail)) "Expected one initialized field" xs))
         (recur (if init? (nnext tail) tail)
                (into lines
                  (for [x names]
-                   (let [id (first (declaration-items (concat flags [x])))]
+                   (let [id (vary-meta x merge flags)]
                      (require-form (not (:static (meta x))) "Use :static before the field name" x)
-                     (str (modifiers nil id) (if (:var (meta id)) "var " "let ")
+                     (str (modifiers nil id)
+                          (if (:var (meta id)) "var " "let ")
                           (identifier id) ": " (swift-type t)
                           (when init? (str " = " (expr (second tail))))))))))
       lines)))
@@ -766,26 +846,46 @@ struct Cross: Equatable {
 
 (declare container)
 
+(defn accessor [[op & forms :as form]]
+  (let [named? (and (not= 'get op) (vector? (first forms)))
+        arg (when named? (first forms))]
+    (when named?
+      (require-form (and (= 1 (count arg)) (simple-symbol? (first arg)))
+                    "Expected one accessor parameter" form))
+    (str op (when named? (str "(" (identifier (first arg)) ")")) " "
+         (braces (body (if named? (next forms) forms) (= 'get op))))))
+
+(defn property-body [protocol? forms]
+  (let [init? (= '= (first forms))
+        clauses (if init? (nnext forms) forms)
+        ops (mapv #(when (seq? %) (first %)) clauses)]
+    (cond
+      protocol?
+      (do (require-form (#{[:get] [:get :set]} (vec forms)) "Expected property accessors" *form*)
+          (str " { " (str/join " " (map name forms)) " }"))
+
+      (or init? (some #{'get 'set 'willSet 'didSet} ops))
+      (do (require-form (or (and (not init?) (#{'[get] '[get set] '[set get]} ops))
+                            (#{'[willSet] '[didSet] '[willSet didSet] '[didSet willSet]} ops))
+                        "Expected a getter with optional setter, or property observers" *form*)
+          (str (when init? (str " = " (expr (second forms))))
+               " " (braces (str/join "\n" (map accessor clauses)))))
+
+      :else (str " " (braces (body forms true))))))
+
 (defn member-code [protocol? form]
   (require-form (seq? form) "Expected a Swift member" form)
-  (let [form (with-meta
-               (if (and (= 'prop (first form)) (not (vector? (second form))))
-                 (cons 'prop (declaration-items (rest form)))
-                 (declaration-items form))
-               (meta form))
-        [head x sep t & forms] form
-        property? (and (= head 'prop) (not (vector? x)))
-        id (if property? x head)]
-    (require-form (not (:var (meta id))) "Use :var on stored fields" form)
-    (str (modifiers form id)
+  (let [property? (= 'swift/prop (first form))
+        [head x sep :as items] (declaration-items (if property? (rest form) form))
+        form (with-meta items (meta form))]
+    (require-form (or property? (not (::setter (meta head)))) "Expected a property for setter visibility" form)
+    (require-form (not (:var (meta head))) "Use :var on stored fields" form)
+    (str (modifiers form head)
          (cond
            property?
-           (do (require-form (= sep :clothe/type) "Expected prop name: type body" form)
-               (str "var " (identifier x) ": " (swift-type t) " "
-                    (if protocol?
-                      (do (require-form (#{[:get] [:get :set]} (vec forms)) "Expected property accessors" form)
-                          (str "{ " (str/join " " (map name forms)) " }"))
-                      (braces (body forms true)))))
+           (do (require-form (= x :clothe/type) "Expected swift/prop name: type body" form)
+               (str "var " (identifier head) ": " (swift-type sep)
+                    (property-body protocol? (drop 3 form))))
            (= head 'swift*) (apply raw (rest form))
            (and (#{'struct 'class 'enum} head) (not (vector? x))) (apply container form)
            (= head 'typealias) (apply alias-decl (rest form))
@@ -820,6 +920,8 @@ struct Cross: Equatable {
 (defn declaration [emit]
   (fn [& items]
     (let [[id & tail] (declaration-items items)]
+      (when (::setter (meta id))
+        (require-form (and (= 'def (first *form*)) (:var (meta id))) "Expected a mutable binding" id))
       (require-form (or (= 'def (first *form*)) (not (:var (meta id))))
                     "Use :var on a binding" id)
       (str (modifiers *form* id) (apply emit id tail)))))
