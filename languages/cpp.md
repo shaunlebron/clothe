@@ -189,7 +189,7 @@ Stream events(void) {
               (vector? x) (some suspends? x)
               (seq? x) (case (first x)
                          (yield await) true
-                         (cpp/lambda objc/block) false
+                         (fn objc/block) false
                          (some suspends? (rest x)))))]
     (when (some suspends? forms)
       {:keyword "co_return" :tail-statements '#{yield return}})))
@@ -215,7 +215,7 @@ new Point<float>(x, y)
 
 ```clojure input expression
 ;; input expression
-(cpp/lambda : int [x: int] (+ x 1))
+(fn: int [x: int] (+ x 1))
 ```
 
 ```cpp output
@@ -242,7 +242,7 @@ new Point<float>(x, y)
                                  'await (suspend "co_await")})
       (update :expressions merge
               {'await (fn [x] (str "(co_await " (expr x) ")"))
-               'cpp/lambda (c/closure (fn [result args] (str "[=](" args ") -> " result)))
+               'fn (c/closure (fn [result args] (str "[=](" args ") -> " result)))
                'cpp/new (fn [t & args] (c/invoke (str "new " (cpp-type-id t)) args))})))
 
 dialect

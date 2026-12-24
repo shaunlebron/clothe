@@ -199,11 +199,14 @@ A single definition puts the public fields in the interface and the methods in t
 
 ## Blocks, bridges and scopes
 
+Use `fn` for a block in Objective-C. In Objective-C++ and headers, use
+`objc/block` because `fn` declares a C++ lambda there.
+
 These handlers also apply to [Objective-C++](objcpp.md).
 
 ```clojure input expression
 ;; input expression
-(objc/block : int [] 1)
+(fn: int [] 1)
 ```
 
 ```objective-c output
@@ -249,7 +252,7 @@ These handlers also apply to [Objective-C++](objcpp.md).
 
 ```clojure implementation
 ;; implementation
-(defn with-objc [dialect]
+(defn with-objc [dialect block-op]
   (-> dialect
       (assoc-in [:readers :generic] common/read-generic)
       (assoc :generic-type (fn [form]
@@ -275,11 +278,11 @@ These handlers also apply to [Objective-C++](objcpp.md).
               {'objc/bridge (partial c/cast "__bridge ")
                'objc/send message
                'objc/selector message
-               'objc/block (c/closure (fn [result args] (str "^" result "(" args ")")))})
+               block-op (c/closure (fn [result args] (str "^" result "(" args ")")))})
       (update :statements merge
               {'objc/autoreleasepool (fn [& forms] (str "@autoreleasepool " (block forms)))
                'objc/synchronized (fn [lock & forms]
                                     (str "@synchronized(" (expr lock) ") " (block forms)))})))
 
-(assoc (with-objc c/dialect) :id :m)
+(assoc (with-objc c/dialect 'fn) :id :m)
 ```

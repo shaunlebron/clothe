@@ -654,27 +654,28 @@ receiver and replace each labeled argument with `_`. Omit variadic extras.
 The [shared window helper](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/_common/Hidden.h.clo) uses the selector
 to look up a method and `using` to name the callback type for the replacement.
 
-Pass a native block as an ordinary argument. Its signature follows `defn`.
+In Objective-C, pass a block as an ordinary argument. Its signature follows `defn`.
 The enclosing function's locals are visible inside. A return exits the block.
 
 ```clojure
 (dispatch_async (dispatch_get_main_queue)
-  (objc/block : void []
+  (fn: void []
     (refresh window)))
 
 #[NSEvent
    :addLocalMonitorForEventsMatchingMask mask
-   :handler (objc/block : NSEvent* [event: NSEvent*]
+   :handler (fn: NSEvent* [event: NSEvent*]
               (if (handle-event event) nullptr event))]
 ```
 
 Clang handles capture and ownership. Keep captured local bindings read-only.
-In C++, `(cpp/lambda : bool [] …)` uses the same signature and emits
+In C++, `(fn: bool [] …)` uses the same signature and emits
 a lambda with value capture (`[=]`). At file scope an explicitly typed
 `def :static` can call a function to initialize its value. Headers, declarations
 and functions retain source order.
 
-Use `objc/block` in translation units with native block support. See
+In Objective-C++ and headers, use `fn` for a lambda and `(objc/block : void [] ...)`
+for a block. See
 [Manifold Garden's controls](https://github.com/shaunlebron/flexfov/blob/73a764c9fb5d6a768090fac10586ca4aa6ac8f8f/src/manifold/Controls.h.clo).
 
 See [Objective-C protocols and ownership](languages/objc.md#protocols-and-ownership).

@@ -724,7 +724,7 @@ int choose(int visible) {
 (defn check-call [[op :as form]]
   (when (native?)
     (check (and (symbol? op)
-                (not (#{'objc/block 'cpp/lambda 'objc/bridge 'get 'get-in 'init} op))
+                (not (#{'objc/block 'fn 'objc/bridge 'get 'get-in 'init} op))
                 (or (namespace op) (re-find #"->|\.|::" (name op)) (#{'call 'call-in} op)
                     ((:functions *ctx*) op) (external-call? *ctx* op)))
            "Expected a function call" form)))

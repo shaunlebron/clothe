@@ -724,10 +724,10 @@ struct Row {
                   "(def :static total: int)
                    (defn probe: int [offset: int]
                      (run-now
-                       (objc/block : void []
+                       (fn: void []
                          (when (< offset 0) (return))
                          (set! total
-                           (transform (objc/block : int [n: int] (+ n offset))))))
+                           (transform (fn: int [n: int] (+ n offset))))))
                      total)")
           code (compiler/emit :m forms {})]
       (spit client (str "static void run_now(void (^action)(void)) { action(); }
@@ -747,7 +747,7 @@ int main(void) { return probe(4) != 7 || probe(-1) != 7; }
                    (defn await-ready: bool [required: int]
                      (var guard: Guard (Guard mutex))
                      (signalReady.wait_for guard (std::chrono::milliseconds 2)
-                       (cpp/lambda : bool [] (= received required))))")
+                       (fn: bool [] (= received required))))")
           code (compiler/emit :cpp forms {})]
       (spit (fs/file dir "worker.h")
             "#include <condition_variable>
@@ -874,7 +874,7 @@ int main(void) {
                      (var :static window: (objc/weak (* NSObject)))
                      (set! window owner)
                      (var weak-owner: (objc/weak (* NSObject)) window)
-                     (save (objc/block : id []
+                     (save (fn: id []
                              (when (not= window weak-owner) (return observed))
                              (cast weak-owner : id))))")
           code (compiler/emit :m forms {})]
@@ -1317,7 +1317,7 @@ int main(void) {
                  "(defn f: void [] ##(if MODE (return) (return 1)))"
                  "(defn f: void [] (run (objc/block : void [])))"
                  "(defn f: void [] (run (objc/block : int [x: int, x: int] x)))"
-                 "(defn f: void [] (while true (run (cpp/lambda : void [] (break)))))"
+                 "(defn f: void [] (while true (run (fn: void [] (break)))))"
                  "(defn f: void [] (while true (run (objc/block : void [] (break)))))"
                  "(def :static :thread_local x: (objc/unsafe-unretained int)) (defn f: void [] (run))"
                  "(defn f: void [] (var x: (objc/weak int) 1))"
@@ -2056,7 +2056,19 @@ int main(void) {
     (doseq [kind [:m :mm :h]]
       (assert (str/includes? (compile-one kind "#[obj :draw]") "[obj draw];")))
     (doseq [kind [:cpp :mm :h]]
-      (assert (str/includes? (compile-one kind "(run (cpp/lambda : int [] 1))") "[=]() -> int")))
+      (assert (str/includes? (compile-one kind "(run (fn: int [] 1))") "[=]() -> int")))
+    (doseq [kind [:mm :h]]
+      (assert (str/includes? (compile-one kind "(run (objc/block : int [] 1))") "^int()")))
+    (assert (str/includes? (compile-one :m "(run (fn: int [] 1))") "^int()"))
+    (let [call "(run #?(:m (fn: int [] 1) :mm (objc/block : int [] 1) :cpp (fn: int [] 1)))"]
+      (doseq [[kind spelling] [[:m "^int()"] [:mm "^int()"] [:cpp "[=]() -> int"]]]
+        (assert (str/includes? (compile-one kind call) spelling))))
+    (doseq [kind [:m :mm :cpp :h]]
+      (doseq [bad ["(run (fn :block : int [] 1))" "(run (fn: int :block [] 1))"
+                   "(run (cpp/lambda : int [] 1))"]]
+        (assert (failure #(compile-one kind bad)) [kind bad])))
+    (doseq [kind [:m :cpp]]
+      (assert (failure #(compile-one kind "(run (objc/block : int [] 1))"))))
     (doseq [kind [:c :cpp :glsl :metal]]
       (assert (failure #(compile-one kind "#[obj :draw]"))))
     ;; Unqualified extensions only affect the language that implements them.
@@ -2085,7 +2097,7 @@ int main(void) {
                                "co_await ready();\n  co_yield 1;"))
         (assert (str/includes? (emit "(defn f: Task [] (await (load)))") "co_return (co_await load());"))
         (assert (str/includes? (emit "(defn f: Stream [] (yield 1) (return))") "co_return;"))
-        (assert (str/includes? (emit "(defn f: int [] (run (cpp/lambda : Stream [] (yield 1))) 2)")
+        (assert (str/includes? (emit "(defn f: int [] (run (fn: Stream [] (yield 1))) 2)")
                                "return 2;"))))
     (assert (= common/core-forms (set (filter simple-symbol? compiler/reserved))))
     (let [swift (spec/load-spec (compiler/language-file "swift.md"))
@@ -2125,7 +2137,7 @@ int main(void) {
     (doseq [target [:c :glsl]]
       (assert (str/includes? (compiler/emit target forms {}) "return p.x;"))))
   ;; These forms all have a native spelling. Some require a diagnostic from the host.
-  (doseq [body ["(defn f: void [] (run (objc/block : int [] 1.5)))"
+  (doseq [body ["(defn f: void [] (run (fn: int [] 1.5)))"
                 "(defn f: Pair [] (init : Other 0))"
                 "(defn f: void [] (call-in handlers [0.5 .update]))"
                 "(defn write: void [p: (* float)] (set! *p 1f))
@@ -2182,7 +2194,7 @@ int main(void) {
   (doseq [body ["(defn f: int [] (const saved 0) (set! saved 1) saved)"
                 "(defn f: int [] (set! (fetch) 1) 0)"
                 "(defn f: void [x: Pair] (set! x saved))"
-                "(defn f: void [] (var x 0) (run (cpp/lambda : void [] (set! x 1))))"
+                "(defn f: void [] (var x 0) (run (fn: void [] (set! x 1))))"
                 "(defn f: void [] (var x 0) (run (objc/block : void [] (set! x 1))))"
                 "(defn f: void [x: int&] (set! x 1))"
                 "(defn f: void [x: (const Count)] (set! x.n 1))"

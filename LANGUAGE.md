@@ -645,7 +645,7 @@ distinct from a reference binding. Likewise `float*` declares a pointer,
 `(var batch: Captures& (get captures serial))`. A value copy would
 lose writes and miss the updates made while the condition variable released
 the lock. A reference keeps the same slot throughout the wait. The C++ spelling
-`[=]` inspired `(cpp/lambda : bool [] …)`. It copies the serial while
+`[=]` inspired `(fn: bool [] …)`. It copies the serial while
 each invocation reads the shared capture array again. An Objective-C
 block installs the hook once. Both forms reuse Clothe function signatures.
 Emit headers and functions in source order so Unity sees `backendReady`
@@ -857,7 +857,8 @@ hidden window on the main thread. The camera channel dispatches requests
 on a serial queue. Keep the lifetime and scheduling decisions visible at
 the call site. Following Shaun’s Sqwift closure convention, a block is an
 ordinary argument with its target's label, including `:handler` in an AppKit
-message. Clothe reuses the explicit `defn` signature for `objc/block`. The
+message. In Objective-C, `fn` emits a block. In Objective-C++ and headers,
+`fn` emits a C++ lambda and `objc/block` selects the block explicitly. The
 function and block share parameter and result checks. A block starts a new
 return and loop scope. Clang emits the native capture and ARC operations.
 

@@ -196,7 +196,9 @@ aliases. Keep it separate for casts, bridges and initializers, as in
 write its nested constructors and arguments without repeating the marker.
 Put a function’s return type immediately after its name, before any options
 and the parameter vector. Anonymous blocks and lambdas put it after the form
-name, as in `(objc/block : void [] ...)`. Keep `[]` for zero parameters.
+name, as in `(fn: void [] ...)`. Keep `[]` for zero parameters.
+In Objective-C++ and headers, use `(objc/block : void [] ...)` for a block
+and `fn` for a C++ lambda.
 Record exceptions and when to revisit them
 in the [design notes](LANGUAGE.md#type-markers).
 
