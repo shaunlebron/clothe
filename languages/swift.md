@@ -116,7 +116,9 @@ let ids: Set<Int> = Set<Int>()
 
 (defn read-parens [_ items loc]
   (let [size (if (keyword? (first items)) 2 1)
-        form (reader/tuple-or-call items loc size)]
+        form (if (and (#{'case 'match} (first items)) (not= ::reader/comma (second items)))
+               (apply list items)
+               (reader/tuple-or-call items loc size))]
     (when (and (= ::reader/comma (get items size)) (= size (count (rest form))))
       (reader/fail loc "Swift has no single-element tuples"))
     form))
@@ -852,15 +854,18 @@ for case .message(let code, let text) in replies where (code == 200) {
 }
 ```
 
+In `case` and `match`, separate alternatives with commas. Patterns in the
+same arm must bind the same names with matching types.
+
 ```clojure input statement
 ;; input statement
-(match point (~expected y) (print y) (print "Other"))
+(match point (~expected y), (~fallback y) (print y) (print "Other"))
 ```
 
 ```swift output
 // output
 switch point {
-case (expected, let y): print(y)
+case (expected, let y), (fallback, let y): print(y)
 default: print("Other")
 }
 ```
@@ -913,15 +918,14 @@ default: print("Other")
          (block (common/iteration-body (when-not where? tail) forms)))))
 
 (defn switch [matching? subject & clauses]
-  (require-form (seq clauses) "Expected switch clauses" subject)
-  (loop [xs clauses, lines []]
-    (if (empty? xs)
-      (str "switch " (expr subject) " {\n" (str/join "\n" lines) "\n}")
-      (if (next xs)
-        (let [[p tail] (if matching? (take-pattern xs true) [(expr (first xs)) (rest xs)])]
-          (require-form (seq tail) "Expected a result after pattern" xs)
-          (recur (next tail) (conj lines (str "case " p ": " (statement (first tail))))))
-        (recur nil (conj lines (str "default: " (statement (first xs)))))))))
+  (let [take-one (if matching? #(take-pattern % true) #(vector (expr (first %)) (next %)))
+        arms (common/switch-arms clauses take-one)]
+    (require-form (seq arms) "Expected switch clauses" subject)
+    (str "switch " (expr subject) " {\n"
+         (str/join "\n" (for [[labels form] arms]
+                          (str (if labels (str "case " (str/join ", " labels)) "default")
+                               ": " (statement form))))
+         "\n}")))
 ```
 
 ## Conditional queries

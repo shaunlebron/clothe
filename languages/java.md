@@ -293,7 +293,8 @@ for (String item : items) {
 }
 ```
 
-A `case` arm is a scoped block. Group labels in a vector. Write `break`
+A `case` arm is a scoped block. Separate shared labels with commas, as in
+`(case n 1, 2 (break))`. A vector of labels also works. Write `break`
 explicitly to prevent fallthrough. A final unpaired form is the default.
 Use a resource vector after `try` to close resources automatically.
 
@@ -341,11 +342,11 @@ try (InputStream in = open(file)) {
   (check (seq arms) "Expected switch arms" *form*)
   (str "switch (" (expr x) ") "
        (block
-         (for [[label form :as arm] (partition-all 2 arms)]
-           (if (= 1 (count arm))
-             (str "default: " (branch label))
-             (let [labels (if (vector? label) label [label])]
-               (check (seq labels) "Missing case label" label)
+         (for [[group form] (common/switch-arms arms common/take-label)]
+           (if (nil? group)
+             (str "default: " (branch form))
+             (let [labels (if (and (= 1 (count group)) (vector? (first group))) (first group) group)]
+               (check (seq labels) "Missing case label" group)
                (str (str/join "\n" (map #(str "case " (expr %) ":") labels)) " " (branch form))))))))
 
 (defn try-body [& forms]
@@ -510,7 +511,8 @@ interface Source {
 {:id :java
  :typed? true
  :reader-head-errors {'java/do-while "Use (do ... :while test)"}
- :readers {"(" common/read-do :token read-token :number read-number :items attach :generic read-generic}
+ :readers {"(" common/read-case :group-commas {"(" ::reader/comma}
+           :token read-token :number read-number :items attach :generic read-generic}
  :prefixes {"@" 'java/annotation}
  :reader-errors {'java/annotation "Write a Java annotation with @"}
  :identifier value-name

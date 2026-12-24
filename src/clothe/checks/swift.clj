@@ -63,7 +63,7 @@
      (init [name : String] (set! self.name name))
      (:override describe [-> String] self.name))
    (extension Cross (doubledWidth [-> CGFloat] (* width 2)))
-   (defenum Reply [:case empty :case (message. :code Int :text String)])
+   (defenum Reply [:case empty :case missing :case (message. :code Int :text String)])
    (def reply : Reply (message. :code 200 :text \"OK\"))
    (defenum Line : String CaseIterable [:case off = \"Off\", :case text = \"Text\"])
    (defn answer ([-> Int] 42) ([_ text : String -> String] text))
@@ -86,9 +86,9 @@
        (set! total (+ total text.count)))
      total)
    (defn code [_ r : Reply -> Int]
-     (match r (message. c _) (return c) .empty (return 0)))
+     (match r (message. c _) (return c) .empty, .missing (return 0)))
    (defn classify [_ n : Int -> String]
-     (case n 0 (return \"zero\") (return \"other\")))
+     (case n 0 (return \"zero\") 1, 2 (return \"small\") (return \"other\")))
    (defn countdown [_ n : Int -> Int]
      (var remaining n)
      (while [(> remaining 0) :when true] (set! remaining (- remaining 1)))
@@ -139,6 +139,8 @@
       (assert (str/includes? (emit "(defn f [:var x : (inout Int)])") "func f(var x: inout Int)"))
       (assert (= "let point = (x: f(a, b), y: g())\n"
                  (emit "(def point (:x (f a, b), :y (g)))")))
+      (assert (= "switch r {\ncase .a(let x), .b(let x): print(x)\ndefault: break\n}\n"
+                 (emit "#?(:swift (match r (a. x), (b. x) (print x) (break)) :py (f, x))")))
       (assert (= "let result = draw((x, y), color)\n"
                  (emit "(def result (draw (x, y), color))")))
       (assert (= "typealias Pair = (Int, (x: Int, y: Int))\n"
@@ -164,6 +166,7 @@
         (assert (try (read-as source :swift) false (catch clojure.lang.ExceptionInfo _ true)) source)))
     (doseq [invalid ["(defn f [x : Int =])" "(defn f [x y : Int = 1])"
                      "(def p (1,))" "(def p (:x 1,))" "(def p (x,, y))"
+                     "(case n 1, 2)" "(match n .a,, .b (run))"
                      "(defstruct X [n : Int 1])" "(defstruct X [n : Int =])"
                      "(defstruct X [x y : Int = 1])" "(defenum X : Int [:case a 1])"
                      "(defenum X : Int [:case a =])" "(defn f [x :- Int := 2 :-> Int] x)"
@@ -245,7 +248,8 @@
                 precondition(extract(\"ok\") == \"ok\" && extract(1) == \"missing\")
                 precondition(parse(\"3\") == 3 && parse(nil) == 0 && parse(\"-1\") == 0)
                 precondition(countOK([reply, .empty, reply]) == 4)
-                precondition(code(reply) == 200 && code(.empty) == 0)
+                precondition(code(reply) == 200 && code(.empty) == 0 && code(.missing) == 0)
+                precondition(classify(1) == \"small\" && classify(2) == \"small\")
                 precondition(classify(0) == \"zero\" && countdown(4) == 0)
                 precondition(invoke(\"increment\") == 5 && invoke(\"missing\") == -1)
                 precondition(firstValue([]) == 0 && firstValue([9]) == 9)

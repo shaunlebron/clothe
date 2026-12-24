@@ -362,6 +362,31 @@ them in the vector and to the body.
     (apply list 'clothe/do-while (rest items))
     (apply list items)))
 
+(defn read-case [language items loc]
+  (if (= 'case (first items))
+    (apply list items)
+    (read-do language (remove #{::reader/comma} items) loc)))
+
+(defn take-label [xs] [(first xs) (next xs)])
+
+;; A comma after a label extends the arm. After the body it is whitespace.
+;; Swift patterns can consume several forms for a single label.
+(defn switch-arms [clauses take-one]
+  (loop [xs (drop-while #{::reader/comma} clauses), labels [], arms []]
+    (cond
+      (empty? xs) arms
+      (and (empty? labels) (not (next xs))) (conj arms [nil (first xs)])
+      :else
+      (let [[label tail] (take-one xs)
+            group (conj labels label)]
+        (require-form (seq tail) "Expected a body after the case labels" *form*)
+        (if (= ::reader/comma (first tail))
+          (do (require-form (and (next tail) (not= ::reader/comma (second tail)))
+                            "Expected another case label after the comma" *form*)
+              (recur (next tail) group arms))
+          (recur (drop-while #{::reader/comma} (next tail)) []
+                 (conj arms [group (first tail)])))))))
+
 (defn post-test [marker emit]
   (fn [& forms]
     (let [[body tail] (split-with #(not= marker %) forms)]

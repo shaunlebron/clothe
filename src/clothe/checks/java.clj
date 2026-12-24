@@ -41,7 +41,7 @@
        (do (>>= bits 1) :while (> bits 1))
        (try
          (case (get values 1)
-           [2 3] (do (+= bits 1) (break))
+           2, 3 (do (+= bits 1) (break))
            (throw (new AssertionError)))
          (catch RuntimeException e (throw (new AssertionError e)))
          (finally (+= bits 1)))
@@ -56,6 +56,8 @@
         forms #(reader/read-forms dialects source %)
         code (emit callbacks)]
     (assert (= 1 (count (forms :java))))
+    (assert (= (emit "(defclass X (f : void [] (case n [1 2] (break))))")
+               (emit "#?(:java (defclass X (f : void [] (case n 1, 2 (break)))) :js (def a [1,,2]))")))
     (assert (= "@Deprecated\nclass A {}\n" (compiler/compile-forms java (forms :java))))
     (assert (= "@MainActor class B {}\n" (compiler/compile-forms swift (forms :swift))))
     (assert (str/includes? code "@Override\n  @SuppressWarnings(\"unused\")\n  int next(final int n)"))

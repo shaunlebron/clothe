@@ -457,17 +457,18 @@ for (int i = 0; i < 3; ++i) {
 
 ## Switches
 
-Each case gets its own scope and a break.
+Each arm gets its own scope and a break. Separate labels that share a body with commas.
 
 ```clojure input statement
 ;; input statement
-(case mode 1 (draw))
+(case mode 1, 2 (draw))
 ```
 
 ```c output
 // output
 switch (mode) {
-  case 1: {
+  case 1:
+  case 2: {
     draw();
     break;
   }
@@ -477,18 +478,20 @@ switch (mode) {
 ```clojure implementation
 ;; implementation
 (defn switch [test & branches]
-  (let [pairs (partition 2 branches)
-        labels (map first pairs)
-        branch (fn [label form]
+  (let [arms (common/switch-arms branches common/take-label)
+        labels (mapcat first arms)
+        branch (fn [group form]
                  (binding [*pad* (deeper)]
-                   (str *pad* label ": {\n" (binding [*pad* (deeper)] (body [form] nil))
+                   (str *pad* (if group
+                                (str/join (str ":\n" *pad*) (map #(str "case " (expr %)) group))
+                                "default")
+                        ": {\n" (binding [*pad* (deeper)] (body [form] nil))
                         (deeper) "break;\n" *pad* "}\n")))]
-    (check (and (native?) (seq pairs) (apply distinct? labels)
+    (check (and (native?) (seq labels) (apply distinct? labels)
                 (every? #(or (simple-symbol? %) (reader/integer-literal? %)) labels))
            "Expected distinct integer or enum labels and statements" *form*)
     (str "switch (" (expr test) ") {\n"
-         (apply str (for [[label form] pairs] (branch (str "case " (expr label)) form)))
-         (when (odd? (count branches)) (branch "default" (last branches))) *pad* "}")))
+         (apply str (map #(apply branch %) arms)) *pad* "}")))
 ```
 
 ## If as a statement
@@ -993,7 +996,8 @@ the shared module machinery and the handlers they select explicitly.
        :prefixes {"#*" 'deref "#&" 'addr}
        :reader-head-errors {'deref "Use *p or #*(expression) to dereference a pointer"
                             'addr "Use &x or #&(expression) to take an address"}
-       :readers {"(" common/read-do :symbol read-symbol :number read-number
+       :readers {"(" common/read-case :group-commas {"(" ::reader/comma}
+                 :symbol read-symbol :number read-number
                  "##(" common/read-directive
                  "L\"" (fn [_ text _] (reader/->NativeString "L" text))}
        :identifier variable
