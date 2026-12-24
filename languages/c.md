@@ -589,11 +589,12 @@ do {
                       (= (if (= 'void (:return-type *ctx*)) 0 1) (count args)))
                     "Invalid return" *form*)
              (str (return-keyword) (when (seq args) (str " " (expr (first args)))) ";"))
-   'asm (fn [& args]
-          (let [volatile? (= :volatile (first args))
-                lines (if volatile? (rest args) args)]
-            (check (and (native?) (seq lines) (every? string? lines)) "Expected assembly strings" *form*)
-            (str "__asm__" (when volatile? " volatile") "(" (expr (str/join "\n" lines)) ");")))
+   '__asm__ (fn [& args]
+              (let [volatile? (= :volatile (first args))
+                    [text & extra] (if volatile? (rest args) args)]
+                (check (and (native?) (string? text) (empty? extra))
+                       "Expected one assembly string after optional :volatile" *form*)
+                (str "__asm__" (when volatile? " volatile") "(" (expr text) ");")))
    'cast (fn [& _]
            (check (= 'void (last *form*)) "Only a cast to void can stand alone" *form*)
            (str (expr *form*) ";"))})
@@ -602,6 +603,21 @@ do {
 ## Functions and scope
 
 In a non-void function the final form supplies a value. Earlier forms are statements.
+
+Basic assembly is always a statement. Supply one string, optionally preceded
+by `:volatile`. Line breaks and indentation inside a multiline string are
+part of the assembly text.
+
+```clojure input statement
+;; input statement
+(__asm__ "nop
+nop")
+```
+
+```c output
+// output
+__asm__("nop\nnop");
+```
 
 ```clojure input
 ;; input
@@ -636,7 +652,9 @@ int choose(int visible) {
     (if-not (seq remaining)
       (apply str lines)
       (let [op (when (seq? form) (first form))
-            returning (when-not (or more (contains? (:tail-statements (:returns *ctx*)) op)) result-name)
+            returning (when-not (or more (= '__asm__ op)
+                                    (contains? (:tail-statements (:returns *ctx*)) op))
+                        result-name)
             [x code]
             (binding [*env* env]
               (cond
@@ -647,7 +665,7 @@ int choose(int visible) {
                 (do (check (next form) "Expected a do body" form)
                     [nil (if more (line form (block (rest form))) (body (rest form) returning))])
 
-                (and returning (not (and (= 'asm op) (some #{'naked} (:attributes (meta returning))))))
+                returning
                 [nil (line form (str (return-keyword) " " (expr form) ";"))]
 
                 (#{'var 'const} op)
@@ -994,7 +1012,8 @@ the shared module machinery and the handlers they select explicitly.
        :flag-condition flag-condition
        :macro-value macro-value
        :prefixes {"#*" 'deref "#&" 'addr}
-       :reader-head-errors {'deref "Use *p or #*(expression) to dereference a pointer"
+       :reader-head-errors {'asm "Use (__asm__ \"...\") with one assembly string"
+                            'deref "Use *p or #*(expression) to dereference a pointer"
                             'addr "Use &x or #&(expression) to take an address"}
        :readers {"(" common/read-case :group-commas {"(" ::reader/comma}
                  :symbol read-symbol :number read-number

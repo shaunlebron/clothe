@@ -767,11 +767,10 @@ Use `(declare :extern prepare: void [])` for an external function. Headers may i
 `.inc` fragments at file scope.
 
 Put parameterless Clang attributes on the declaration name, for example
-`(defn ^{:attributes [used noinline]} marker: void [] (asm :volatile ""))`.
+`(defn ^{:attributes [used noinline]} marker: void [] (__asm__ :volatile ""))`.
 The same metadata works on typedefs, file storage and locals. Clang checks
-the attributes. Basic `asm` joins literal instruction strings with newlines.
-Only a `naked` adapter can end a non-void function with assembly supplying
-its own return or jump.
+the attributes. Give `__asm__` a single string, using literal newlines or
+`\n` between instructions. Clothe never adds a return before `__asm__`.
 
 ## Native resolution module
 

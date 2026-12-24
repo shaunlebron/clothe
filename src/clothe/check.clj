@@ -849,7 +849,7 @@ int main() {
                             (objc/implementation Counter " methods ")"))
           marker (emit "(declare :static marker: void [])
                         (defn :static ^{:attributes [used noinline]} marker: void []
-                          (asm :volatile \"\" \"\"))")]
+                          (__asm__ :volatile \"\\n\"))")]
       (assert (= (str/replace split "\n\n@implementation" "\n@implementation") proxy))
       (assert (str/includes? marker "__attribute__((used, noinline))"))
       (assert (str/includes? marker "__asm__ volatile(\"\\n\")"))
@@ -1375,6 +1375,15 @@ int main(void) {
 (defn reader-tests []
   (doseq [kind [:c :cpp :m :mm :h]]
     (let [emit #(compiler/compile-source (compiler/dialect kind) %)
+          source "(defn f: int [] (__asm__ \"nop\n  nop\"))"
+          code (emit source)]
+      (assert (str/includes? code "__asm__(\"nop\\n  nop\");") kind)
+      (assert (not (str/includes? code "return __asm__")) kind)
+      (assert (= code (emit (str "#?(" kind " " (str/replace source "\n" "\\n") " :js (f))"))) kind)
+      (assert (str/includes? (emit "(defn f: float [x: float] (__builtin_sqrtf x))")
+                             "return __builtin_sqrtf(x);") kind)))
+  (doseq [kind [:c :cpp :m :mm :h]]
+    (let [emit #(compiler/compile-source (compiler/dialect kind) %)
           source "(defn f: void [n: int] (case n 1 ,2, 3 (return)))"]
       (assert (str/includes? (emit (str "#?(" kind " " source " :js (def xs [1, , 2]))"))
                              "case 1:\n    case 2:\n    case 3: {") kind)))
@@ -1758,8 +1767,12 @@ int main(void) {
                           [:glsl "(defn f: (struct point) [x: (struct point)] x)"]
                           [:m "(objc/deftype Box: Base [i: int] (:get : int [] i))"]
                           [:m "(objc/implementation Box (set: void [x: int, y: int] (return)))"]
-                          [:c "(defn f: void [] (asm x))"]
-                          [:c "(defn no-result: int [] (asm \"nop\"))"]
+                          [:c "(defn f: void [] (asm \"nop\"))"]
+                          [:c "(defn f: void [] (__asm__))"]
+                          [:c "(defn f: void [] (__asm__ x))"]
+                          [:c "(defn f: void [] (__asm__ :volatile))"]
+                          [:c "(defn f: void [] (__asm__ \"nop\" \"nop\"))"]
+                          [:c "(defn f: void [] (__asm__ :volatile \"\" \"\"))"]
                           [:glsl "(def x: \"\")"]
                           [:glsl "(def x: \"in vec3; out vec4\")"]
                           [:glsl "(def x: \"uniform float[3]\")"]

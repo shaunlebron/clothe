@@ -271,10 +271,10 @@ language is active. An unqualified handler is local to its language.
 For example, `(discard)` emits `discard;` in GLSL and calls `discard()`
 in C. The host compiler resolves ordinary calls.
 
-Keep `(asm ...)` for basic assembly and emit `__asm__` for strict C modes.
-If a real native call collides with a special form, design one general
-way to request an ordinary call. A spelling such as `(c/asm ...)` is only
-an idea. Reserve `/` for Clothe extensions and use `::` for native C++ scopes.
+Use the native spelling `__asm__` for basic assembly. The author supplies
+one string with the exact instruction separators. Clothe emits a statement
+even in return position. Other names such as `__builtin_sqrtf` remain ordinary
+calls. Reserve `/` for Clothe extensions and use `::` for native C++ scopes.
 
 ## Where translation stops
 
