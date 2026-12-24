@@ -2,7 +2,7 @@
 
 Use `:html` for HTML documents and fragments. To generate `index.html`,
 start `index.html.clo` with `(ns index.html {:outputs [:html]})`. Write
-`[:!DOCTYPE html]` first for a document. Fragments can omit it.
+`[!DOCTYPE html]` first for a document. Fragments can omit it.
 
 Bryan Maas’s [Huff2](https://github.com/escherize/huff/blob/a5dd251f0d29414927950091f7cd216103fa060f/src/huff2/core.clj)
 inspired the tag shorthand and attribute handling.
@@ -18,18 +18,18 @@ inspired the tag shorthand and attribute handling.
 
 ## Elements and attributes
 
-Start each element with a lowercase tag keyword. Follow it with an optional
-attribute map and children. Use true and false for the presence and absence
-of boolean attributes. Use strings for literal values such as `aria-pressed="false"`.
+Start each element with a lowercase tag symbol. Follow it with an optional
+attribute map and children. Use keyword keys and string values for text.
+Use true and false for the presence and absence of boolean attributes. Use strings for literal values such as `aria-pressed="false"`.
 Text and attributes are escaped. Adjacent children get no extra whitespace.
 
 ```clojure input
 ;; input
-[:!DOCTYPE html]
-[:html {:lang "en"}
- [:head [:title "Salt & pepper"]]
- [:body [:p "Add " [:em "both"] "."]
-        [:input {:type "checkbox" :checked true :disabled false}]]]
+[!DOCTYPE html]
+[html {:lang "en"}
+ [head [title "Salt & pepper"]]
+ [body [p "Add " [em "both"] "."]
+       [input {:type "checkbox" :checked true :disabled false}]]]
 ```
 
 ```html output
@@ -57,7 +57,6 @@ Text and attributes are escaped. Adjacent children get no extra whitespace.
 (defn scalar [x]
   (cond
     (string? x) x
-    (simple-keyword? x) (name x)
     (reader/numeric-literal? x) (:text x)
     (boolean? x) (str x)
     :else (check false "Expected an HTML scalar" x)))
@@ -92,9 +91,9 @@ nil and false omit the attribute. Empty strings stay explicit.
 
 ```clojure input
 ;; input
-[:a {:rel [:noopener :noreferrer]
-     :style {:display :flex :gap "8px" :--accent :blue}} "Details"]
-[:img {:alt "" :style "width: 2em"}]
+[a {:rel ["noopener" "noreferrer"]
+    :style {:display "flex" :gap "8px" :--accent "blue"}} "Details"]
+[img {:alt "" :style "width: 2em"}]
 ```
 
 ```html output
@@ -111,9 +110,9 @@ last tag. An explicit ID wins. Explicit classes come first.
 
 ```clojure input
 ;; input
-[:#main.page>ul>li.item>a#more.active
+[#main.page>ul>li.item>a#more.active
  {:id "details" :class ["large" "rounded"]} "More"]
-[:.notice "Saved"]
+[.notice "Saved"]
 ```
 
 ```html output
@@ -125,13 +124,7 @@ last tag. An explicit ID wins. Explicit classes come first.
 ```clojure implementation
 ;; implementation
 ;; Keep an attached ID in the tag token. Leave #? and #?@ for the reader.
-(def tokens (reader/token-pattern (str #":[\w.>\-]*(?:#[\w.>\-]+)+|" reader/normal-atom)))
-
-(defn read-token [text loc]
-  (cond
-    (= text ":hiccup/raw-html") :hiccup/raw-html
-    (re-matches #":[\w.#>\-]+" text) (keyword (subs text 1))
-    :else (markup/read-token text loc)))
+(def tokens (reader/token-pattern (str #"[\w.>\-]*(?:#[\w.>\-]+)+|" reader/normal-atom)))
 
 (defn tag-info [part form]
   (let [[_ tag suffix] (re-matches #"([a-z][a-z0-9-]*)?((?:[.#][\w-]+)*)" part)
@@ -171,10 +164,10 @@ work just as they do in separate files.
 
 ```clojure input
 ;; input
-[:style
- [:.count {:color :navy}
-  ["&:hover" {:color :blue}]]]
-[:script {:type "module"}
+[style
+ [.count {:color "navy"}
+  [&:hover {:color "blue"}]]]
+[script {:type "module"}
  (def button (document.getElementById "counter"))
  (button.addEventListener "click" (fn [] (console.log "clicked")))]
 ```
@@ -203,9 +196,9 @@ do not escape these bodies. Avoid literal closing tags even inside strings.
 
 ```clojure input
 ;; input
-[:style "p > a { color: teal; }"]
-[:script "if (a < b) run();"]
-[:script {:type "application/json"} "{\"count\":0}"]
+[style "p > a { color: teal; }"]
+[script "if (a < b) run();"]
+[script {:type "application/json"} "{\"count\":0}"]
 ```
 
 ```html output
@@ -222,7 +215,7 @@ do not escape these bodies. Avoid literal closing tags even inside strings.
     (let [type (some (fn [[k v]]
                        (when (and (or (keyword? k) (string? k))
                                   (= "type" (str/lower-case (name k))))
-                         (str/lower-case (str/trim (if (keyword? v) (name v) (str v))))))
+                         (str/lower-case (str/trim (str v)))))
                      (when (attributes? attrs) attrs))]
       (case tag
         :style (when (#{"" "text/css"} (or type "")) :css)
@@ -231,7 +224,7 @@ do not escape these bodies. Avoid literal closing tags even inside strings.
 (defn child-language [open items token]
   (when (and (= open "[") (seq items)
              (not (and (= 1 (count items)) (= token "{"))))
-    (when (simple-keyword? (first items))
+    (when (simple-symbol? (first items))
       (when-let [[_ tag] (re-find #"(?:^|>)(script|style)(?:[.#][\w-]+)*$" (name (first items)))]
         (body-language (keyword tag) (second items))))))
 
@@ -253,13 +246,17 @@ do not escape these bodies. Avoid literal closing tags even inside strings.
 
 ## Fragments and raw HTML
 
-Use `:<>` to group siblings without a wrapper. Strings,
-keywords, numbers and booleans become text. Nil emits nothing.
-Use `:hiccup/raw-html` only for a trusted literal string. It bypasses escaping.
+A symbol names a literal tag. A keyword at the head of a vector tells
+Clothe how to render its contents. For example, `[fragment "Hi"]` emits
+`<fragment>Hi</fragment>`, while `[:fragment "Hi"]` emits just `Hi`.
+
+Use `:fragment` to group siblings without a wrapper. Strings, numbers
+and booleans become text. Nil emits nothing.
+Use `:raw-html` only for a trusted literal string. It bypasses escaping.
 
 ```clojure input
 ;; input
-[:<> [:b "A & B"] " " [:hiccup/raw-html "<i>ready</i>"]]
+[:fragment [b "A & B"] " " [:raw-html "<i>ready</i>"]]
 ```
 
 ```html output
@@ -297,13 +294,13 @@ text. Other elements can mix text and child elements.
 
 (defn element [[tag & body :as form]]
   (case tag
-    :<> (apply str (map child body))
-    :hiccup/raw-html
+    :fragment (apply str (map child body))
+    :raw-html
     (do (check (and (= 1 (count body)) (string? (first body))) "Expected one raw HTML string" form)
         (first body))
 
     (do
-      (check (simple-keyword? tag) "Expected an HTML tag" form)
+      (check (simple-symbol? tag) "Expected an HTML tag" form)
       (let [parts (mapv #(tag-info % form) (str/split (name tag) #">" -1))
             attrs (when (attributes? (first body)) (first body))]
         (tags parts attrs (if attrs (rest body) body) form)))))
@@ -315,15 +312,16 @@ text. Other elements can mix text and child elements.
     :else (markup/escape-text (scalar x))))
 
 (defn render [forms]
-  (let [doctype? (and (vector? (first forms)) (= :!DOCTYPE (ffirst forms)))]
+  (let [doctype? (and (vector? (first forms)) (= '!DOCTYPE (ffirst forms)))]
     (when doctype?
-      (check (= [:!DOCTYPE 'html] (first forms)) "Expected <!DOCTYPE html>" (first forms)))
+      (check (= '[!DOCTYPE html] (first forms)) "Expected <!DOCTYPE html>" (first forms)))
     (str (when doctype? (str (markup/doctype (first forms)) "\n"))
          (str/join "\n" (map child (if doctype? (rest forms) forms))) "\n")))
 
 {:id :html
  :comment "<!--" :comment-end "-->"
- :readers {:tokens tokens :token read-token :child-language child-language}
+ :readers {:tokens tokens :symbol-pattern #"[\w.#>\-]+"
+           :child-language child-language}
  :fragment render
  :prepare (fn [forms _] [forms])
  :valid-module? seq

@@ -16,17 +16,18 @@ at the top of `policy.mobileconfig.clo`.
 
 ## Document
 
-Write the XML declaration, Apple public DOCTYPE and versioned root in order.
+Use symbols for the XML declaration, Apple public DOCTYPE and versioned
+root. Keep attribute names as keywords.
 Clothe checks these against the form emitted by `plutil -convert xml1`.
 The root holds one value.
 
 ```clojure input
 ;; input
-[:?xml {:version "1.0" :encoding "UTF-8"}]
-[:!DOCTYPE plist PUBLIC
+[?xml {:version "1.0" :encoding "UTF-8"}]
+[!DOCTYPE plist PUBLIC
  "-//Apple//DTD PLIST 1.0//EN"
  "http://www.apple.com/DTDs/PropertyList-1.0.dtd"]
-[:plist {:version "1.0"}
+[plist {:version "1.0"}
  {:CFBundleName "Pen & Paper"
   :LSUIElement true}]
 ```
@@ -55,8 +56,8 @@ The root holds one value.
             [clothe.syntax :refer [check]]
             [clojure.string :as str]))
 
-(def declaration [:?xml {:version "1.0" :encoding "UTF-8"}])
-(def doctype [:!DOCTYPE 'plist 'PUBLIC
+(def declaration '[?xml {:version "1.0" :encoding "UTF-8"}])
+(def doctype '[!DOCTYPE plist PUBLIC
               "-//Apple//DTD PLIST 1.0//EN"
               "http://www.apple.com/DTDs/PropertyList-1.0.dtd"])
 
@@ -65,7 +66,7 @@ The root holds one value.
 (defn document [[xml dtd root :as forms]]
   (check (and (vector? xml) (= xml declaration)) "Expected XML 1.0 with UTF-8 encoding" xml)
   (check (and (vector? dtd) (= dtd doctype)) "Expected Apple's plist 1.0 DOCTYPE" dtd)
-  (check (and (vector? root) (= 3 (count root)) (= :plist (first root))
+  (check (and (vector? root) (= 3 (count root)) (= 'plist (first root))
               (= {:version "1.0"} (second root)))
          "Expected a plist 1.0 root with one value" root)
   (check (= 3 (count forms)) "Unexpected form after plist" (nth forms 3 nil))
@@ -137,7 +138,7 @@ after it so a rebuild can recognize its own output.
         :readers {:token (fn [text loc]
                            (if (re-matches #":[A-Za-z_][\w.-]*" text)
                              (keyword (subs text 1))
-                             (markup/read-token text loc)))}
+                             (reader/fail loc (str "Unexpected token " text))))}
         :fragment document
         :prepare (fn [forms _] [forms])
         :valid-module? seq

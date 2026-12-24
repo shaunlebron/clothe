@@ -124,7 +124,7 @@ an array of two pointers. `(> float [2] *)` points to an array of two floats.
 
 [HTML](lang/html.md) uses Hiccup vectors. Huff2 inspired its tag shorthand
 and attribute handling. The surrounding tag gives a child its language.
-For example, `[:.note]` in HTML makes a div with a class. Inside `style`
+For example, `[.note]` in HTML makes a div with a class. Inside `style`
 it names a CSS rule. The reader must know the language before it encounters
 a JavaScript array hole or an object with shorthand properties.
 

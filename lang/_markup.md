@@ -7,14 +7,7 @@ and strings are quoted identifiers.
 ```clojure implementation
 ;; implementation
 (ns clothe.markup
-  (:require [clothe.reader :as reader]
-            [clojure.string :as str]))
-
-(defn read-token [text loc]
-  (case text
-    ":?xml" :?xml
-    ":!DOCTYPE" :!DOCTYPE
-    (reader/fail loc (str "Unexpected token " text))))
+  (:require [clojure.string :as str]))
 
 (defn escape-text [text]
   (str/escape text {\& "&amp;" \< "&lt;" \> "&gt;" \" "&quot;" \return "&#13;"}))
@@ -26,7 +19,7 @@ and strings are quoted identifiers.
   ([form] (opening form attribute))
   ([[tag attrs] render-attribute]
    (str "<" (name tag) (apply str (map render-attribute attrs))
-        (when (= tag :?xml) "?") ">")))
+        (when (= tag '?xml) "?") ">")))
 
 (defn doctype [[_ & parts]]
   (str "<!DOCTYPE "
