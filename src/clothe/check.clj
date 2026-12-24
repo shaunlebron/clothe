@@ -118,7 +118,7 @@
         choose (some (fn [{:keys [role text]}]
                        (when (and (= role "input") (re-find #"\(defn choose[: ]" text)) text))
                      (spec/blocks (file "DESIGN.md")))
-        latitude "(defn flex-latitude: real [y: real, blend: real]
+        latitude "(defn blend-latitude: real [y: real, blend: real]
                     (#?(:c const :swift let) lat: real (atan (sinh y)))
                     (mix lat y (max blend 0.0)))"]
     (assert choose)
@@ -145,7 +145,7 @@
                         main)))
     (apply p/shell {:shutdown p/destroy} (concat command [(str source) "-o" (str exe)]))
     (p/shell {:shutdown p/destroy} (str exe))
-    (println "Verified" (name id) "loops, reader conditionals and flex-latitude")))
+    (println "Verified" (name id) "loops, reader conditionals and blend-latitude")))
 
 (defn host-tests-fragments [dir]
   (host-test dir :c
@@ -160,7 +160,7 @@
     "int main(void) {
          return width() != 7 || calls != 1 || choose(2) != 4 || choose(-2) != 2 || sum_squares(4) != 14 ||
                 loop_total() != 17 || sum_squares(-1) != 0 || positive_root(-1) != 0 ||
-                fabs(flex_latitude(1, 0.5) - (atan(sinh(1.0)) + 1)/2) > 1e-12;
+                fabs(blend_latitude(1, 0.5) - (atan(sinh(1.0)) + 1)/2) > 1e-12;
      }"
     ["clang" "-std=c11" "-Wall" "-Werror"])
   (host-test dir :swift
@@ -176,7 +176,7 @@
      precondition(choose(x: 2) == 4 && choose(x: -2) == 2)
      precondition(loop_total() == 17)
      precondition(sum_squares(n: 4) == 14 && sum_squares(n: -1) == 0 && positive_root(x: -1) == 0)
-     precondition(abs(flex_latitude(y: 1, blend: 0.5) - (atan(sinh(1.0)) + 1)/2) < 1e-12)"
+     precondition(abs(blend_latitude(y: 1, blend: 0.5) - (atan(sinh(1.0)) + 1)/2) < 1e-12)"
     ["swiftc" "-warnings-as-errors" "-module-cache-path" (str (fs/path dir "cache"))]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
