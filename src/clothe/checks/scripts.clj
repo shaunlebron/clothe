@@ -79,6 +79,8 @@
     (assert (= (get-in xs [#[1:] #[::-1]]) [4 3 2 1]))
     (assert (= (get xs #[(inc 0) : (- stop 1)]) [1 2]))
     (assert (= (get xs #[:]) xs))
+    (def lookup {(tuple 1) 42})
+    (assert (= (get lookup #[1,]) 42))
     (set! xs #[1:4] [7])
     (assert (= xs [0 7 4]))
     (assert (= (for :list [(get xs #[:]) [[1 2] [3 4]]] (sum xs)) [3 7]))
@@ -194,6 +196,10 @@
     (doseq [[index expected] [["1:4" "1:4"] [":4" ":4"] ["1:" "1:"] [":" ":"]
                               ["::" "::"] ["::-1" "::-1"] ["lo:hi:step-size" "lo:hi:step_size"]
                               [":end" ":end"] ["1:4 : 0" "1:4, :, 0"]
+                              ["i," "i,"] ["1:4, :" "1:4, :"] ["i,j," "i, j,"]
+                              [":, (inc i)" ":, (i + 1)"] [": (inc i)" ":(i + 1)"]
+                              ["(inc i) :, : (inc j)" "(i + 1):, :(j + 1)"]
+                              ["(f a, b), :" "f(a, b), :"] ["(get ys #[i,]), j" "ys[i,], j"]
                               ["\"a:b\"" "\"a:b\""] [": (count xs)" ":len(xs)"]]]
       (assert (= (str "xs[" expected "]\n") (emit (str "(get xs #[" index "])"))) index))
     (assert (= "xs[\"end\"]\n" (emit "(get xs :end)")))
@@ -203,6 +209,7 @@
     (assert (= "(f() * x)\n" (emit "(*(f) x)")))
     (doseq [code ["(f #&(x))" "(f (py/spread xs))" "(f (py/kwargs opts))" "#*"
                   "(get x #[])" "(get x #[1:2:3:4])" "(get x #[:::])" "(def x #[1:2])"
+                  "(get x #[,])" "(get x #[,i])" "(get x #[i,,j])"
                   "(for :dict [x xs] x x)" "(for :dict [x xs] {})"
                   "(for :dict [x xs] {x 1 y 2})" "(for :dict [x xs] {**x})"
                   "(for :dict [x xs] *x)" "(for :list [x xs] **x)"

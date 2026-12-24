@@ -166,7 +166,8 @@ declarations take the initializer directly after the type.
     (visit (get values i))))
 ```
 
-Omit the comma before `]`. Commas count as whitespace in the reader.
+Omit the comma before `]` in declarations. Commas count as whitespace
+except at the top level of Python subscripts such as `#[:, (inc i)]`.
 
 ## Clothe type markers
 

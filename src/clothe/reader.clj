@@ -23,7 +23,7 @@
 ;; Only an attached name opens a generic. Leave <, <= and << as operators.
 ;; The last alternative catches stray characters at their origin.
 (defn token-pattern [atom-pattern]
-  (re-pattern (str #"[\s,]+|;[^\r\n]*|[@L]\"(?:[^\"\\]++|\\.)*+\"|\"" string-part
+  (re-pattern (str #"\s+|,|;[^\r\n]*|[@L]\"(?:[^\"\\]++|\\.)*+\"|\"" string-part
                    #"|#\?@?\(|##?\(|#\*\*?|#&|#\[|(?<generic><)(?=[A-Za-z_])|[()\[\]{}^]|" atom-pattern "|.")))
 
 ;; Split adjacent closers in <A <B C>>. Inside ordinary lists, > remains
@@ -47,7 +47,8 @@
                 (while (.find breaks)
                   (vswap! row inc)
                   (vreset! line-start (+ start (.end breaks))))))
-            (if (and (not= mode :string) (re-find #"^[\s,;]" text))
+            (if (and (not= mode :string)
+                     (or (re-find #"^[\s;]" text) (and (= text ",") (not= mode :commas))))
               (recur)
               [(if (and (= text "<") (.group tokens "generic")) :generic text)
                (assoc loc :end-row @row :end-col (inc (- (.end tokens) @line-start)))])))))))
@@ -212,11 +213,14 @@
                 (conj items (form kind token read-atom))))
             (group [kind open start]
               (let [close (closing open)
-                    read-atom (get-in (language kind) [:readers :group-atoms open])]
+                    read-atom (get-in (language kind) [:readers :group-atoms open])
+                    comma (get-in (language kind) [:readers :group-commas open])
+                    mode (if comma :commas (= open :generic))]
                 (loop [items []]
-                  (let [[text loc :as token] (next-token (= open :generic))]
+                  (let [[text loc :as token] (next-token mode)]
                     (cond
                       (nil? token) (fail start (str "Unclosed " (if (= open :generic) "<" open) ", expected " close))
+                      (= text ",") (recur (conj items comma))
                       (= text close) (collection-value (language kind) open
                                                        (read-items (language kind) items) (span start loc))
                       (#{")" "]" "}"} text) (fail loc (str "Expected " close ", got " text))

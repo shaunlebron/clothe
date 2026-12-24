@@ -1378,9 +1378,9 @@ int main(void) {
       (assert (fails? #(read-forms old kind)) [kind old])))
   (doseq [kind [:py :js :lua]]
     (assert (fails? #(read-forms "(f : x)" kind)) kind))
-  (let [source "#?(:c (declare x : int) :py (get xs #[: 1:4 :]))"]
+  (let [source "#?(:c (declare x : int,) :py (get xs #[:, (inc i), :]))"]
     (assert (= "int x;\n" (compiler/compile-source (compiler/dialect :c) source)))
-    (assert (= "xs[:, 1:4, :]\n" (compiler/compile-source (compiler/dialect :py) source))))
+    (assert (= "xs[:, (i + 1), :]\n" (compiler/compile-source (compiler/dialect :py) source))))
   (doseq [kind [:c :cpp :m :mm :h]]
     (assert (= '[(deref p) (addr row) **] (read-forms "*p &row **" kind)))
     (assert (= '[(deref (find-ptr x)) (addr (get xs i)) (deref (deref p))]

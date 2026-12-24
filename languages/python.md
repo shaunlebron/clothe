@@ -115,7 +115,9 @@ def read_text(path, encoding="utf-8"):
 
 Use native zero-based indices. Inside `#[...]`, write a slice as one
 token, omitting any bound. The stop is exclusive. Separate dimensions
-with spaces. For a computed bound, use a standalone colon between forms.
+with spaces or commas. For a computed bound, use a standalone colon
+between forms. Use a comma to separate a full slice from a computed
+index. A trailing comma keeps a single index in a tuple.
 Outside `#[...]`, `:end` is still a keyword. The older `py/slice` form
 uses `nil` for an omitted endpoint.
 
@@ -126,6 +128,9 @@ uses `nil` for an omitted endpoint.
 (def middle (get xs #[(inc i) : (- n 2)]))
 (def block (get matrix #[: 1:4]))
 (def column (get matrix #[: 0]))
+(def prefix-at (get xs #[: (inc i)]))
+(def column-at (get matrix #[:, (inc i)]))
+(def row (get matrix #[i,]))
 (def trimmed (get-in xs [#[1:] #[::2]]))
 (set! xs #[start:stop] values)
 ```
@@ -136,6 +141,9 @@ backwards = xs[::-1]
 middle = xs[(i + 1):(n - 2)]
 block = matrix[:, 1:4]
 column = matrix[:, 0]
+prefix_at = xs[:(i + 1)]
+column_at = matrix[:, (i + 1)]
+row = matrix[i,]
 trimmed = xs[1:][::2]
 xs[start:stop] = values
 ```
@@ -270,7 +278,7 @@ head, *tail = [0, *values]
             (recur more (inc end) bounds)
             {::slice bounds}))))))
 
-(defn read-subscript [_ items loc]
+(defn read-dimensions [items loc]
   (when (empty? items) (reader/fail loc "Expected a subscript"))
   (let [colon? #(= [nil nil] (::slice %))]
     (if (and (some seq? items) (some colon? items))
@@ -280,8 +288,16 @@ head, *tail = [0, *values]
                        (every? colon? (take-nth 2 (rest parts)))
                        (not-any? ::slice (take-nth 2 parts)))
           (reader/fail loc "Expected computed slice bounds separated by colons"))
-        {::subscript [{::slice (take-nth 2 parts)}]})
-      {::subscript items})))
+        [{::slice (take-nth 2 parts)}])
+      items)))
+
+(defn read-subscript [_ items loc]
+  (loop [xs items, dimensions []]
+    (let [[group tail] (split-with #(not= ::comma %) xs)
+          result (into dimensions (read-dimensions (vec group) loc))]
+      (if (next tail)
+        (recur (next tail) result)
+        {::subscript result ::trailing-comma? (boolean (seq tail))}))))
 
 (defn slice-bounds [bounds]
   (str/join ":" (map #(when (some? %) (expr %)) bounds)))
@@ -291,7 +307,8 @@ head, *tail = [0, *values]
     (str owner "[" (s/comma (for [item items]
                               (if-let [bounds (::slice item)]
                                 (slice-bounds bounds)
-                                (expr item)))) "]")
+                                (expr item))))
+         (when (::trailing-comma? step) ",") "]")
     (common/selector owner step)))
 
 (defn slice-text [x start stop & step]
@@ -404,7 +421,8 @@ def dimensions(path):
    :reader-errors {'py/spread "Use *items or #*(expression) to unpack an iterable"
                    'py/kwargs "Use **opts or #**(expression) to unpack a mapping"}
    :readers {:symbol read-symbol "{" read-dict
-             "#[" read-subscript :group-atoms {"#[" read-index}}
+             "#[" read-subscript :group-atoms {"#[" read-index}
+             :group-commas {"#[" ::comma}}
    :literal literal
    :expressions expressions
    :module {'defclass class-text 'import import-module 'defn function-text 'def (partial s/local "")}
