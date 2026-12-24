@@ -169,10 +169,10 @@
      typealias real = Double
      func mix(_ a: real, _ b: real, _ t: real) -> real { a + (b-a)*t }"
     "precondition(width() == 7 && calls == 1)
-     precondition(choose(2) == 4 && choose(-2) == 2)
+     precondition(choose(x: 2) == 4 && choose(x: -2) == 2)
      precondition(loop_total() == 17)
-     precondition(sum_squares(4) == 14 && sum_squares(-1) == 0 && positive_root(-1) == 0)
-     precondition(abs(flex_latitude(1, 0.5) - (atan(sinh(1.0)) + 1)/2) < 1e-12)"
+     precondition(sum_squares(n: 4) == 14 && sum_squares(n: -1) == 0 && positive_root(x: -1) == 0)
+     precondition(abs(flex_latitude(y: 1, blend: 0.5) - (atan(sinh(1.0)) + 1)/2) < 1e-12)"
     ["swiftc" "-warnings-as-errors" "-module-cache-path" (str (fs/path dir "cache"))]))
 
 ;;——————————————————————————————————————————————————————————————————————————————
@@ -1348,7 +1348,7 @@ int main(void) {
     (doseq [[kind dialect] (assoc compiler/dialects :swift swift)]
       (let [form (case kind
                    (:java :cs) "(defclass Foo (Run: void []\n ;; inside\n (work)))"
-                   :swift "(defn f [] -> Int\n ;; inside\n 1)"
+                   :swift "(defn f: Int []\n ;; inside\n 1)"
                    (:js :lua :py) "(defn f []\n ;; inside\n 1)"
                    "(defn f: int []\n ;; inside\n 1)")
             code (compiler/compile-source dialect (str ";; head\r\n" form " ; tail\n;; end"))]
@@ -2339,8 +2339,8 @@ int main(void) {
                    "(objc/interface Pair: NSObject [a: int, b: int])")
     (equivalent :swift "(defstruct Pair [:var x y: Int, a b: Float])"
                        "(defstruct Pair [^:var x: Int, ^:var y: Int, a: Float, b: Float])")
-    (equivalent :swift "(defn f [x y: Int, :by z: Int] -> Int (+ x y z))"
-                       "(defn f [x: Int, y: Int, :by z: Int] -> Int (+ x y z))")
+    (equivalent :swift "(defn f: Int [x y: Int, :by z: Int] (+ x y z))"
+                       "(defn f: Int [x: Int, y: Int, :by z: Int] (+ x y z))")
     (equivalent :swift "(defn f [] (var a b: int))"
                        "(defn f [] (var a: int) (var b: int))")
     (doseq [[kind source] [[:c "(defn f: void [a a: int] (return))"]

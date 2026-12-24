@@ -12,10 +12,10 @@
      (Cross :titleHalf 1.875 :titleY 7.9375 :beamHalf 3.75 :beamY 5.75
             :footHalf 1.875 :footLeftY 3.53125 :footRightY 2.21875 :footThick 1.06)]
 
-  (:static at [height: CGFloat] -> Cross
+  (:static at: Cross [height: CGFloat]
     (let x (min (max (/ (log (/ height 16)) (log (/ 96 16))) 0) 1))
     (let t (* x x (- 3 (* 2 x))))
-    (let mix (fn [a: CGFloat, b: CGFloat] -> CGFloat
+    (let mix (fn: CGFloat [a: CGFloat, b: CGFloat]
                (+ a (* (- b a) t))))
     (let s small)
     (let l large)
@@ -26,7 +26,7 @@
 
   (prop width: CGFloat (* 2 beamHalf))
 
-  (path [] -> NSBezierPath
+  (path: NSBezierPath []
     (let mid beamHalf)
     (let h (/ footThick 2))
     (let path (NSBezierPath))
@@ -41,7 +41,7 @@
     path))
 
 (defclass Backdrop: NSView
-  [:var drawContent: (fn [CGContext] -> Void) = (fn [_] (return))]
+  [:var drawContent: (fn: Void [CGContext]) = (fn [_] (return))]
 
   @objc (:override draw [_ dirtyRect: NSRect]
     (guard :let [ctx NSGraphicsContext.current?.cgContext] :else (return))

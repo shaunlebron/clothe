@@ -157,14 +157,14 @@ let ids: Set<Int> = Set<Int>()
 
 (declare swift-type parameter-type)
 
-(defn function-type [[_ signature arrow result & extra :as form] parameter?]
+(defn function-type [[_ marker result signature & extra :as form] parameter?]
   (let [params (when (vector? signature) signature)
         attrs (concat (::attributes (meta form)) (::attributes (meta signature)))
         [args effects] (split-with (complement keyword?) params)
         names (map attribute attrs)]
-    (require-form (and params (= arrow '->) result (empty? extra) (not-any? #{'->} params)
+    (require-form (and params (= marker :clothe/type) result (empty? extra) (not-any? #{'->} params)
                        (contains? #{[] [:async] [:throws] [:async :throws]} (vec effects)))
-                  "Expected (fn [types ...] -> result)" form)
+                  "Expected (fn: result [types ...])" form)
     (when (some #{"@escaping" "@autoclosure"} names)
       (require-form parameter? "Expected a direct closure parameter" form))
     (when (some #{"@autoclosure"} names)
@@ -414,12 +414,12 @@ app?.controllers["main"]?.refresh(1)
 
 Keep external labels before the local parameter name. Put `inout`,
 `borrowing` or `consuming` around a parameter type. Use `fn` for a
-function type. Its attributes prefix the whole function type, and
-`:async` and `:throws` precede `->`.
+function type. Its attributes prefix the whole function type. Place
+`:async` and `:throws` at the end of the parameter vector.
 
 ```clojure input
 ;; input
-(defn register [_ handler: @escaping @Sendable (fn [(inout Int) :async :throws] -> Void)])
+(defn register [_ handler: @escaping @Sendable (fn: Void [(inout Int) :async :throws])])
 ```
 
 ```swift output
@@ -428,8 +428,8 @@ func register(_ handler: @escaping @Sendable (inout Int) async throws -> Void) {
 ```
 
 Sqwift signatures use the parameter name as the default label. Prefix a name with
-`_` to omit its label or a keyword to change it. Put `->` and the result
-type after the parameter vector. Omitting it declares a function without a result.
+`_` to omit its label or a keyword to change it. Put the result type after the
+name of a function, method or protocol requirement. Omit it for no result.
 
 Put `=` and a default expression after one parameter’s type in a function,
 method or initializer. Declare that parameter separately from grouped names.
@@ -437,7 +437,7 @@ Closures and protocol requirements cannot declare defaults.
 
 ```clojure input
 ;; input
-(defn square [_ x: Int = 2] -> Int (* x x))
+(defn square: Int [_ x: Int = 2] (* x x))
 ```
 
 ```swift output
@@ -447,7 +447,7 @@ func square(_ x: Int = 2) -> Int {
 }
 ```
 
-Clothe's existing result-first signatures keep their positional arguments.
+A parameter without an explicit label uses its name at the call site.
 
 ```clojure input
 ;; input
@@ -456,22 +456,16 @@ Clothe's existing result-first signatures keep their positional arguments.
 
 ```swift output
 // output
-func twice(_ x: Int) -> Int {
+func twice(x: Int) -> Int {
   return (x + x)
 }
 ```
 
 ```clojure implementation
 ;; implementation
-(defn split-result [forms]
-  (if (= '-> (first forms))
-    (do (require-form (second forms) "Expected a result type after ->" *form*)
-        [(swift-type (second forms)) (nnext forms)])
-    [nil forms]))
-
 (defn parameters [params context]
   (require-form (vector? params) "Expected a Swift signature vector" params)
-  (require-form (not-any? #{'->} params) "Put -> after the parameter vector" params)
+  (require-form (not-any? #{'->} params) "Unexpected -> in Swift parameters" params)
   (loop [[x & more :as xs] (seq params), args []]
     (if (empty? xs)
       args
@@ -489,30 +483,35 @@ func twice(_ x: Int) -> Int {
                             (str prefix (identifier local) ": " (parameter-type t)
                                  (when default? (str " = " (expr (second tail))))))))))))
 
-(defn function [f params & forms]
-  (if (= params :clothe/type)
-    (apply common/function f params forms)
-    (let [args (parameters params :function)
-          [result forms] (split-result forms)]
-      (str "func " (identifier f) "(" (str/join ", " args) ")"
-           (when result (str " -> " result)) " "
-           (if (and (empty? forms) (nil? result)) "{}"
-             (braces (body forms (not (contains? #{nil "Void" "()"} result)))))))))
+(defn function [protocol? f & items]
+  (let [typed? (= :clothe/type (first items))
+        result (when typed? (swift-type (second items)))
+        [params & forms] (if typed? (nnext items) items)
+        args (parameters params (if protocol? :protocol :function))]
+    (require-form (not= '-> (first forms)) "Put the result type after the function name" *form*)
+    (require-form (or (not protocol?) (empty? forms)) "Protocol requirements have no body" *form*)
+    (str "func " (identifier f) "(" (str/join ", " args) ")"
+         (when result (str " -> " result))
+         (when-not protocol?
+           (str " " (if (and (empty? forms) (nil? result)) "{}"
+                      (braces (body forms (not (contains? #{nil "Void" "()"} result))))))))))
 ```
 
 ## Closures and overloads
 
-Each signature of an overload produces its own Swift function. Closure
+Write one `defn` per overload. Anonymous closures and function types put
+the result type on `fn`, before any captures and parameters. Closure
 parameters have no external labels. Swift supplies the positional names
 `$0`, `$1` and so on for shorthand closures. A single expression
-can return implicitly. Use `return` or a declared `->` result for a closure
+can return implicitly. Use `return` or an explicit result type for a closure
 with several statements.
 
 ```clojure input
 ;; input
-(defn answer ([] -> Int 42) ([_ text: String] -> String text))
+(defn answer: Int [] 42)
+(defn answer: String [_ text: String] text)
 (def doubled (numbers.map #(* % 2)))
-(def addOne (fn [x: Int] -> Int (+ x 1)))
+(def addOne (fn: Int [x: Int] (+ x 1)))
 ```
 
 ```swift output
@@ -547,14 +546,6 @@ non-owning capture. Keep `[]` for a closure with no parameters.
 
 ```clojure implementation
 ;; implementation
-(defn functions [id params & forms]
-  (if (seq? params)
-    (str/join "\n\n"
-      (for [overload (cons params forms)]
-        (do (require-form (and (seq? overload) (vector? (first overload))) "Expected a signature and body" overload)
-            (apply function id overload))))
-    (apply function id params forms)))
-
 (defn read-token [s loc]
   (cond
     (re-matches #"(?:\\\.[A-Za-z_][\w.]*|%(?:[1-9]\d*)?(?:\.\w+)*|[@~][A-Za-z_][\w-]*)" s)
@@ -577,11 +568,9 @@ non-owning capture. Keep `[]` for a closure with no parameters.
       (str (name mode) " " (identifier id)))
     (identifier entry)))
 
-(defn emit-closure [captures params forms]
-  (let [[result forms] (split-result forms)
-        typed? (or result (some keyword? params) (some #{'->} params))
+(defn emit-closure [result captures params forms]
+  (let [typed? (or result (some keyword? params) (some #{'->} params))
         args (if typed? (parameters params :closure) (map identifier params))
-        _ (require-form (seq forms) "Expected a closure body" *form*)
         names (str/join ", " args)
         header (str (when (seq captures) (str "[" (str/join ", " (map capture captures)) "] "))
                     (if typed? (str "(" names ")") names)
@@ -597,12 +586,16 @@ non-owning capture. Keep `[]` for a closure with no parameters.
         (str "{" prefix (subs (braces lines) 1))
         (str "{" prefix " " lines " }")))))
 
-(defn closure [head & tail]
-  (let [[captures params & forms] (if (= :captures head) tail (list* nil head tail))]
+(defn closure [& items]
+  (let [typed? (= :clothe/type (first items))
+        result (when typed? (swift-type (second items)))
+        [head & tail :as signature] (if typed? (nnext items) items)
+        [captures params & forms] (if (= :captures head) tail (cons nil signature))]
     (when (= :captures head)
       (require-form (and (vector? captures) (seq captures)) "Expected a nonempty capture vector" *form*))
     (require-form (and (vector? params) (seq forms)) "Expected closure parameters and body" *form*)
-    (emit-closure captures params forms)))
+    (require-form (not= '-> (first forms)) "Put the result type on fn" *form*)
+    (emit-closure result captures params forms)))
 ```
 
 ## Structs, classes and enums
@@ -675,8 +668,8 @@ enum Mode: String {
 ;; input
 (defstruct Cross: Equatable [beamHalf beamY: CGFloat]
   (prop width: CGFloat (* 2 beamHalf))
-  (scaledWidth [:by factor: CGFloat] -> CGFloat (* width factor))
-  (:static at [height: CGFloat] -> Cross
+  (scaledWidth: CGFloat [:by factor: CGFloat] (* width factor))
+  (:static at: Cross [height: CGFloat]
     (Cross :beamHalf (/ height 4) :beamY (/ height 2))))
 ```
 
@@ -802,14 +795,7 @@ struct Cross: Equatable {
            (let [args (parameters x (if protocol? :protocol :function))]
              (require-form (not= '-> sep) "Initializer has no result annotation" form)
              (str head "(" (str/join ", " args) ")" (when-not protocol? (str " " (block (nnext form))))))
-           protocol?
-           (let [args (parameters x :protocol)
-                 [result body] (split-result (nnext form))]
-             (require-form (empty? body) "Protocol requirements have no body" form)
-             (str "func " (identifier head) "(" (str/join ", " args) ")" (when result (str " -> " result))))
-           :else
-           (do (require-form (vector? x) "Expected a method signature" form)
-               (apply function form))))))
+           :else (apply function protocol? form)))))
 
 (defn member [protocol? form]
   (if (and (seq? form) (#{'pp/when 'pp/if} (first form)))
@@ -1022,7 +1008,7 @@ Combine flags with `and`, `or` and `not`. Swift also accepts `os`, `arch`,
 ;; input
 ##(when (canImport UIKit)
     (import UIKit))
-(defn verbose [] -> Bool
+(defn verbose: Bool []
   ##(if (or DEBUG (targetEnvironment simulator))
       true
       false))
@@ -1050,7 +1036,7 @@ Top-level Swift code may mix declarations and statements. Compile a file with
 Write `@objc (:override draw [_ rect: NSRect] ...)` for an attributed method. Use `@(name args...)`
 for attributes with arguments. The reader attaches consecutive attributes
 to the next form in source order.
-For example, `@(available iOS 17.0 *) @discardableResult (defn start [] -> Bool true)`
+For example, `@(available iOS 17.0 *) @discardableResult (defn start: Bool [] true)`
 emits both attributes before the function. The target Swift compiler checks availability, types and overloads.
 
 A simple expression `if` emits a ternary. Conditional queries work in
@@ -1133,15 +1119,13 @@ if ready {
           'def (declaration (partial single-binding :def))
           'swift* raw
           'deftypealias (declaration alias-decl)
-          'defn (declaration functions)
+          'defn (declaration (partial function false))
           'defstruct (declaration (partial container 'struct))
           'defclass (declaration (partial container 'class))
           'defenum (declaration (partial container 'enum))
           'defprotocol (declaration (partial container 'protocol))
           'defactor (declaration (partial container 'actor))
           'extension (declaration (partial container 'extension))}
- :signature (fn [f result args] (str "func " f "(" args ") -> " result))
- :parameter (fn [x t] (str "_ " x ": " t))
  :local (fn [kind x t value] (str (name kind) " " x ": " t (when value (str " = " value))))
 
  :expressions (merge common/expressions access

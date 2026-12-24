@@ -359,7 +359,9 @@ Neither test needs a Sqwift checkout.
 [Swift](languages/swift.md) remains a fragment target. Its own signature
 vectors use Swift argument labels, and a bare binding defaults to `let`.
 Use `var` for mutable Swift locals, `:var` for mutable fields, `(tuple ...)` for tuple types and
-`@objc` or `@(name args...)` before an attributed declaration. Shared result-first signatures
-retain positional arguments and explicit types for calculated locals.
+`@objc` or `@(name args...)` before an attributed declaration. Write the result type
+after a named function or method. Each overload gets its own declaration.
+Prefix a parameter with `_` for a positional argument. Anonymous closures
+and function types put the result type on `fn`, as in `(fn: Bool [Int])`.
 Swift reads a `stride` bound once. C reads the loop bound on each iteration.
 Keep shared loop bounds stable.
