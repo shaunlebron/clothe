@@ -303,6 +303,8 @@
 ;; Function signatures
 ;;——————————————————————————————————————————————————————————————————————————————
 
+(def ^:dynamic *auto-arg-labels?* true)
+
 (defn parameters [params context]
   (require-form (vector? params) "Expected a Swift signature vector" params)
   (require-form (not-any? #{'->} params) "Unexpected -> in Swift parameters" params)
@@ -319,8 +321,14 @@
           (require-form (and (= context :function) (not (next names)) (next tail))
                         "Expected a default value on one function parameter" params))
         (recur (if default? (nnext tail) tail)
-               (into args (for [local names]
-                            (str prefix (identifier local) ": " (parameter-type t)
+               (into args (for [local names
+                               :let [id (identifier local)
+                                     external (cond
+                                                (= context :closure) nil
+                                                (and (not *auto-arg-labels?*) (= prefix (str id " "))) nil
+                                                prefix prefix
+                                                (not *auto-arg-labels?*) "_ ")]]
+                            (str external id ": " (parameter-type t)
                                  (when default? (str " = " (expr (second tail))))))))))))
 
 (defn function [protocol? f & items]
@@ -734,6 +742,16 @@
  :types '{void "Void" int "Int" double "Double" float "Float" bool "Bool"}
  :metadata metadata
  :fragment fragment
+ :check-options (fn [opts]
+                  (require-form (or (empty? opts)
+                                    (and (= #{:auto-arg-labels?} (set (keys opts)))
+                                         (boolean? (:auto-arg-labels? opts))))
+                                "Expected a boolean :auto-arg-labels? option" opts))
+ :prepare (fn [forms _] forms)
+ :valid-module? seq
+ :definition (fn [ctx form]
+               (binding [*auto-arg-labels?* (get-in ctx [:options :dialect-options :auto-arg-labels?] true)]
+                 (str (top form) "\n")))
  :module {'pp/if module-directive 'pp/when module-directive
           'import (fn [id] (str "import " (variable id)))
           'def (declaration (partial single-binding :def))

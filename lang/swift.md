@@ -1,6 +1,6 @@
-# Swift fragments
+# Swift
 
-Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signatures and structs. It supports standalone fragments only.
+Swift uses [shared expressions](_common.md) with Sqwift syntax for calls, signatures and structs. Use `#clothe {:langs [:swift]}` for a module or run `bb compile swift example.swift.clo` for a fragment.
 
 ## Table of Contents
 
@@ -145,7 +145,7 @@ func square(_ x: Int = 2) -> Int {
 }
 ```
 
-A parameter without an explicit label uses its name at the call site.
+By default a parameter without an explicit label uses its name at the call site.
 
 ```clojure input
 ;; input
@@ -158,6 +158,12 @@ func twice(x: Int) -> Int {
   return (x + x)
 }
 ```
+
+To omit argument labels by default, start a module with
+`#clothe {:langs [:swift] :opts {:swift {:auto-arg-labels? false}}}`.
+This applies to functions, methods, initializers and protocol requirements.
+Explicit labels take precedence. Write `:x x: Int` to keep the label `x`.
+Closures and calls are unchanged.
 
 ## Closures and overloads
 

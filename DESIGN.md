@@ -28,7 +28,7 @@ path load the sibling `.clj` file.
 | Family | Dialects and output IDs |
 | --- | --- |
 | Native | [C](lang/c.md) `:c`, [C++](lang/cpp.md) `:cpp`, [headers](lang/header.md) `:h` |
-| Apple | [Objective-C](lang/objc.md) `:m`, [Objective-C++](lang/objcpp.md) `:mm`, [Swift](lang/swift.md) (fragment only) |
+| Apple | [Objective-C](lang/objc.md) `:m`, [Objective-C++](lang/objcpp.md) `:mm`, [Swift](lang/swift.md) `:swift` |
 | Shaders | [GLSL](lang/glsl.md) `:glsl`, [Metal](lang/metal.md) `:metal` |
 | Managed | [Java](lang/java.md) `:java`, [C#](lang/csharp.md) `:cs` |
 | Scripts | [JavaScript](lang/javascript.md) `:js`, [Lua](lang/lua.md) `:lua`, [Python](lang/python.md) `:py` |
@@ -37,10 +37,39 @@ path load the sibling `.clj` file.
 
 ## Compile a module or project
 
-A module starts with `ns`. For one output, include its extension in both
-the filename and namespace, as in `count.h.clo` and `count.h`. For multiple
-outputs, omit the target extension from both. Each output reads the same
+A module starts with `ns` or a `#clothe` header. For one output, include
+its extension in the filename and any namespace, as in `count.h.clo` and
+`count.h`. For multiple outputs, omit the target extension from both. Each output reads the same
 body. Use `#?` to select one form and `#?@` to splice a vector of forms.
+
+An output can accept its own options under its output key. For example,
+`(ns meter {:outputs [:swift :java] :swift {:auto-arg-labels? false}})` omits
+implicit Swift argument labels. Only the Swift emitter sees this setting.
+See [Swift signatures](lang/swift.md#function-signatures).
+
+A `#clothe` header uses an EDN map. List the output IDs in `:langs`.
+Each optional `:subs` entry maps a qualified name or call pattern to a
+vector with one replacement per language, in the same order. Put per-language
+settings in `:opts`. See [header formatting](FORMATTING.md#clothe-file-headers).
+
+```clojure
+#clothe
+{:langs [                :swift :java]
+ :subs  #:sj {bool      [Bool   boolean]
+              :mutable  [:var   nil]}
+ :opts  {:swift {:auto-arg-labels? false}}}
+
+(defclass Flag
+  [:sj/mutable active: sj/bool = false]
+  (setActive: void [value: sj/bool] (set! active value)))
+```
+
+A symbol maps to another symbol. A keyword maps to a keyword or to `nil`
+to omit it. A call pattern binds distinct names and uses each argument
+once in order. For example, `(sj/eq a b)` can map to
+`[(= a b) (call a .equals b)]`. Qualify the head of a call explicitly.
+An EDN namespaced map only qualifies symbol and keyword keys.
+Replacements do not trigger further substitutions.
 
 Save this as `scale.clo`. Only the header gets the two modifiers.
 
@@ -121,7 +150,7 @@ storage. The clause emits no code and grants no access.
 ## Reader forms
 
 [The reader](src/clothe/reader.clj) handles tokens, source locations, ordinary collections
-and conditional branches. It reads the namespace first to find the outputs.
+and conditional branches. It reads the module header first to find the outputs.
 While reading a body, each `#?` or `#?@` branch temporarily switches to the
 language named by its key.
 

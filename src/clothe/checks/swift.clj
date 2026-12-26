@@ -110,6 +110,9 @@
              (str (fs/path dir "cache")) (str source) "-o" (str exe))
     (p/shell {:shutdown p/destroy} (str exe))))
 
+(defn module-code [source]
+  (:code (first (compiler/compile-module (compiler/read-module source) "example.swift.clo" {}))))
+
 (defn check! [dir]
   (let [path (compiler/language-file "swift.md")
         swift (compiler/load-language "swift")
@@ -244,6 +247,26 @@
                      "(defn f [] (draw :at))" "(defstruct X [^:static x: Int])"]]
       (assert (try (compiler/compile-source swift invalid) false
                    (catch clojure.lang.ExceptionInfo _ true)) invalid))
+    (doseq [options ["{:outputs [:java] :swift {:auto-arg-labels? false}}"
+                     "{:outputs [:swift] :swift {:auto-arg-labels? _}}"
+                     "{:outputs [:swift] :swift {:other _}}"
+                     "{:outputs [:swift] :swift _}"]]
+      (assert (try (compiler/read-module (str "(ns example " options ") (defclass X [])")) false
+                   (catch clojure.lang.ExceptionInfo _ true)) options))
+    (doseq [opts ["" " :opts {:swift {:auto-arg-labels? true}}"]]
+      (assert (str/includes? (module-code (str "#clothe {:langs [:swift]" opts "} (defn f [x: int])"))
+                             "func f(x: Int)")))
+    (compile-and-run! dir "labels"
+      (module-code
+        "#clothe {:langs [:swift] :opts {:swift {:auto-arg-labels? false}}}
+         (defprotocol Scaler (scale: Int [x: Int, :by factor: Int]))
+         (defclass Offset: Scaler [base: Int]
+           (init [value: Int = 1] (set! self.base value))
+           (scale: Int [x: Int, :by factor: Int] (* (+ base x) factor)))
+         (defn sum: Int [x y: Int, _ z: Int, :extra extra: Int] (+ (+ x y) (+ z extra)))
+         (def add (fn [x: Int] (sum x 1 2 :extra 3)))
+         (def offset (Offset 2))
+         (precondition (= (offset.scale (add 1) :by 2) 18))"))
     (compile-and-run! dir "properties"
       (str (compiler/compile-source swift
              "(defprotocol Sized (swift/prop size: Int :get :set))

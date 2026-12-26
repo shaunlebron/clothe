@@ -63,7 +63,7 @@
                  "```clojure implementation\n42\n```" "```c output expression\n42\n```"]]
       (spit path bad)
       (assert (fails? #(spec/blocks path)) bad)))
-  (doseq [stem (concat ["DESIGN" "swift"] compiler/language-names)]
+  (doseq [stem (concat ["DESIGN"] compiler/language-names)]
     (let [path (if (= stem "DESIGN") (file "DESIGN.md") (compiler/language-file (str stem ".md")))
           dialect (case stem
                     ("DESIGN" "_common" "_c_types" "_scripts") (compiler/dialect :c)
@@ -334,11 +334,12 @@
                             (:plist :mobileconfig) (plist-source "{:Name \"Example\"}")
                             :html "[!DOCTYPE html] [html [body [script (log 1)]]]"
                             :css "[body {:margin 0}]"
+                            :swift "(defn half-angle: Float [x: Float] (* x 0.5))"
                             (:lua :py :js) "(defn half-angle [x] (* x 0.5))"
                             (:java :cs) "(defclass Camera (HalfAngle: float [x: float] (return (* x 0.5f))))"
                             function)))
         ;; The multi-output fixture above already generated the C-family files.
-        (when (#{:lua :py :js :cs :java :css :html :plist :mobileconfig} kind) (assert (zero? (:exit (compile-file single)))))
+        (when (#{:lua :py :js :cs :java :swift :css :html :plist :mobileconfig} kind) (assert (zero? (:exit (compile-file single)))))
         (let [result (compile-file single)]
           (assert (and (zero? (:exit result)) (empty? (:out result))) (select-keys result [:out :err])))))
     (doseq [ext ["c" "cpp" "m" "mm"]]
@@ -2113,12 +2114,52 @@ int main(void) {
     (doseq [kind [:c :m]]
       (assert (fails? #(emit kind "(defn f: int [] (std::max 1 2))"))))))
 
+(defn substitution-tests []
+  (let [header "#clothe
+                {:langs [                      :swift   :java]
+                 :subs  #:sj {bool            [Bool     boolean]
+                              :mutable        [:var     nil]
+                              (sj/eq a b)     [(= a b)  (call a .equals b)]}
+                 :opts  {:swift {:auto-arg-labels? false}}}"
+        body "(defclass Sample [:sj/mutable active: sj/bool = false]
+                (same: sj/bool [x y: String] (return (sj/eq x y))))"
+        module (compiler/read-module (str header "\n" body))
+        outputs (compiler/compile-module module "Sample.clo" {:standalone true})
+        [swift java] (map :code outputs)]
+    (assert (= ["Sample.swift" "Sample.java"] (map :filename outputs)))
+    (assert (= 7 (:row (meta (first (get-in module [:forms :swift]))))))
+    (assert (str/includes? swift "var active: Bool = false"))
+    (assert (str/includes? swift "func same(_ x: String, _ y: String) -> Bool"))
+    (assert (str/includes? swift "return (x == y)"))
+    (assert (str/includes? java "boolean active = false;"))
+    (assert (str/includes? java "return x.equals(y);"))
+    (assert (fails? #(compiler/read-module (str header " (sj/eq x)")))))
+  (let [source "#clothe
+                {:langs [          :glsl :metal]
+                 :subs  #:m {vec  [vec2  float2]}}
+                (defn unit: m/vec [] (m/vec 1.0))"
+        [glsl metal] (compiler/compile-module (compiler/read-module source) "unit.clo" {})]
+    (assert (str/includes? (:code glsl) "vec2 unit("))
+    (assert (str/includes? (:code metal) "float2 unit(")))
+  (doseq [bad ["{:langs [:java :java]}" "{:langs [:swift] :opts {:java {}}}"
+               "{:langs [:swift] :subs [[m/t Bool]]}"
+               "{:langs [:swift] :subs {m/t Bool}}"
+               "{:langs [:swift :java] :subs {m/t [Bool]}}"
+               "{:langs [:swift] :subs {m/t [Bool boolean]}}"
+               "{:langs [:swift] :subs {m/t [nil]}}"
+               "{:langs [:swift] :subs {:m/k [word]}}"
+               "{:langs [:swift] :subs {bare [Bool]}}"
+               "{:langs [:swift] :subs {(m/f x) [(+ x x)]}}"
+               "{:langs [:swift] :subs {(m/f x y) [(+ y x)]}}"
+               "{:langs [:swift] :subs {m/f [g] (m/f x) [(g x)]}}"]]
+    (assert (fails? #(compiler/read-module (str "#clothe " bad " (defclass X [])"))) bad)))
+
 (defn dialect-tests []
   (let [failure (fn [f] (try (f) nil (catch clojure.lang.ExceptionInfo e e)))
         compile-one (fn [kind body]
                       (let [source (str "(ns example {:outputs [" kind "]}) (defn f: void [] " body ")")]
                         (:code (first (compiler/compile-module (compiler/read-module source) "example.clo" {})))))]
-    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :java :py :lua :js :css :html :plist :mobileconfig} (set (keys compiler/dialects))))
+    (assert (= #{:c :cpp :m :mm :h :metal :glsl :cs :java :swift :py :lua :js :css :html :plist :mobileconfig} (set (keys compiler/dialects))))
     ;; A new output gets its extension and directive syntax from the same language map.
     (let [extra (-> (compiler/dialect :c)
                     (assoc :id :extra)
@@ -2880,6 +2921,7 @@ int main(void) {
   (specifier-tests)
   (member-access-tests)
   (type-boundary-tests)
+  (substitution-tests)
   (dialect-tests)
   (independent-output-tests)
   (shader-composition-tests)

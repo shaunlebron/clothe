@@ -93,7 +93,7 @@
             value (if handler (handler language text loc) (number-value text loc))]
         (when-not value (fail loc (str "Invalid number " text)))
         (with-meta value loc))
-      (re-matches #":[A-Za-z_>-][\w>-]*" text) (keyword (subs text 1))
+      (re-matches #":[A-Za-z_>-][\w>-]*\??" text) (keyword (subs text 1))
       ;; A leading colon marks a keyword. Internal colons belong to the symbol.
       (or (re-matches #"[A-Za-z_.*+!<>=&?-][\w.*+!<>=&?-]*(?::{1,2}[A-Za-z_][\w.?!-]*)*(?:/[A-Za-z_][\w-]*)?" text)
           (= text "/")
@@ -180,7 +180,7 @@
 (defn inherit-spacing [target prefix]
   (vary-meta target merge (select-keys (meta prefix) [::blank-lines])))
 
-(defn read-forms [languages source output]
+(defn read-forms [languages source output & [aliases]]
   (let [scan (scanner source)
         pending (volatile! nil)
         ;; Internal symbols can only be introduced by their reader forms.
@@ -201,6 +201,9 @@
             (form [kind [text loc] & [read-atom]]
               (cond
                 (closing text) (group kind text loc)
+                (contains? aliases text)
+                (let [x (aliases text)]
+                  (if (symbol? x) (with-meta x loc) x))
                 (and (str/starts-with? text "\"") (str/ends-with? text "\\("))
                 (interpolate kind text loc)
                 (get-in (language kind) [:prefixes text])
@@ -251,12 +254,14 @@
                       (recur (str "\"" tail) end
                              (conj parts literal (if (next items) items (first items)))))))))
             (append-form [kind items [text loc blanks :as token] read-atom]
-              (if (#{"#?(" "#?@("} text)
+              (cond
+                (and (contains? aliases text) (nil? (aliases text))) items
+                (#{"#?(" "#?@("} text)
                 (let [selected (select-branch kind text (group kind text loc) loc)]
                   (if (seq selected)
                     (into (append-item items (first selected) blanks) (rest selected))
                     items))
-                (append-item items (form kind token read-atom) blanks)))
+                :else (append-item items (form kind token read-atom) blanks)))
             (group [kind open start]
               (let [close (closing open)
                     read-atom (get-in (language kind) [:readers :group-atoms open])

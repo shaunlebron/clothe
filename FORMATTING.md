@@ -15,6 +15,46 @@ including Babashka and ClojureScript via Squint.
          '[clothe.compiler :as compiler])
 ```
 
+## Clothe file headers
+
+In a `#clothe` header, write `:langs`, `:subs`, then `:opts`. Omit unused
+keys. Without substitutions, use ordinary map formatting.
+
+```clojure
+#clothe {:langs [:glsl :metal]}
+
+#clothe
+{:langs [:swift :java]
+ :opts  {:swift {:auto-arg-labels? false}}}
+```
+
+With substitutions, put `#clothe` on its own line. Use `:langs` as the
+table header. Align each language keyword with the first character of its
+replacements. Start each replacement vector on the same line as its key
+and align the opening brackets. Leave one space between a namespaced map
+prefix and its opening brace.
+
+```clojure
+#clothe
+{:langs [                  :swift      :java]
+ :subs  #:sj {bool        [Bool        boolean]
+              defprotocol [defprotocol definterface]
+              :const      [nil         :final]
+              :var        [:var        nil]}
+ :opts  {:swift {:auto-arg-labels? false}}}
+```
+
+Use the same alignment for call patterns. Qualify the function name
+explicitly, since a namespaced map only qualifies symbol and keyword keys.
+
+```clojure
+#clothe
+{:langs [                   :swift                :java]
+ :subs  {sj/bool           [Bool                  boolean]
+         (sj/eq a b)       [(= a b)               (call a .equals b)]
+         (sj/suffix? s x)  [(call s .hasSuffix x) (call s .endsWith x)]}}
+```
+
 ## Generated code
 
 Use two spaces per indentation level in every target language. The shared

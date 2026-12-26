@@ -2,7 +2,8 @@
   "Shared name checks, control flow and module assembly."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
-            [clothe.reader :as reader]))
+            [clothe.reader :as reader]
+            [clothe.substitutions :as substitutions]))
 
 (defn check [ok message form]
   (when-not ok (throw (ex-info (str message " in " (pr-str form)) {:form form}))))
@@ -48,30 +49,47 @@
         (check (and (#{:reads :writes} access) (name-vector? names))
                "Expected :reads or :writes followed by a vector of unqualified names" entry)))))
 
+(defn module-header [read-forms source]
+  (if-let [[config body] (substitutions/header source)]
+    [config body]
+    (let [[decl] (read-forms source ::reader/header)
+          opts (when (seq? decl) (nth decl 2 nil))]
+      (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
+                  (#{3 4} (count decl)) (map? opts) (contains? opts :outputs))
+             "Expected (ns name {:outputs [...]} ...) with an optional :globals clause" decl)
+      (when (= 4 (count decl)) (check-globals (last decl)))
+      [{:langs (:outputs opts) :opts (dissoc opts :outputs)} source decl])))
+
 (defn read-module [languages read-forms source]
-  (let [[decl] (read-forms source ::reader/header)
-        opts (when (seq? decl) (nth decl 2 nil))
-        outputs (:outputs opts)]
-    (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
-                (#{3 4} (count decl)) (map? opts) (= #{:outputs} (set (keys opts))))
-           "Expected (ns name {:outputs [...]} ...) with an optional :globals clause" decl)
-    (check (and (vector? outputs) (seq outputs) (every? languages outputs)
-                (= (count outputs) (count (set outputs))))
-           "Expected distinct supported outputs" outputs)
-    (when (= 4 (count decl)) (check-globals (last decl)))
-    (let [body-for (fn [kind]
-                     (let [body (rest (read-forms source kind))]
-                       (check (seq body) "Empty module" decl)
-                       (let [language (languages kind)]
-                         (when-let [validate (:check-module language)] (validate language decl body)))
+  (let [[{:keys [langs subs opts] :or {subs {} opts {}} :as config} source decl]
+        (module-header read-forms source)]
+    (check (and (vector? langs) (seq langs) (every? languages langs)
+                (= (count langs) (count (set langs))))
+           "Expected distinct supported outputs" (or decl config))
+    (check (map? opts) "Expected an :opts map" config)
+    (doseq [[kind settings] opts]
+      (let [validate (get-in languages [kind :check-options])]
+        (check (and (some #{kind} langs) validate (map? settings)) "Unsupported output options" config)
+        (validate settings)))
+    (let [tables (substitutions/tables langs subs)
+          body-for (fn [kind]
+                     (let [language (languages kind)
+                           rules (tables kind)
+                           body (cond
+                                  decl (rest (read-forms source kind))
+                                  (empty? rules) (read-forms source kind)
+                                  :else (substitutions/expand rules
+                                          (reader/read-forms languages source kind (substitutions/aliases rules))))]
+                       (check (seq body) "Empty module" (or decl config))
+                       (when-let [validate (:check-module language)] (validate language decl body))
                        body))]
-      (assoc opts :namespace (second decl) :forms (zipmap outputs (map body-for outputs))))))
+      (assoc opts :outputs langs :namespace (second decl) :forms (zipmap langs (map body-for langs))))))
 
 (defn module-stem [formats {:keys [namespace outputs]} filename]
   (let [stem (fs/strip-ext (fs/file-name filename))
         suffix (when (= 1 (count outputs)) (suffix (first outputs)))
         target-suffix (fn [s] (some #(when (str/ends-with? s %) %) (map clothe.syntax/suffix formats)))]
-    (doseq [[label s] [["filename" stem] ["namespace" (str namespace)]]]
+    (doseq [[label s] [["filename" stem] ["namespace" (some-> namespace str)]] :when s]
       (check (= suffix (target-suffix s))
              (if suffix
                (str "Expected " label " ending in " suffix (when (= label "filename") (str "." (fs/extension filename))))
@@ -142,7 +160,7 @@
                (fs/strip-ext (fs/file-name filename)))]
     (mapv (fn [kind]
             {:kind kind :filename (str stem (suffix kind))
-             :code (try (emit kind (forms kind) options)
+             :code (try (emit kind (forms kind) (assoc options :dialect-options (get module kind)))
                         (catch clojure.lang.ExceptionInfo e
                           (throw (ex-info (str kind " " (ex-message e))
                                           (assoc (ex-data e) :output kind) e))))})
