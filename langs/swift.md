@@ -453,7 +453,7 @@ func verbose() -> Bool {
 ## Fragment emission
 
 Top-level Swift code may mix declarations and statements. Compile a file with
-`bb compile lang/swift.clj file.swift.clo` from the Clothe directory.
+`bb compile langs/swift.clj file.swift.clo` from the Clothe directory.
 Write `@objc (:override draw [_ rect: NSRect] ...)` for an attributed method. Use `@(name args...)`
 for attributes with arguments. The reader attaches consecutive attributes
 to the next form in source order.

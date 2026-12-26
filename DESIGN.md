@@ -17,23 +17,23 @@ Try the same function in C and Swift.
 ```sh
 printf '%s\n' '(defn square: int [x: int] (* x x))' > square.clo
 bb compile c square.clo
-bb compile lang/swift.clj square.clo
+bb compile langs/swift.clj square.clo
 ```
 
-Each dialect in [lang/](lang/) pairs a Babashka implementation with notes
-and executable examples. For example, [swift.clj](lang/swift.clj) implements
-the forms in [swift.md](lang/swift.md). Existing commands that pass a `.md`
+Each dialect in [langs/](langs/) pairs a Babashka implementation with notes
+and executable examples. For example, [swift.clj](langs/swift.clj) implements
+the forms in [swift.md](langs/swift.md). Existing commands that pass a `.md`
 path load the sibling `.clj` file.
 
 | Family | Dialects and output IDs |
 | --- | --- |
-| Native | [C](lang/c.md) `:c`, [C++](lang/cpp.md) `:cpp`, [headers](lang/header.md) `:h` |
-| Apple | [Objective-C](lang/objc.md) `:m`, [Objective-C++](lang/objcpp.md) `:mm`, [Swift](lang/swift.md) `:swift` |
-| Shaders | [GLSL](lang/glsl.md) `:glsl`, [Metal](lang/metal.md) `:metal` |
-| Managed | [Java](lang/java.md) `:java`, [C#](lang/csharp.md) `:cs` |
-| Scripts | [JavaScript](lang/javascript.md) `:js`, [Lua](lang/lua.md) `:lua`, [Python](lang/python.md) `:py` |
-| Web | [HTML](lang/html.md) `:html`, [CSS](lang/css.md) `:css` |
-| Apple property lists | [XML property lists and profiles](lang/plist.md) `:plist`, `:mobileconfig` |
+| Native | [C](langs/c.md) `:c`, [C++](langs/cpp.md) `:cpp`, [headers](langs/header.md) `:h` |
+| Apple | [Objective-C](langs/objc.md) `:m`, [Objective-C++](langs/objcpp.md) `:mm`, [Swift](langs/swift.md) `:swift` |
+| Shaders | [GLSL](langs/glsl.md) `:glsl`, [Metal](langs/metal.md) `:metal` |
+| Managed | [Java](langs/java.md) `:java`, [C#](langs/csharp.md) `:cs` |
+| Scripts | [JavaScript](langs/javascript.md) `:js`, [Lua](langs/lua.md) `:lua`, [Python](langs/python.md) `:py` |
+| Web | [HTML](langs/html.md) `:html`, [CSS](langs/css.md) `:css` |
+| Apple property lists | [XML property lists and profiles](langs/plist.md) `:plist`, `:mobileconfig` |
 
 ## Compile a module or project
 
@@ -45,7 +45,7 @@ body. Use `#?` to select one form and `#?@` to splice a vector of forms.
 An output can accept its own options under its output key. For example,
 `(ns meter {:outputs [:swift :java] :swift {:auto-arg-labels? false}})` omits
 implicit Swift argument labels. Only the Swift emitter sees this setting.
-See [Swift signatures](lang/swift.md#function-signatures).
+See [Swift signatures](langs/swift.md#function-signatures).
 
 A `#clothe` header uses an EDN map. List the output IDs in `:langs`.
 Each optional `:subs` entry maps a qualified name or call pattern to a
@@ -160,17 +160,17 @@ line. The reader skips comments, so they never appear in generated code.
 
 Each language can add entries to its `:readers` map. A handler receives the
 language map, the token or collected value, and the source location.
-It returns a form for the existing compiler. See [C directives](lang/c.md#reader-forms)
-and [Objective-C messages](lang/objc.md#reader-forms). A new delimiter
+It returns a form for the existing compiler. See [C directives](langs/c.md#reader-forms)
+and [Objective-C messages](langs/objc.md#reader-forms). A new delimiter
 also needs recognition in the shared scanner and delimiter table.
 
-[HTML](lang/html.md#tag-shorthand) uses `:readers :tokens` to keep an
+[HTML](langs/html.md#tag-shorthand) uses `:readers :tokens` to keep an
 attached ID in `div#main`. Its `:child-language` handler selects the CSS
 or JavaScript reader for forms inside a style or script element.
 
 The base reader recognizes ordinary integers, decimal fractions and
-exponents. [C](lang/c.md#numeric-literals) registers `:number` for
-suffixes and leading-dot decimals, and `:symbol` for [pointer shorthand](lang/c.md#pointer-shorthand).
+exponents. [C](langs/c.md#numeric-literals) registers `:number` for
+suffixes and leading-dot decimals, and `:symbol` for [pointer shorthand](langs/c.md#pointer-shorthand).
 Metal reuses the numeric handler. GLSL limits the suffixes it accepts.
 Without a symbol handler, `*p` stays a
 symbol and the language's identifier rules decide whether it is valid.
@@ -191,8 +191,8 @@ Metal allows overloads with `:overloads?`.
 
 [output.clj](src/clothe/output.clj) handles diagnostics and publication.
 A dialect can wrap output with `:standalone` and recognize earlier output
-with `:previous-output?`. [GLSL](lang/glsl.md#shader-preamble) keeps its
-version above the banner. [Headers](lang/header.md) choose a guard or
+with `:previous-output?`. [GLSL](langs/glsl.md#shader-preamble) keeps its
+version above the banner. [Headers](langs/header.md) choose a guard or
 `#pragma once`.
 
 ## How a declaration is compiled
@@ -215,14 +215,14 @@ float sample_at(const float values[3], int i) {
 Follow the function from its name to the module that contains it.
 
 1. **Names and types.** `identifier` turns `sample-at` into `sample_at`.
-   In [C-family types](lang/_c_types.md), `expand-type` and `array-type` interpret the type vector. `signature`
+   In [C-family types](langs/_c_types.md), `expand-type` and `array-type` interpret the type vector. `signature`
    checks the parameters and attaches their types to their names.
 2. **Declarations.** `prototype` prints the function signature. For the
    first parameter, `array-declaration` puts `const float` before the name
    and `[3]` after it. Pointers to arrays and function pointers have their
    own rules for where the name belongs.
-3. **Function body.** [C](lang/c.md#functions-and-scope) asks for a return
-   value. The [shared handler](lang/_common.md) prints `(get values i)`
+3. **Function body.** [C](langs/c.md#functions-and-scope) asks for a return
+   value. The [shared handler](langs/_common.md) prints `(get values i)`
    as `values[i]`.
 
 ## Who asks for a statement?
@@ -255,10 +255,10 @@ int choose(int x) {
 }
 ```
 
-The parent chooses the handler. [C](lang/c.md) calls `statement` for
+The parent chooses the handler. [C](langs/c.md) calls `statement` for
 the first `if`. Its handler requests an expression for the condition
 and statements for the two blocks. For the return value, C calls
-`expr`. The [shared handler](lang/_common.md#conditions-and-operators)
+`expr`. The [shared handler](langs/_common.md#conditions-and-operators)
 requests three expressions and prints a ternary. Both handlers return
 text directly to the [compiler](src/clothe/compile.clj).
 
@@ -276,12 +276,12 @@ maps. Check inherited behavior before changing one. See the
 
 When a target uses the same spelling to take a value apart and put it
 back together, use one emitter for both. For example, [JavaScript
-patterns](lang/javascript.md#objects-and-destructuring) and literals
+patterns](langs/javascript.md#objects-and-destructuring) and literals
 share one translation. Check binding restrictions separately. Clothe
 omits destructuring defaults so every pattern can also construct a value.
 
 Reader forms are local to a language. In Objective-C, `#[obj :draw]` is a
-message. In [C#](lang/csharp.md), `#[Serializable]` attaches an attribute
+message. In [C#](langs/csharp.md), `#[Serializable]` attaches an attribute
 to the following declaration. Both can use the same bracket reader because
 the active language supplies the interpretation. Within a reader conditional,
 use the language of that branch. A plain vector retains its usual meaning.
@@ -303,19 +303,19 @@ the annotation and its target. Proximity or indentation alone is ambiguous.
 
 Attach a declaration attribute to the whole declaration and a field or
 parameter attribute to that individual binding. Stack annotations in source
-order and reject dangling prefixes. In [Swift](lang/swift.md#fragment-emission),
+order and reject dangling prefixes. In [Swift](langs/swift.md#fragment-emission),
 `@objc (:override draw [_ rect: NSRect] ...)` keeps the attribute on the
 method and the modifier inside it. A type attribute such as `@escaping`
 belongs to the following function type.
 
-Add a symbol to the [core vocabulary](lang/_common.md#core-vocabulary)
+Add a symbol to the [core vocabulary](langs/_common.md#core-vocabulary)
 only when every language should reserve it. A language can implement a
 form without adding its name to that set. See [reserved forms and native
 names](LANGUAGE.md#reserved-forms-and-native-names).
 
-[Shader forms](lang/_shader.md) select statements and declarations
+[Shader forms](langs/_shader.md) select statements and declarations
 for GLSL and Metal. Each language builds its own `:type-handlers` map from
-[C-family type handlers](lang/_c_types.md#type-handlers). C combines
+[C-family type handlers](langs/_c_types.md#type-handlers). C combines
 `value-types` and `pointer-types`. Both shaders select `value-types`.
 The same parser checks the type in `(var p: int*)` and `(var p: int* q)`.
 Only languages that include the pointer handler can compile either form.
@@ -328,7 +328,7 @@ Keep rejection cases and checks across dialects in the
 
 Review [Language boundaries](#language-boundaries) when choosing which handlers to reuse.
 
-Start with a concrete example like [Metal aggregates](lang/metal.md#aggregates).
+Start with a concrete example like [Metal aggregates](langs/metal.md#aggregates).
 The first word on a fence selects syntax highlighting. The rest tells
 [the example reader](src/clothe/spec.clj) how to use it.
 
@@ -358,7 +358,7 @@ For module output, register the base name in `language-names` in
 vector gives the same dialect additional output IDs. Prefix shared
 helper filenames with `_` and load them before their users.
 
-For a document dialect, see [HTML](lang/html.md) for `:fragment` and
+For a document dialect, see [HTML](langs/html.md) for `:fragment` and
 module handlers. For a programming language, start with `:module`,
 `:expressions` and `:statements`. Reuse the common maps with
 `assoc` or `merge`. For example, a dialect can add XOR with one entry.

@@ -5,7 +5,7 @@ app="$PWD/build/Clothe.app"
 ext="$app/Contents/PlugIns/ClotheQuickLook.appex"
 mkdir -p build/ql build/module-cache "$app/Contents/MacOS" "$ext/Contents/"{MacOS,Resources}
 for name in main Highlight Preview; do
-  bb compile lang/swift.clj "plugins/quicklook/$name.swift.clo" > "build/ql/$name.swift"
+  bb compile langs/swift.clj "plugins/quicklook/$name.swift.clo" > "build/ql/$name.swift"
 done
 flags=(-O -module-cache-path build/module-cache -target "$(uname -m)-apple-macosx13.0")
 swiftc "${flags[@]}" build/ql/main.swift -o "$app/Contents/MacOS/Clothe"

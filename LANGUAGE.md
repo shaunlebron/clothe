@@ -1,7 +1,7 @@
 # Language design
 
 Clothe gives several languages a familiar way to read source. Each
-[dialect](lang/) shows the translation beside the code that implements it.
+[dialect](langs/) shows the translation beside the code that implements it.
 See [Using and extending Clothe](DESIGN.md) for the compiler and build
 commands, and [Formatting](FORMATTING.md) for layout conventions.
 
@@ -67,8 +67,8 @@ in the target environment.
 - The target determines when a bound is evaluated. A Swift `stride`
   evaluates its bound once. A C loop can read it on each iteration.
   Bind a computed bound before a shared loop if it must run once.
-- A comprehension produces a result. [Python](lang/python.md) chooses
-  a collection or generator. [C#](lang/csharp.md) uses LINQ. This is
+- A comprehension produces a result. [Python](langs/python.md) chooses
+  a collection or generator. [C#](langs/csharp.md) uses LINQ. This is
   why Clothe distinguishes `for` from a loop run for its effects.
 
 **Open question.** Shaun found the comma in `[n: int, values]` awkward
@@ -128,18 +128,18 @@ an array of two pointers. `(> float [2] *)` points to an array of two floats.
 
 ### Documents and stylesheets
 
-[HTML](lang/html.md) uses Hiccup vectors. Huff2 inspired its tag shorthand
+[HTML](langs/html.md) uses Hiccup vectors. Huff2 inspired its tag shorthand
 and attribute handling. The surrounding tag gives a child its language.
 For example, `[.note]` in HTML makes a div with a class. Inside `style`
 it names a CSS rule. The reader must know the language before it encounters
 a JavaScript array hole or an object with shorthand properties.
 
-[CSS](lang/css.md) builds on Shaun’s Clojure `->css` gist. Spaces between
+[CSS](langs/css.md) builds on Shaun’s Clojure `->css` gist. Spaces between
 selector parts keep their CSS meaning. Separate declaration maps allow
 repeated properties in source order while preserving the duplicate-key
 check within each map.
 
-[Property lists](lang/plist.md) keep the declaration and DOCTYPE visible.
+[Property lists](langs/plist.md) keep the declaration and DOCTYPE visible.
 Once inside the root, maps and vectors distinguish dictionaries from
 arrays. Both `.plist` and `.mobileconfig` use this grammar. Applications
 decide which keys have meaning.
@@ -179,7 +179,7 @@ with a reader conditional.
 
 ## Reserved forms and native names
 
-The [core vocabulary](lang/_common.md#core-vocabulary) lists the
+The [core vocabulary](langs/_common.md#core-vocabulary) lists the
 unqualified names reserved across languages. Languages supply their own
 handlers. A language can omit any core form. Only using an unsupported
 form is an error. For example, Swift supports `(await (load))` while

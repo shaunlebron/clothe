@@ -63,7 +63,7 @@
       (syntax/fragment definition forms))))
 
 ;; Dialects are trusted compiler code. Only the source goes through the data reader.
-(defn language-file [name] (fs/file spec/root "lang" name))
+(defn language-file [name] (fs/file spec/root "langs" name))
 (defn load-language [stem]
   (load-file (str (language-file (str stem ".clj")))))
 
