@@ -30,7 +30,7 @@
     (check (every? #(or (nil? %) (simple-keyword? %)) replacements)
            "Expected a keyword or nil" pattern)
 
-    (qualified-symbol? pattern)
+    (symbol? pattern)
     (check (every? symbol? replacements) "Expected a symbol replacement" pattern)
 
     (and (list? pattern) (qualified-symbol? (first pattern)))
@@ -42,7 +42,7 @@
                     (= args (filter (set args) (tree-seq coll? seq template))))
                "Expected a call using each parameter once in order" template)))
 
-    :else (check false "Expected a qualified symbol, keyword or call pattern" pattern)))
+    :else (check false "Expected a symbol, a qualified keyword or a call with a qualified head" pattern)))
 
 (defn tables [langs rules]
   (check (map? rules) "Expected :subs to map names or calls to vectors" rules)

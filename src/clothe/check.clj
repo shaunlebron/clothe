@@ -2143,12 +2143,14 @@ int main(void) {
     (assert (str/includes? java "return x.equals(y);"))
     (assert (fails? #(compiler/read-module (str header " (sj/eq x)")))))
   (let [source "#clothe
-                {:langs [        :glsl :metal]
-                 :subs  {m/vec  [vec2  float2]}}
-                (defn unit: m/vec [] (m/vec 1.0))"
+                {:langs [      :glsl :metal]
+                 :subs  {vec2 [vec2  float2]}}
+                (defn unit: vec2 [] (vec2 1.0))"
         [glsl metal] (compiler/compile-module (compiler/read-module source) "unit.clo" {})]
     (assert (str/includes? (:code glsl) "vec2 unit("))
-    (assert (str/includes? (:code metal) "float2 unit(")))
+    (assert (str/includes? (:code metal) "float2 unit("))
+    (assert (str/includes? (:code glsl) "return vec2(1.0)"))
+    (assert (str/includes? (:code metal) "return float2(1.0)")))
   (doseq [bad ["{:langs [:java :java]}" "{:langs [:swift] :opts {:java {}}}"
                "{:langs [:swift] :subs [[m/t Bool]]}"
                "{:langs [:swift] :subs {m/t Bool}}"
@@ -2156,7 +2158,8 @@ int main(void) {
                "{:langs [:swift] :subs {m/t [Bool boolean]}}"
                "{:langs [:swift] :subs {m/t [nil]}}"
                "{:langs [:swift] :subs {:m/k [word]}}"
-               "{:langs [:swift] :subs {bare [Bool]}}"
+               "{:langs [:swift] :subs {:bare [:var]}}"
+               "{:langs [:swift] :subs {(bare x) [(f x)]}}"
                "{:langs [:swift] :subs {(m/f x) [(+ x x)]}}"
                "{:langs [:swift] :subs {(m/f x y) [(+ y x)]}}"
                "{:langs [:swift] :subs {m/f [g] (m/f x) [(g x)]}}"]]

@@ -48,7 +48,7 @@ implicit Swift argument labels. Only the Swift emitter sees this setting.
 See [Swift signatures](langs/swift.md#function-signatures).
 
 A `#clothe` header uses an EDN map. List the output IDs in `:langs`.
-Each optional `:subs` entry maps a qualified name or call pattern to a
+Each optional `:subs` entry maps a symbol, keyword or call pattern to a
 vector with one replacement per language, in the same order. Put per-language
 settings in `:opts`. See [header formatting](FORMATTING.md#clothe-file-headers).
 
@@ -67,8 +67,9 @@ settings in `:opts`. See [header formatting](FORMATTING.md#clothe-file-headers).
 A symbol maps to another symbol. A keyword maps to a keyword or to `nil`
 to omit it. A call pattern binds distinct names and uses each argument
 once in order. For example, `(sj/eq a b)` can map to
-`[(= a b) (call a .equals b)]`. Write each key with its explicit namespace,
-including the head of a call pattern.
+`[(= a b) (call a .equals b)]`. Keyword keys and call heads must be qualified.
+Symbol keys may be bare or qualified. A bare symbol matches throughout
+the module, including local declarations, regardless of lexical scope.
 Replacements do not trigger further substitutions.
 
 Save this as `scale.clo`. Only the header gets the two modifiers.

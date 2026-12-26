@@ -33,8 +33,12 @@ table header. Align each language keyword with the first character of its
 replacements. Start each replacement vector on the same line as its key
 and align the opening brackets.
 
-Write the namespace explicitly on each `:subs` key. For a call pattern,
-qualify the function name.
+Use bare symbol keys for familiar notation such as `vec2` or `mix` when
+every occurrence in the file should have the same meaning. Qualify a
+symbol if it could collide with a local name or a native operation.
+Always qualify keyword keys and the function name in a call pattern.
+
+When using a namespace, repeat it on each key.
 Each row then reads on its own, and searching for a qualified name finds
 both its definition and its uses. LLMs make the repetition cheap to
 maintain, so we favor readability over saving a few keystrokes.
