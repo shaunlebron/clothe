@@ -17,8 +17,8 @@ including Babashka and ClojureScript via Squint.
 
 ## Clothe file headers
 
-In a `#clothe` header, write `:langs`, `:subs`, then `:opts`. Omit unused
-keys. Without substitutions, use ordinary map formatting.
+In a `#clothe` header, write `:langs`, `:subs`, `:globals`, then `:opts`. Omit
+unused keys. Without substitutions, use ordinary map formatting.
 
 ```clojure
 #clothe {:langs [:glsl :metal]}
@@ -31,21 +31,25 @@ keys. Without substitutions, use ordinary map formatting.
 With substitutions, put `#clothe` on its own line. Use `:langs` as the
 table header. Align each language keyword with the first character of its
 replacements. Start each replacement vector on the same line as its key
-and align the opening brackets. Leave one space between a namespaced map
-prefix and its opening brace.
+and align the opening brackets.
+
+Write the namespace explicitly on each `:subs` key. For a call pattern,
+qualify the function name.
+Each row then reads on its own, and searching for a qualified name finds
+both its definition and its uses. LLMs make the repetition cheap to
+maintain, so we favor readability over saving a few keystrokes.
 
 ```clojure
 #clothe
-{:langs [                  :swift      :java]
- :subs  #:sj {bool        [Bool        boolean]
-              defprotocol [defprotocol definterface]
-              :const      [nil         :final]
-              :var        [:var        nil]}
+{:langs [                :swift      :java]
+ :subs  {sj/bool        [Bool        boolean]
+         sj/defprotocol [defprotocol definterface]
+         :sj/const      [nil         :final]
+         :sj/var        [:var        nil]}
  :opts  {:swift {:auto-arg-labels? false}}}
 ```
 
-Use the same alignment for call patterns. Qualify the function name
-explicitly, since a namespaced map only qualifies symbol and keyword keys.
+Use the same alignment for call patterns.
 
 ```clojure
 #clothe
@@ -167,7 +171,7 @@ Keep selector keywords for sends and selector literals.
 
 In a `:globals` clause, start each defining filename on its own line.
 For a file with both `:reads` and `:writes`, align the keys under the filename
-when wrapping. See the [namespace example](DESIGN.md#embedding-functions-in-a-native-host).
+when wrapping. See the [header example](DESIGN.md#embedding-functions-in-a-native-host).
 
 ## Attributes and modifiers
 

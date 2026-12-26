@@ -14,8 +14,8 @@
                       (catch Exception e
                         (throw (ex-info (str "Invalid #clothe header: " (ex-message e)) {} e))))
           body (slurp input)]
-      (check (and (map? config) (every? #{:langs :subs :opts} (keys config)))
-             "Expected #clothe with :langs and optional :subs and :opts" config)
+      (check (and (map? config) (every? #{:langs :subs :globals :opts} (keys config)))
+             "Expected #clothe with :langs and optional :subs, :globals and :opts" config)
       ;; Keep source locations in the body relative to the original file.
       [config (str (str/replace (subs source 0 (- (count source) (count body))) #"[^\r\n]" " ") body)])))
 

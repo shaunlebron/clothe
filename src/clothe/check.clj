@@ -1673,6 +1673,14 @@ int main(void) {
                (emit "(:globals [\"b.c\" :writes [out]])")
                (emit "(:globals [\"a.h\" :reads [counter unused] :writes [counter]]
                                 [\"b.c\" :writes [out]])")))
+    (let [compile-header #(compiler/compile-module
+                            (compiler/read-module
+                              (str "#clothe {:langs [:h] :globals " % "}\n"
+                                   "(defn f: void [] (set! out (+ counter unlisted)))"))
+                            "test.h.clo" {:standalone true})]
+      (assert (= (emit "") (compile-header "[[\"a.h\" :reads [counter]] [\"b.c\" :writes [out]]]")))
+      (doseq [bad ["nil" "[]" "{}" "[[\"a.h\" :reads [host/x]]]" "[[\"a.h\" :writes x]]"]]
+        (assert (fails? #(compile-header bad)) bad)))
     (doseq [bad ["(:globals)" "(:globals [host :reads [x]])" "(:globals [\"\" :reads [x]])"
                  "(:globals [\"a.h\"])" "(:globals [\"a.h\" :reads x])"
                  "(:globals [\"a.h\" :writes [host/x]])" "(:globals [\"a.h\" :reads [x: int]])"
@@ -2116,10 +2124,10 @@ int main(void) {
 
 (defn substitution-tests []
   (let [header "#clothe
-                {:langs [                      :swift   :java]
-                 :subs  #:sj {bool            [Bool     boolean]
-                              :mutable        [:var     nil]
-                              (sj/eq a b)     [(= a b)  (call a .equals b)]}
+                {:langs [                    :swift   :java]
+                 :subs  {sj/bool            [Bool     boolean]
+                         :sj/mutable        [:var     nil]
+                         (sj/eq a b)        [(= a b)  (call a .equals b)]}
                  :opts  {:swift {:auto-arg-labels? false}}}"
         body "(defclass Sample [:sj/mutable active: sj/bool = false]
                 (same: sj/bool [x y: String] (return (sj/eq x y))))"
@@ -2135,8 +2143,8 @@ int main(void) {
     (assert (str/includes? java "return x.equals(y);"))
     (assert (fails? #(compiler/read-module (str header " (sj/eq x)")))))
   (let [source "#clothe
-                {:langs [          :glsl :metal]
-                 :subs  #:m {vec  [vec2  float2]}}
+                {:langs [        :glsl :metal]
+                 :subs  {m/vec  [vec2  float2]}}
                 (defn unit: m/vec [] (m/vec 1.0))"
         [glsl metal] (compiler/compile-module (compiler/read-module source) "unit.clo" {})]
     (assert (str/includes? (:code glsl) "vec2 unit("))

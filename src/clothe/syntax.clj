@@ -36,10 +36,10 @@
   (and (vector? names) (every? simple-symbol? names)))
 
 ;; Like :refer, this describes dependencies without opening files or binding names.
-(defn check-globals [clause]
-  (check (and (seq? clause) (= :globals (first clause)) (next clause))
-         "Expected (:globals [filename :reads [...] :writes [...]] ...)" clause)
-  (doseq [entry (rest clause)]
+(defn check-globals [entries]
+  (check (and (vector? entries) (seq entries))
+         "Expected a nonempty vector of :globals entries" entries)
+  (doseq [entry entries]
     (check (and (vector? entry) (string? (first entry)) (not (str/blank? (first entry)))
                 (#{3 5} (count entry)))
            "Expected a filename string and :reads or :writes lists" entry)
@@ -57,7 +57,10 @@
       (check (and (seq? decl) (= 'ns (first decl)) (simple-symbol? (second decl))
                   (#{3 4} (count decl)) (map? opts) (contains? opts :outputs))
              "Expected (ns name {:outputs [...]} ...) with an optional :globals clause" decl)
-      (when (= 4 (count decl)) (check-globals (last decl)))
+      (when (= 4 (count decl))
+        (let [clause (last decl)]
+          (check (and (seq? clause) (= :globals (first clause))) "Expected a :globals clause" clause)
+          (check-globals (vec (rest clause)))))
       [{:langs (:outputs opts) :opts (dissoc opts :outputs)} source decl])))
 
 (defn read-module [languages read-forms source]
@@ -66,6 +69,7 @@
     (check (and (vector? langs) (seq langs) (every? languages langs)
                 (= (count langs) (count (set langs))))
            "Expected distinct supported outputs" (or decl config))
+    (when (contains? config :globals) (check-globals (:globals config)))
     (check (map? opts) "Expected an :opts map" config)
     (doseq [[kind settings] opts]
       (let [validate (get-in languages [kind :check-options])]

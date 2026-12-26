@@ -54,9 +54,9 @@ settings in `:opts`. See [header formatting](FORMATTING.md#clothe-file-headers).
 
 ```clojure
 #clothe
-{:langs [                :swift :java]
- :subs  #:sj {bool      [Bool   boolean]
-              :mutable  [:var   nil]}
+{:langs [              :swift :java]
+ :subs  {sj/bool      [Bool   boolean]
+         :sj/mutable  [:var   nil]}
  :opts  {:swift {:auto-arg-labels? false}}}
 
 (defclass Flag
@@ -67,8 +67,8 @@ settings in `:opts`. See [header formatting](FORMATTING.md#clothe-file-headers).
 A symbol maps to another symbol. A keyword maps to a keyword or to `nil`
 to omit it. A call pattern binds distinct names and uses each argument
 once in order. For example, `(sj/eq a b)` can map to
-`[(= a b) (call a .equals b)]`. Qualify the head of a call explicitly.
-An EDN namespaced map only qualifies symbol and keyword keys.
+`[(= a b) (call a .equals b)]`. Write each key with its explicit namespace,
+including the head of a call pattern.
 Replacements do not trigger further substitutions.
 
 Save this as `scale.clo`. Only the header gets the two modifiers.
@@ -135,10 +135,11 @@ Include each source once per template. When retiring a template, a module’s
 Document external storage by defining file in the optional `:globals` clause.
 
 ```clojure
-(ns meter.h {:outputs [:h]}
-  (:globals
-    ["clock.c" :reads [elapsed]]
-    ["meter.c" :reads [total] :writes [total]]))
+#clothe
+{:langs   [:h]
+ :globals [["clock.c" :reads [elapsed]]
+           ["meter.c" :reads [total] :writes [total]]]}
+
 (defn :static :inline tick: void []
   (set! total (+ total elapsed)))
 ```
